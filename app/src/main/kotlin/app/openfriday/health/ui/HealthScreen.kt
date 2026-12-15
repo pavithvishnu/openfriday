@@ -57,6 +57,28 @@ import app.openfriday.health.data.exerciseName
 import app.openfriday.health.formatMinutes
 import app.openfriday.portfolio.ui.NumberField
 import app.openfriday.portfolio.ui.TextFieldRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.DirectionsBike
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.Pool
+import androidx.compose.material.icons.outlined.SelfImprovement
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import app.openfriday.ui.common.SectionCard
 import java.time.Instant
 import java.time.LocalDate
@@ -131,8 +153,9 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                 }
                 HealthViewModel.Access.GRANTED -> {
                     val today = vm.today(days)
-                    item { TodayCard(today, goals, readiness?.let { "Readiness ${it.score}: ${it.text}" }) }
-                    item { QuickLog(today, goals, logs.filter { it.type == "WATER" }.sumOf { it.value }, onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
+                    val water = maxOf(today?.hydrationMl ?: 0.0, logs.filter { it.type == "WATER" }.sumOf { it.value })
+                    item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) }
+                    item { QuickLog(onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
                     if (!background) item {
                         SectionCard("Keep the watch and brief up to date") {
                             Text("Allow background access so Openfriday can read new data every few hours without opening the app.")
@@ -149,23 +172,43 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                     item { Trend("Resting heart rate", days, range, bars = false, unit = { "%.0f bpm".format(it) }) { it.restingHr?.toDouble() } }
                     if (days.any { it.weightG != null }) item { Trend("Weight", days, range, bars = false, unit = { "%.1f kg".format(it) }) { it.weightG?.div(1000.0) } }
                     vitals(days)?.let { v -> item { SectionCard("Latest vitals") { v.forEach { (k, value) -> Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { Text(k, Modifier.weight(1f)); Text(value) } } } } }
-                    if (workouts.isNotEmpty()) {
-                        item { Text("Workouts", style = MaterialTheme.typography.titleMedium) }
-                        items(workouts, key = { it.id }) { w ->
-                            val mins = (w.end - w.start) / 60_000
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(exerciseName(w.type, w.title), fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    listOfNotNull(
-                                        w.start.local().format(dayFmt) + ", " + w.start.local().format(timeFmt),
-                                        "$mins min",
-                                        w.distanceM?.takeIf { it > 0 }?.let { "%.2f km".format(it / 1000) },
-                                        w.kcal?.takeIf { it > 0 }?.let { "%.0f kcal".format(it) },
-                                        w.avgHr?.let { "avg $it bpm" },
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    if (workouts.isNotEmpty()) item {
+                        var all by rememberSaveable { mutableStateOf(false) }
+                        val weekAgo = System.currentTimeMillis() - 7 * 86_400_000L
+                        val week = workouts.filter { it.start >= weekAgo }
+                        SectionCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Workouts", style = MaterialTheme.typography.titleMedium)
+                                    Text("This week: ${week.size} · ${week.sumOf { (it.end - it.start) / 60_000 }} min",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            (if (all) workouts else workouts.take(5)).forEachIndexed { i, w ->
+                                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                val mins = (w.end - w.start) / 60_000
+                                val name = exerciseName(w.type, w.title)
+                                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                                        Icon(workoutIcon(name), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name, fontWeight = FontWeight.Medium)
+                                        Text(w.start.local().format(dayFmt) + ", " + w.start.local().format(timeFmt), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("$mins min", fontWeight = FontWeight.Medium)
+                                        Text(listOfNotNull(
+                                            w.kcal?.takeIf { it >= 1 }?.let { "%.0f kcal".format(it) },
+                                            w.avgHr?.let { "♥ $it" },
+                                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (workouts.size > 5) TextButton(onClick = { all = !all }) { Text(if (all) "Show less" else "Show all ${workouts.size}") }
                         }
                     }
                     val moods = logs.filter { it.type == "MOOD" || it.type == "MEDICINE" }
@@ -185,6 +228,7 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                             "Data from Health Connect" + (last?.let { ", updated " + it.local().format(timeFmt) } ?: "") +
                                 ". Samsung Health sends watch data when the watch syncs.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 80.dp),
                         )
                     }
                 }
@@ -251,30 +295,67 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
     }
 }
 
+private fun workoutIcon(name: String) = name.lowercase().let { n ->
+    when {
+        "walk" in n || "hik" in n -> Icons.AutoMirrored.Outlined.DirectionsWalk
+        "run" in n -> Icons.AutoMirrored.Outlined.DirectionsRun
+        "cycl" in n || "bik" in n -> Icons.AutoMirrored.Outlined.DirectionsBike
+        "swim" in n -> Icons.Outlined.Pool
+        "yoga" in n || "stretch" in n || "pilates" in n -> Icons.Outlined.SelfImprovement
+        "clean" in n || "house" in n -> Icons.Outlined.CleaningServices
+        else -> Icons.Outlined.FitnessCenter
+    }
+}
+
 val moodFaces = listOf("😣", "🙁", "😐", "🙂", "😄")
 
 @Composable
-private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readiness: String?) {
-    SectionCard("Today") {
-        val steps = d?.steps ?: 0
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("%,d".format(steps), style = MaterialTheme.typography.headlineMedium)
-            Text("  of %,d steps".format(goals.steps), color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore: Int?, readiness: String?, water: Double) {
+    val scheme = MaterialTheme.colorScheme
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Today", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            readinessScore?.let { sc ->
+                Text("Readiness $sc", style = MaterialTheme.typography.labelLarge,
+                    color = if (sc >= 70) scheme.onTertiaryContainer else scheme.onErrorContainer,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (sc >= 70) scheme.tertiaryContainer else scheme.errorContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp))
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(progress = { (steps.toFloat() / goals.steps).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+        val steps = d?.steps ?: 0
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            RingStat(steps.toFloat() / goals.steps, Color(0xFF42A5F5), Icons.AutoMirrored.Outlined.DirectionsWalk, "%,d".format(steps), "of %,d steps".format(goals.steps))
+            RingStat((d?.sleepMin ?: 0).toFloat() / goals.sleepMin, Color(0xFF7E57C2), Icons.Outlined.Bedtime,
+                d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "score $it" } ?: "sleep")
+            RingStat((water / goals.waterMl).toFloat(), Color(0xFF26C6DA), Icons.Outlined.WaterDrop, "${"%.1f".format(water / 1000)} L", "of ${"%.1f".format(goals.waterMl / 1000.0)} L")
+        }
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth()) {
-            Stat("Sleep", d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "$it · ${SleepScore.label(it)}" }, Modifier.weight(1f))
             Stat("Resting HR", d?.restingHr?.let { "$it bpm" } ?: "–", d?.hrvMs?.let { "HRV %.0f ms".format(it) }, Modifier.weight(1f))
-            Stat("Active", d?.exerciseMin?.let { "$it min" } ?: "–", d?.activeKcal?.let { "%.0f kcal".format(it) }, Modifier.weight(1f))
+            Stat("Active", d?.exerciseMin?.let { "$it min" } ?: d?.activeKcal?.let { "%.0f kcal".format(it) } ?: "–",
+                if (d?.exerciseMin != null) d.activeKcal?.let { "%.0f kcal".format(it) } else null, Modifier.weight(1f))
+            Stat("Sleep quality", d?.sleepScore?.let { SleepScore.label(it) } ?: "–",
+                if ((d?.deepMin ?: 0) + (d?.remMin ?: 0) > 0) "deep ${formatMinutes(d?.deepMin ?: 0)} · REM ${formatMinutes(d?.remMin ?: 0)}" else null, Modifier.weight(1f))
         }
         if (d?.sleepStart != null && d.sleepEnd != null) {
-            Text("Slept ${d.sleepStart.local().format(timeFmt)} to ${d.sleepEnd.local().format(timeFmt)}" +
-                (if ((d.deepMin ?: 0) + (d.remMin ?: 0) > 0) " · deep ${formatMinutes(d.deepMin ?: 0)}, REM ${formatMinutes(d.remMin ?: 0)}" else ""),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            Text("Slept ${d.sleepStart.local().format(timeFmt)} to ${d.sleepEnd.local().format(timeFmt)}",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
-        readiness?.let { Text(it, modifier = Modifier.padding(top = 6.dp), fontWeight = FontWeight.Medium) }
+        readiness?.let { Text(it, modifier = Modifier.padding(top = 4.dp), fontWeight = FontWeight.Medium) }
+    }
+}
+
+@Composable
+private fun RingStat(progress: Float, colour: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+            Ring(progress, colour, Modifier.fillMaxSize())
+            Icon(icon, null, tint = colour)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(value, style = MaterialTheme.typography.titleMedium)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -288,21 +369,12 @@ private fun Stat(label: String, value: String, sub: String?, modifier: Modifier)
 }
 
 @Composable
-private fun QuickLog(d: HealthDailyEntity?, goals: HealthGoals, loggedWater: Double, onWater: (Double) -> Unit, onWeight: () -> Unit, onMood: () -> Unit) {
-    SectionCard("Log") {
-        val water = maxOf(d?.hydrationMl ?: 0.0, loggedWater)
-        Text("Water ${"%.0f".format(water)} of ${goals.waterMl} ml")
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(progress = { (water / goals.waterMl).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onWater(250.0) }) { Text("+250 ml") }
-            OutlinedButton(onClick = { onWater(500.0) }) { Text("+500 ml") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onWeight) { Text("Weight") }
-            OutlinedButton(onClick = onMood) { Text("Mood") }
-        }
+private fun QuickLog(onWater: (Double) -> Unit, onWeight: () -> Unit, onMood: () -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { FilledTonalButton(onClick = { onWater(250.0) }) { Icon(Icons.Outlined.WaterDrop, null, Modifier.size(18.dp)); Text("  +250 ml") } }
+        item { FilledTonalButton(onClick = { onWater(500.0) }) { Icon(Icons.Outlined.WaterDrop, null, Modifier.size(18.dp)); Text("  +500 ml") } }
+        item { OutlinedButton(onClick = onWeight) { Icon(Icons.Outlined.MonitorWeight, null, Modifier.size(18.dp)); Text("  Weight") } }
+        item { OutlinedButton(onClick = onMood) { Icon(Icons.Outlined.Mood, null, Modifier.size(18.dp)); Text("  Mood") } }
     }
 }
 
@@ -318,22 +390,29 @@ private fun Trend(
 ) {
     val today = LocalDate.now()
     val values = days.mapNotNull { d -> pick(d)?.let { DayValue(LocalDate.parse(d.date), it) } }
-    val series = Trends.daily(values, today.minusDays(range.toLong() - 1), today).map { it.second }
+    val daily = Trends.daily(values, today.minusDays(range.toLong() - 1), today)
+    val series = daily.map { it.second }
+    val dates = daily.map { it.first }
     val inRange = series.filterNotNull()
+    if (inRange.isEmpty()) return
     SectionCard(title) {
-        if (inRange.isEmpty()) {
-            Text("No data yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            return@SectionCard
-        }
         val avg = inRange.average()
         val wow = Trends.weekOverWeekPct(values, today)
-        Text("Average ${unit(avg)}" + (wow?.let { " · %+.0f%% vs last week".format(it) } ?: ""), style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(unit(avg), style = MaterialTheme.typography.headlineSmall)
+            Text("  daily average", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            wow?.let { Text("%+.0f%% vs last week".format(it), style = MaterialTheme.typography.labelLarge,
+                color = if (it >= 0) androidx.compose.ui.graphics.Color(0xFF2E7D32) else MaterialTheme.colorScheme.error) }
+        }
         if (goal != null) {
             val streak = Trends.streak(values, goal, today)
             if (streak >= 2) Text("$streak days in a row at goal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         }
         Spacer(Modifier.height(8.dp))
-        if (bars) BarChart(series, goal) else LineChart(series)
+        if (bars) BarChart(series, dates, goal, unit) else LineChart(series, dates, unit)
+        if (bars && goal != null) Text("Dashed line: your goal (${unit(goal)}). Paler bars are below it.", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

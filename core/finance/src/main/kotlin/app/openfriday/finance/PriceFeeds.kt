@@ -70,6 +70,14 @@ object PriceFeeds {
         quotes.firstOrNull { it.endsWith(".NS") } ?: quotes.firstOrNull { it.endsWith(".BO") } ?: quotes.firstOrNull()
     }.getOrNull()
 
+    /** A US listing from a Yahoo search: the first symbol with no exchange suffix (AAPL, BRK-B), skipping foreign copies like APC.F. */
+    fun parseYahooSearchUs(body: String): String? = runCatching {
+        json.parseToJsonElement(body).jsonObject["quotes"]!!.jsonArray.map { it.jsonObject }
+            .filter { q -> q["quoteType"]?.jsonPrimitive?.content.let { it == null || it == "EQUITY" || it == "ETF" } }
+            .map { it["symbol"]!!.jsonPrimitive.content }
+            .firstOrNull { !it.contains('.') && !it.contains('=') && !it.startsWith("^") }
+    }.getOrNull()
+
     data class CryptoQuote(val inr: Double, val change24hPct: Double?)
 
     fun parseCoinGecko(body: String): Map<String, CryptoQuote> = runCatching {

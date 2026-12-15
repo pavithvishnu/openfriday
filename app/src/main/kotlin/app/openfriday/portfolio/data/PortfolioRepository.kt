@@ -45,7 +45,13 @@ data class PortfolioState(
     val netWorthPaise get() = assetsPaise - liabilitiesPaise
     val investedPaise get() = holdings.sumOf { it.value.investedPaise }
     val dayChangePaise get() = holdings.sumOf { it.value.dayChangePaise ?: 0L }
-    val byBucket: Map<Bucket, Long> get() = holdings.groupBy { it.assetClass.bucket }.mapValues { (_, v) -> v.sumOf { it.value.valuePaise } }
+    val byBucket: Map<Bucket, Long> get() {
+        val m = mutableMapOf<Bucket, Double>()
+        holdings.forEach { h ->
+            app.openfriday.finance.BucketSplit.of(h.assetClass, h.holding.name).forEach { (b, share) -> m[b] = (m[b] ?: 0.0) + h.value.valuePaise * share }
+        }
+        return m.mapValues { it.value.toLong() }
+    }
     val byClass: Map<AssetClass, Long> get() = holdings.groupBy { it.assetClass }.mapValues { (_, v) -> v.sumOf { it.value.valuePaise } }
 }
 

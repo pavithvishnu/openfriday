@@ -87,6 +87,28 @@ object Valuer {
     }
 }
 
+/** How much of a holding counts towards each bucket, using the scheme name for funds (a gold fund is gold, not equity). */
+object BucketSplit {
+    fun of(cls: AssetClass, name: String): Map<Bucket, Double> {
+        if (cls != AssetClass.MUTUAL_FUND && cls != AssetClass.ETF && cls != AssetClass.DEBT_FUND) return mapOf(cls.bucket to 1.0)
+        val n = name.lowercase()
+        fun has(vararg w: String) = w.any { n.contains(it) }
+        return when {
+            has("gold") -> mapOf(Bucket.GOLD to 1.0)
+            has("silver") -> mapOf(Bucket.OTHER to 1.0)
+            has("multi asset", "multi-asset") -> mapOf(Bucket.EQUITY to 0.65, Bucket.DEBT to 0.2, Bucket.GOLD to 0.15)
+            has("balanced advantage", "dynamic asset allocation") -> mapOf(Bucket.EQUITY to 0.5, Bucket.DEBT to 0.5)
+            has("conservative hybrid", "regular savings") -> mapOf(Bucket.EQUITY to 0.25, Bucket.DEBT to 0.75)
+            has("equity savings") -> mapOf(Bucket.EQUITY to 0.35, Bucket.DEBT to 0.65)
+            has("aggressive hybrid", "equity hybrid", "hybrid equity") -> mapOf(Bucket.EQUITY to 0.75, Bucket.DEBT to 0.25)
+            has("arbitrage", "liquid", "overnight", "money market", "gilt", "bond", "debt", "corporate", "banking and psu", "banking & psu",
+                "short duration", "short term", "ultra short", "low duration", "medium duration", "long duration", "credit risk", "floater",
+                "income", "target maturity", "sdl", "treasury") -> mapOf(Bucket.DEBT to 1.0)
+            else -> mapOf(cls.bucket to 1.0)
+        }
+    }
+}
+
 /** Allocation against a target mix. */
 object Allocation {
     data class Line(val bucket: Bucket, val valuePaise: Long, val pct: Double, val targetPct: Double?, val diffPaise: Long?)

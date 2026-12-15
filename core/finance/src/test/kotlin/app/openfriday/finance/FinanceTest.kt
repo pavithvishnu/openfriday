@@ -241,4 +241,20 @@ class PriceFeedsTest {
         assertTrue(s.missed) // November done, December 5 has passed by more than 5 days without a purchase... last is Oct 5
         assertNotNull(s.nextDate)
     }
+
+    @Test fun goldFundsCountAsGold() {
+        assertEquals(mapOf(Bucket.GOLD to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "SBI Gold Direct Plan Growth"))
+        assertEquals(mapOf(Bucket.GOLD to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "LIC MF Gold ETF FoF Direct Growth"))
+        assertEquals(0.5, BucketSplit.of(AssetClass.MUTUAL_FUND, "HDFC Balanced Advantage Fund Direct Growth")[Bucket.DEBT])
+        assertEquals(mapOf(Bucket.EQUITY to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "ICICI Prudential Nifty200 Value 30 Index Fund"))
+        assertEquals(mapOf(Bucket.DEBT to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "Parag Parikh Liquid Fund"))
+        assertEquals(mapOf(Bucket.EQUITY to 1.0), BucketSplit.of(AssetClass.STOCK, "Gold Plus Glass"))
+    }
+
+    @Test fun yahooSearchPicksUsListing() {
+        val body = """{"quotes":[{"symbol":"APC.F","quoteType":"EQUITY"},{"symbol":"AAPL","quoteType":"EQUITY"},{"symbol":"AAPL.MX","quoteType":"EQUITY"}]}"""
+        assertEquals("AAPL", PriceFeeds.parseYahooSearchUs(body))
+        assertEquals("BRK-B", PriceFeeds.parseYahooSearchUs("""{"quotes":[{"symbol":"BRK-B","quoteType":"EQUITY"}]}"""))
+        assertNull(PriceFeeds.parseYahooSearchUs("""{"quotes":[]}"""))
+    }
 }

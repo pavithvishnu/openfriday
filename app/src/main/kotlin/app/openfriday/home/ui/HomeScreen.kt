@@ -57,6 +57,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AcUnit
+import androidx.compose.material.icons.outlined.Air
+import androidx.compose.material.icons.outlined.Blinds
+import androidx.compose.material.icons.outlined.DevicesOther
+import androidx.compose.material.icons.outlined.Kitchen
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.LocalLaundryService
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Speaker
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavController
 import app.openfriday.core.db.DeviceEntity
 import app.openfriday.home.Capabilities
@@ -78,6 +109,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
     val snack = remember { SnackbarHostState() }
     var open by remember { mutableStateOf<DeviceEntity?>(null) }
     var changeToken by remember { mutableStateOf(false) }
+    var roomFilter by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(message) { message?.let { snack.showSnackbar(it); vm.message.value = null } }
     DisposableEffect(connected) {
@@ -115,34 +147,86 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                     TextButton(onClick = { changeToken = true }) { Text("Enter a new token") }
                 }
             }
-            if (scenes.isNotEmpty()) {
-                item { Text("Scenes", style = MaterialTheme.typography.titleMedium) }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(scenes, key = { it.id }) { s ->
-                            AssistChip(
-                                onClick = { vm.runScene(s.id, s.name) },
-                                label = { Text(s.name) },
-                                leadingIcon = if (s.favourite) ({ Icon(Icons.Filled.Star, null) }) else null,
-                                modifier = Modifier.combinedClickable(onClick = { vm.runScene(s.id, s.name) }, onLongClick = { vm.toggleSceneFavourite(s.id, s.favourite) }),
-                            )
+            val controllable = devices.filter { vm.kind(it) !in passive }
+            val passiveList = devices.filter { vm.kind(it) in passive }
+            val rooms = controllable.mapNotNull { it.room }.distinct().sorted()
+            item {
+                val onCount = controllable.count { it.online != false && Capabilities.isOn(vm.status(it)) == true }
+                val offline = devices.count { it.online == false }
+                Text(
+                    listOfNotNull("$onCount on", offline.takeIf { it > 0 }?.let { "$it offline" }, "${devices.size} devices").joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (scenes.isNotEmpty()) item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(scenes, key = { it.id }) { sc ->
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                            modifier = Modifier.combinedClickable(onClick = { vm.runScene(sc.id, sc.name) }, onLongClick = { vm.toggleSceneFavourite(sc.id, sc.favourite) }),
+                        ) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.PlayArrow, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                Spacer(Modifier.width(8.dp))
+                                Text(sc.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                                if (sc.favourite) Icon(Icons.Filled.Star, "Pinned", Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                            }
                         }
                     }
                 }
             }
-            if (devices.isEmpty() && !busy) item { Text("No devices found in SmartThings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            val favs = devices.filter { it.favourite }
-            if (favs.isNotEmpty()) {
-                item { Text("Favourites", style = MaterialTheme.typography.titleMedium) }
-                items(favs, key = { "f" + it.id }) { d -> DeviceRow(d, vm) { open = d } }
+            if (rooms.size > 1) item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { FilterChip(roomFilter == null, { roomFilter = null }, label = { Text("All") }) }
+                    item { FilterChip(roomFilter == FAV, { roomFilter = FAV }, label = { Text("Favourites") }, leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(16.dp)) }) }
+                    items(rooms) { r -> FilterChip(roomFilter == r, { roomFilter = r }, label = { Text(r) }) }
+                }
             }
-            devices.groupBy { it.room ?: "No room" }.toSortedMap().forEach { (room, list) ->
-                item { Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp)) }
-                items(list, key = { it.id }) { d -> DeviceRow(d, vm) { open = d } }
+            if (devices.isEmpty() && !busy) item { Text("No devices found in SmartThings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            val shown = when (roomFilter) {
+                null -> controllable
+                FAV -> controllable.filter { it.favourite }
+                else -> controllable.filter { it.room == roomFilter }
+            }.sortedWith(compareBy({ it.online == false }, { !it.favourite }, { it.name.lowercase() }))
+            val grouped = if (roomFilter == null) shown.groupBy { it.room ?: "Other" }.toSortedMap() else sortedMapOf((roomFilter ?: "") to shown)
+            grouped.forEach { (room, list) ->
+                if (roomFilter == null) item(key = "room-$room") { Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp)) }
+                list.chunked(2).forEach { pair ->
+                    item(key = "row-" + pair.joinToString { it.id }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { d -> DeviceTile(d, vm, Modifier.weight(1f)) { open = d } }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            if (passiveList.isNotEmpty() && (roomFilter == null)) {
+                item { Text("Sensors, cameras and people", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                item {
+                    SectionCard {
+                        passiveList.forEachIndexed { i, d ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            Row(Modifier.fillMaxWidth().clickable { open = d }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(kindIcon(vm.kind(d)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    d.room?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                }
+                                Text(
+                                    if (d.online == false) "Offline" else Capabilities.summary(vm.kind(d), vm.status(d)).ifBlank { "–" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (d.online == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             item {
-                Text("Long-press a scene to pin it. Star a device to show it on the watch and quick tile. Schedules and geofences: use SmartThings routines; they keep working as before.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Tap a tile's icon to switch it, the tile for more controls, hold to star it for Today and the watch. Hold a scene to pin it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 80.dp))
             }
         }
     }
@@ -182,6 +266,62 @@ private fun ConnectCard(modifier: Modifier, busy: Boolean, error: String?, onCan
                 onCancel?.let { TextButton(onClick = it) { Text("Cancel") } }
                 onDisconnect?.let { TextButton(onClick = it) { Text("Disconnect", color = MaterialTheme.colorScheme.error) } }
             }
+        }
+    }
+}
+
+private const val FAV = "\u0000favourites"
+private val passive = setOf(DeviceKind.CAMERA, DeviceKind.SENSOR, DeviceKind.MOTION, DeviceKind.CONTACT, DeviceKind.LEAK, DeviceKind.PRESENCE, DeviceKind.OTHER)
+
+fun kindIcon(k: DeviceKind): ImageVector = when (k) {
+    DeviceKind.LIGHT -> Icons.Outlined.Lightbulb
+    DeviceKind.AC, DeviceKind.THERMOSTAT -> Icons.Outlined.AcUnit
+    DeviceKind.TV -> Icons.Outlined.Tv
+    DeviceKind.PLUG, DeviceKind.SWITCH -> Icons.Outlined.Power
+    DeviceKind.FAN -> Icons.Outlined.Air
+    DeviceKind.LOCK -> Icons.Outlined.Lock
+    DeviceKind.SPEAKER -> Icons.Outlined.Speaker
+    DeviceKind.WASHER, DeviceKind.DRYER -> Icons.Outlined.LocalLaundryService
+    DeviceKind.FRIDGE -> Icons.Outlined.Kitchen
+    DeviceKind.BLIND -> Icons.Outlined.Blinds
+    DeviceKind.CAMERA -> Icons.Outlined.Videocam
+    DeviceKind.PRESENCE -> Icons.Outlined.Person
+    DeviceKind.CONTACT, DeviceKind.MOTION, DeviceKind.LEAK, DeviceKind.SENSOR -> Icons.Outlined.Sensors
+    DeviceKind.OTHER -> Icons.Outlined.DevicesOther
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceTile(d: DeviceEntity, vm: HomeViewModel, modifier: Modifier, onOpen: () -> Unit) {
+    val s = vm.status(d)
+    val kind = vm.kind(d)
+    val offline = d.online == false
+    val on = Capabilities.isOn(s).takeUnless { offline }
+    val scheme = MaterialTheme.colorScheme
+    val bg = when { offline -> scheme.surfaceContainerLow; on == true -> scheme.primaryContainer; else -> scheme.surfaceContainer }
+    Card(
+        modifier = modifier.height(116.dp).combinedClickable(onClick = onOpen, onLongClick = { vm.toggleFavourite(d) }),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = bg),
+    ) {
+        Column(Modifier.fillMaxSize().padding(14.dp).alpha(if (offline) 0.55f else 1f)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(if (on == true) scheme.primary else scheme.surfaceContainerHighest)
+                        .clickable(enabled = on != null && kind != DeviceKind.LOCK) { vm.send(d, if (on == true) Capabilities.off() else Capabilities.on()) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(kindIcon(kind), if (on == true) "Turn off" else "Turn on", tint = if (on == true) scheme.onPrimary else scheme.onSurfaceVariant) }
+                Spacer(Modifier.weight(1f))
+                if (d.favourite) Icon(Icons.Filled.Star, "Favourite", Modifier.size(16.dp), tint = scheme.primary)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(d.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (offline) "Offline" else Capabilities.summary(kind, s).ifBlank { "–" },
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (offline) scheme.error else scheme.onSurfaceVariant,
+            )
         }
     }
 }

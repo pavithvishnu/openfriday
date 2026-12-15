@@ -57,6 +57,16 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import app.openfriday.core.db.NetWorthSnapshotEntity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextAlign
 import app.openfriday.finance.Allocation
 import app.openfriday.finance.Bucket
 import app.openfriday.portfolio.data.ValuedHolding
@@ -120,20 +130,25 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
             if (refreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             message?.let { item { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) } }
             item {
-                SectionCard("Net worth") {
-                    Text(money(state.netWorthPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("Today ${signedMoney(state.dayChangePaise)}", color = gainColour(state.dayChangePaise))
-                        val gain = state.assetsPaise - state.investedPaise
-                        Text("Overall ${signedMoney(gain)}", color = gainColour(gain))
-                        xirr?.let { Text("XIRR ${"%.1f".format(it * 100)}%") }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Assets ${money(state.assetsPaise)} · Loans ${money(state.liabilitiesPaise)}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (history.size >= 2) {
-                        Spacer(Modifier.height(12.dp))
-                        NetWorthChart(history)
+                val gain = state.assetsPaise - state.investedPaise
+                val scheme = MaterialTheme.colorScheme
+                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.secondaryContainer))).padding(20.dp)) {
+                        Text("Net worth", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
+                        Text(money(state.netWorthPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GainPill("Today", state.dayChangePaise, null)
+                            GainPill("Overall", gain, if (state.investedPaise > 0) gain * 100.0 / state.investedPaise else null)
+                            xirr?.let { Pill("XIRR ${"%.1f".format(it * 100)}%") }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("Invested ${money(state.investedPaise)}" + if (state.liabilitiesPaise > 0) " · Loans ${money(state.liabilitiesPaise)}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
+                        if (history.size >= 2) {
+                            Spacer(Modifier.height(12.dp))
+                            NetWorthChart(history)
+                        }
                     }
                 }
             }
@@ -151,23 +166,30 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                 }
             }
             if (allocation.isNotEmpty()) item {
-                SectionCard("Allocation", onClick = { editTarget = true }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Donut(allocation, Modifier.size(110.dp))
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            allocation.forEach { l ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(10.dp).padding(0.dp)) { Canvas(Modifier.fillMaxSize()) { drawCircle(bucketColours.getValue(l.bucket)) } }
-                                    Text(" ${l.bucket.label}", Modifier.weight(1f))
-                                    Text("${"%.0f".format(l.pct)}%" + (l.targetPct?.let { " / ${"%.0f".format(it)}%" } ?: ""),
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
+                var showHints by remember { mutableStateOf(false) }
+                val hints = Allocation.hints(allocation)
+                SectionCard("Allocation") {
+                    StackedBar(allocation)
+                    Spacer(Modifier.height(12.dp))
+                    allocation.filter { it.valuePaise > 0 || (it.targetPct ?: 0.0) > 0 }.forEach { l ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(bucketColours.getValue(l.bucket)))
+                            Text("  ${l.bucket.label}", Modifier.weight(1f))
+                            Text(money(l.valuePaise), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 12.dp))
+                            Text("${"%.0f".format(l.pct)}%", fontWeight = FontWeight.SemiBold, modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
+                            Text(l.targetPct?.let { " / ${"%.0f".format(it)}%" } ?: "", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
                         }
                     }
-                    Allocation.hints(allocation).forEach {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (hints.isNotEmpty()) TextButton(onClick = { showHints = !showHints }) {
+                            Text(if (showHints) "Hide suggestions" else "${hints.size} rebalancing suggestion" + if (hints.size > 1) "s" else "")
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { editTarget = true }) { Text("Edit target") }
+                    }
+                    if (showHints) hints.forEach {
+                        Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -184,14 +206,29 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                     }
                 }
             }
-            state.holdings.groupBy { it.assetClass }.forEach { (cls, list) ->
+            state.holdings.groupBy { it.assetClass }.toList().sortedByDescending { (_, l) -> l.sumOf { it.value.valuePaise } }.forEach { (cls, list) ->
                 item(key = "h-${cls.name}") {
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Text(cls.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text(money(list.sumOf { it.value.valuePaise }), style = MaterialTheme.typography.titleMedium)
+                    val total = list.sumOf { it.value.valuePaise }
+                    val invested = list.sumOf { it.value.investedPaise }
+                    SectionCard {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(cls.label, style = MaterialTheme.typography.titleMedium)
+                                Text("${list.size} holding" + (if (list.size > 1) "s" else ""), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(money(total), style = MaterialTheme.typography.titleMedium)
+                                if (invested > 0) Text(pct((total - invested) * 100.0 / invested), style = MaterialTheme.typography.bodySmall, color = gainColour(total - invested))
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        list.sortedByDescending { it.value.valuePaise }.forEachIndexed { i, v ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            HoldingRow(v) { nav.navigate("holding/${v.holding.id}") }
+                        }
                     }
                 }
-                items(list, key = { it.holding.id }) { HoldingRow(it) { nav.navigate("holding/${it.holding.id}") } }
             }
             if (state.liabilities.isNotEmpty()) {
                 item { Text("Loans", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).clickable { nav.navigate("loans") }) }
@@ -210,21 +247,61 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
 
 @Composable
 fun HoldingRow(v: ValuedHolding, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val noPrice = v.price == null && v.value.valuePaise == 0L && v.holding.units > 0
+    val colour = bucketColours.getValue(app.openfriday.finance.BucketSplit.of(v.assetClass, v.holding.name).maxBy { it.value }.key)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(colour.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Text(v.holding.name.trim().take(1).uppercase(), fontWeight = FontWeight.SemiBold, color = colour.copy(alpha = 1f))
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(v.holding.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(v.holding.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
             val sub = buildList {
                 if (v.holding.units > 0 && v.assetClass.name !in setOf("FD", "RD", "EPF", "PPF", "REAL_ESTATE", "OTHER", "NPS", "CASH")) {
                     add("%,.3f".format(v.holding.units).trimEnd('0').trimEnd('.') + if (v.assetClass.name.contains("GOLD")) " g" else " units")
                 }
-                v.value.gainPct?.let { add(pct(it)) }
+                v.holding.symbol?.takeIf { v.assetClass.name.contains("STOCK") || v.assetClass.name == "ETF" }?.let { add(it) }
             }.joinToString(" · ")
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(money(v.value.valuePaise), fontWeight = FontWeight.Medium)
-            v.value.dayChangePaise?.let { Text(signedMoney(it), style = MaterialTheme.typography.bodySmall, color = gainColour(it)) }
+            if (noPrice) {
+                Text("No price yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                Text("Tap to check", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(money(v.value.valuePaise), fontWeight = FontWeight.Medium)
+                val parts = listOfNotNull(v.value.gainPct?.let { pct(it) }, v.value.dayChangePaise?.takeIf { it != 0L }?.let { "today " + signedMoney(it) })
+                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                    color = gainColour(v.value.dayChangePaise ?: ((v.value.gainPct ?: 0.0) * 100).toLong()))
+            }
         }
+    }
+}
+
+@Composable
+private fun Pill(text: String, colour: Color = MaterialTheme.colorScheme.onPrimaryContainer) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = colour,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 5.dp))
+}
+
+@Composable
+private fun GainPill(label: String, paise: Long, pctValue: Double?) {
+    Pill("$label ${signedMoney(paise)}" + (pctValue?.let { " (${"%+.1f".format(it)}%)" } ?: ""), gainColour(paise))
+}
+
+@Composable
+fun StackedBar(lines: List<Allocation.Line>) {
+    Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+        lines.filter { it.pct > 0 }.forEach { l ->
+            Box(Modifier.weight(l.pct.toFloat().coerceAtLeast(0.5f)).fillMaxHeight().background(bucketColours.getValue(l.bucket)))
+        }
+    }
+    lines.filter { (it.targetPct ?: 0.0) > 0 }.takeIf { it.isNotEmpty() }?.let { targets ->
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))) {
+            targets.forEach { l -> Box(Modifier.weight(l.targetPct!!.toFloat()).fillMaxHeight().background(bucketColours.getValue(l.bucket).copy(alpha = 0.45f))) }
+        }
+        Text("Top: now · bottom: target", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

@@ -52,22 +52,43 @@ class PriceRefresher @Inject constructor(
                     .onFailure { failed += "AMFI NAV" }
             }
 
+            // US stocks: fix symbols saved before 0.3.1 (e.g. "APPLE.NS") and look up missing ones by ISIN or name.
+            val usBySymbol = mutableMapOf<String, app.openfriday.core.db.HoldingEntity>()
+            holdings.filter { it.cls() == AssetClass.US_STOCK }.forEach { h ->
+                val clean = h.symbol?.removeSuffix(".NS")?.removeSuffix(".BO")?.let(PriceFeeds::usSymbol)
+                val fixed = if (clean != null && clean != h.symbol) h.copy(symbol = clean).also { repo.saveHolding(it) } else h
+                fixed.symbol?.let { usBySymbol[it] = fixed }
+                    ?: resolveUs(fixed)?.let { sym -> usBySymbol[sym] = fixed.copy(symbol = sym).also { repo.saveHolding(it) } }
+            }
+
             // Stocks, ETFs and alert symbols: Yahoo Finance.
-            val yahoo = holdings.filter { it.cls() in setOf(AssetClass.STOCK, AssetClass.ETF, AssetClass.US_STOCK, AssetClass.SGB) }
+            val yahoo = holdings.filter { it.cls() in setOf(AssetClass.STOCK, AssetClass.ETF, AssetClass.SGB) }
                 .mapNotNull { h -> h.symbol ?: h.isin?.let { isin -> resolveSymbol(isin)?.also { repo.saveHolding(h.copy(symbol = it)) } } }
                 .toMutableSet()
+            yahoo += usBySymbol.keys
             dao.enabledAlerts().map { it.symbol }.filter { it != PriceFeeds.GOLD_SYMBOL && !it.startsWith("INF") }.forEach { yahoo += it }
             // Foreign prices (US stocks in USD) are turned into rupees with Yahoo's exchange rate.
             val fx = mutableMapOf<String, Double?>()
             fun rate(cur: String): Double? = fx.getOrPut(cur) {
                 runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(PriceFeeds.fxSymbol(cur))))?.price }.getOrNull()
             }
-            yahoo.forEach { sym ->
-                val raw = runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(sym))) }.getOrNull()
+            yahoo.forEach { first ->
+                var sym = first
+                var raw = runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(sym))) }.getOrNull()
+                // A US holding whose symbol doesn't price: search again by ISIN or name and keep the working symbol.
+                val us = usBySymbol[sym]
+                if (raw == null && us != null) {
+                    resolveUs(us.copy(symbol = null))?.takeIf { it != sym }?.let { alt ->
+                        runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(alt))) }.getOrNull()?.let { q ->
+                            repo.saveHolding(us.copy(symbol = alt)); sym = alt; raw = q
+                        }
+                    }
+                }
+                val r = raw
                 val q = when {
-                    raw == null -> null
-                    raw.currency == "INR" -> raw
-                    else -> rate(raw.currency)?.let { raw.times(it) }
+                    r == null -> null
+                    r.currency == "INR" -> r
+                    else -> rate(r.currency)?.let { r.times(it) }
                 }
                 if (q == null) failed += sym else {
                     // Keep yesterday's close too, so day change works on the first refresh.
@@ -114,6 +135,11 @@ class PriceRefresher @Inject constructor(
 
     private suspend fun save(key: String, date: LocalDate, price: Double) =
         dao.upsertPrice(PriceEntity(key, date.toString(), Math.round(price * PRICE_SCALE)))
+
+    private fun resolveUs(h: app.openfriday.core.db.HoldingEntity): String? =
+        listOfNotNull(h.isin, h.name.substringBefore(" Inc").substringBefore(" Corp").trim().takeIf { it.isNotBlank() }).firstNotNullOfOrNull { q ->
+            runCatching { PriceFeeds.parseYahooSearchUs(get(PriceFeeds.yahooSearchUrl(q))) }.getOrNull()
+        }
 
     private fun resolveSymbol(isin: String): String? = runCatching { PriceFeeds.parseYahooSearch(get(PriceFeeds.yahooSearchUrl(isin))) }.getOrNull()
 
