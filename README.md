@@ -46,10 +46,15 @@ Nothing leaves the phone except the encrypted backup.
 ## Installing on the phone
 
 1. Download the APK from the latest GitHub Actions run (the `openfriday-apk` artifact) or from a release.
-2. Open it on the phone and allow "Install unknown apps" for the browser or Files app when asked.
+2. Install it with ADB from a computer. In India, Google Play Protect blocks apps that ask for SMS or notification
+   access when they are installed from a browser, chat app or file manager, and there is no "install anyway" option.
+   ADB installs are not covered by that block.
+   - Phone: Settings > About phone > Software information, tap Build number 7 times, then turn on USB debugging in
+     Developer options. Samsung's Auto Blocker must be off (Settings > Security and privacy > Auto Blocker).
+   - Computer: install Android platform-tools, connect the phone, accept the prompt, then run
+     `adb install -r openfriday.apk` (`-r` keeps your data on updates).
+   - Alternative: turn off "Scan apps with Play Protect" in the Play Store, install from Files, then turn it back on.
 3. Open Openfriday and follow the setup steps. Every step after the app lock can be skipped.
-4. Samsung's Auto Blocker must be off to install apps from outside the Galaxy Store and Play Store
-   (Settings > Security and privacy > Auto Blocker).
 
 Updates install over the old version as long as they are signed with the same key (see below).
 
