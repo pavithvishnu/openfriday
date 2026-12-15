@@ -52,6 +52,12 @@ class BackgroundJobs @Inject constructor(@ApplicationContext private val context
         // Health Connect sync and watch update, every 3 hours (needs background health access to read).
         val health = PeriodicWorkRequestBuilder<app.openfriday.health.data.HealthSyncWorker>(3, TimeUnit.HOURS).build()
         wm.enqueueUniquePeriodicWork("health_sync", ExistingPeriodicWorkPolicy.KEEP, health)
+
+        // Bank alert emails in Gmail (catches UPI payments of ₹500 or less, which banks no longer SMS). Skips itself when off.
+        val gmail = PeriodicWorkRequestBuilder<app.openfriday.expenses.capture.GmailAlertWorker>(1, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        wm.enqueueUniquePeriodicWork("gmail_alerts", ExistingPeriodicWorkPolicy.KEEP, gmail)
     }
 
     fun backUpNow() {

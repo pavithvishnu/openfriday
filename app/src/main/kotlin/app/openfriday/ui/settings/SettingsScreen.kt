@@ -140,6 +140,11 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     else "Off. Tap to allow Openfriday to read payment notifications")
                 },
             )
+            ListItem(
+                modifier = Modifier.clickable { nav.navigate("gmail_alerts") },
+                headlineContent = { Text("Bank email alerts (Gmail)") },
+                supportingContent = { Text("Catches payments of ₹500 or less, which banks no longer send SMS for") },
+            )
             ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
 
             Header("Assistant and connected accounts")
