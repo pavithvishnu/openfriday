@@ -309,53 +309,104 @@ private fun workoutIcon(name: String) = name.lowercase().let { n ->
 
 val moodFaces = listOf("😣", "🙁", "😐", "🙂", "😄")
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore: Int?, readiness: String?, water: Double) {
     val scheme = MaterialTheme.colorScheme
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Today", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            readinessScore?.let { sc ->
-                Text("Readiness $sc", style = MaterialTheme.typography.labelLarge,
-                    color = if (sc >= 70) scheme.onTertiaryContainer else scheme.onErrorContainer,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (sc >= 70) scheme.tertiaryContainer else scheme.errorContainer)
-                        .padding(horizontal = 10.dp, vertical = 4.dp))
+    val sc = readinessScore
+    // Hero colours follow readiness: green when rested, amber when so-so, coral when run down.
+    val (c1, c2) = when {
+        sc == null -> Color(0xFF455A64) to Color(0xFF263238)
+        sc >= 70 -> Color(0xFF00897B) to Color(0xFF1B5E20)
+        sc >= 50 -> Color(0xFFF9A825) to Color(0xFFEF6C00)
+        else -> Color(0xFFE53935) to Color(0xFF8E24AA)
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerLow),
+    ) {
+        // Readiness hero
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2)))
+                .padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val stroke = size.minDimension * 0.1f
+                    val inset = stroke / 2
+                    val arc = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                    val o = androidx.compose.ui.geometry.Offset(inset, inset)
+                    val st = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawArc(Color.White.copy(alpha = 0.25f), 135f, 270f, false, o, arc, style = st)
+                    drawArc(Color.White, 135f, 270f * ((sc ?: 0) / 100f).coerceIn(0f, 1f), false, o, arc, style = st)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(sc?.toString() ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("ready", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                }
+            }
+            Spacer(Modifier.size(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text("TODAY", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f), letterSpacing = androidx.compose.ui.unit.TextUnit(1.5f, androidx.compose.ui.unit.TextUnitType.Sp))
+                Text(readiness ?: "Sync your watch to see readiness", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
+                if (d?.sleepStart != null && d.sleepEnd != null) {
+                    Text("Slept ${d.sleepStart.local().format(timeFmt)} – ${d.sleepEnd.local().format(timeFmt)}",
+                        style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(top = 4.dp))
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
+
+        // Goal tiles
         val steps = d?.steps ?: 0
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RingStat(steps.toFloat() / goals.steps, Color(0xFF42A5F5), Icons.AutoMirrored.Outlined.DirectionsWalk, "%,d".format(steps), "of %,d steps".format(goals.steps))
-            RingStat((d?.sleepMin ?: 0).toFloat() / goals.sleepMin, Color(0xFF7E57C2), Icons.Outlined.Bedtime,
-                d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "score $it" } ?: "sleep")
-            RingStat((water / goals.waterMl).toFloat(), Color(0xFF26C6DA), Icons.Outlined.WaterDrop, "${"%.1f".format(water / 1000)} L", "of ${"%.1f".format(goals.waterMl / 1000.0)} L")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GoalTile(steps.toFloat() / goals.steps, Color(0xFF42A5F5), Icons.AutoMirrored.Outlined.DirectionsWalk,
+                "%,d".format(steps), "of %,d".format(goals.steps), Modifier.weight(1f))
+            GoalTile((d?.sleepMin ?: 0).toFloat() / goals.sleepMin, Color(0xFF7E57C2), Icons.Outlined.Bedtime,
+                d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "${SleepScore.label(it)} · $it" } ?: "sleep", Modifier.weight(1f))
+            GoalTile((water / goals.waterMl).toFloat(), Color(0xFF26C6DA), Icons.Outlined.WaterDrop,
+                "${"%.1f".format(water / 1000)} L", "of ${"%.1f".format(goals.waterMl / 1000.0)} L", Modifier.weight(1f))
         }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Stat("Resting HR", d?.restingHr?.let { "$it bpm" } ?: "–", d?.hrvMs?.let { "HRV %.0f ms".format(it) }, Modifier.weight(1f))
-            Stat("Active", d?.exerciseMin?.let { "$it min" } ?: d?.activeKcal?.let { "%.0f kcal".format(it) } ?: "–",
-                if (d?.exerciseMin != null) d.activeKcal?.let { "%.0f kcal".format(it) } else null, Modifier.weight(1f))
-            Stat("Sleep quality", d?.sleepScore?.let { SleepScore.label(it) } ?: "–",
-                if ((d?.deepMin ?: 0) + (d?.remMin ?: 0) > 0) "deep ${formatMinutes(d?.deepMin ?: 0)} · REM ${formatMinutes(d?.remMin ?: 0)}" else null, Modifier.weight(1f))
+
+        // Vitals: only what we actually have.
+        val chips = buildList {
+            d?.restingHr?.let { add("♥ $it bpm resting") }
+            d?.hrvMs?.let { add("HRV %.0f ms".format(it)) }
+            d?.activeKcal?.let { add("🔥 %.0f kcal".format(it)) }
+            d?.exerciseMin?.takeIf { it > 0 }?.let { add("⏱ $it min active") }
+            if ((d?.deepMin ?: 0) > 0) add("Deep ${formatMinutes(d?.deepMin ?: 0)}")
+            if ((d?.remMin ?: 0) > 0) add("REM ${formatMinutes(d?.remMin ?: 0)}")
         }
-        if (d?.sleepStart != null && d.sleepEnd != null) {
-            Text("Slept ${d.sleepStart.local().format(timeFmt)} to ${d.sleepEnd.local().format(timeFmt)}",
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        if (chips.isNotEmpty()) {
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                chips.forEach { c ->
+                    Text(c, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(scheme.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+            }
         }
-        readiness?.let { Text(it, modifier = Modifier.padding(top = 4.dp), fontWeight = FontWeight.Medium) }
     }
 }
 
 @Composable
-private fun RingStat(progress: Float, colour: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+private fun GoalTile(progress: Float, colour: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, label: String, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp)).background(colour.copy(alpha = 0.10f)).padding(vertical = 14.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             Ring(progress, colour, Modifier.fillMaxSize())
-            Icon(icon, null, tint = colour)
+            Icon(icon, null, tint = colour, modifier = Modifier.size(22.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text("${(progress.coerceAtLeast(0f) * 100).toInt().coerceAtMost(999)}%", style = MaterialTheme.typography.labelSmall, color = colour, fontWeight = FontWeight.Bold)
     }
 }
 
