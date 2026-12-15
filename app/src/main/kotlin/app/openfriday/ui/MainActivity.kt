@@ -44,7 +44,7 @@ class MainActivity : FragmentActivity() {
                 if (s?.blockScreenshots != false) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            OpenfridayTheme {
+            OpenfridayTheme(mode = s?.themeMode ?: app.openfriday.core.settings.ThemeMode.SYSTEM, dynamic = s?.dynamicColour ?: true) {
                 CompositionLocalProvider(LocalHideAmounts provides (s?.hideAmounts ?: false)) {
                     when {
                         s == null -> Unit
@@ -78,6 +78,7 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         when {
             intent?.action == ACTION_ADD_EXPENSE -> pendingRoute.value = "add"
+            intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_VOICE_COMMAND -> pendingRoute.value = "assistant?voice=1"
             intent?.getStringExtra(EXTRA_ROUTE) != null -> pendingRoute.value = intent.getStringExtra(EXTRA_ROUTE)
         }
     }

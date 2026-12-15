@@ -79,12 +79,19 @@ class AssistantViewModel @Inject constructor(
     private val engine: AssistantEngine,
     val voice: Voice,
     val nano: GeminiNano,
+    private val settings: app.openfriday.core.settings.SettingsRepository,
 ) : ViewModel() {
-    val lines = MutableStateFlow(listOf(ChatLine(false, "Hi Got. Ask about spending, investments, health or your devices, or tell me to do something.")))
+    val lines = MutableStateFlow(listOf(ChatLine(false, greeting(""))))
     val thinking = MutableStateFlow(false)
     val speak = voice.prefs.map { it.speakReplies }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    init { viewModelScope.launch { nano.check(); nano.warmup() } }
+    init {
+        viewModelScope.launch {
+            val name = settings.current().userName
+            if (lines.value.size == 1) lines.value = listOf(ChatLine(false, greeting(name)))
+            nano.check(); nano.warmup()
+        }
+    }
 
     fun send(text: String, spoken: Boolean = false) {
         if (text.isBlank()) return
@@ -107,6 +114,9 @@ class AssistantViewModel @Inject constructor(
 
     fun setSpeak(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.SPEAK] = on }; if (!on) voice.stopSpeaking() }
 }
+
+private fun greeting(name: String) =
+    "Hi${if (name.isBlank()) "" else " $name"}, I'm Friday. Ask about spending, investments, health or your devices, or tell me to do something."
 
 /** The assistant button: tap to type, hold to talk. */
 @OptIn(ExperimentalFoundationApi::class)

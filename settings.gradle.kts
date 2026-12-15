@@ -10,6 +10,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // sherpa-onnx (on-device neural text to speech) is published only as a GitHub release AAR.
+        ivy {
+            name = "sherpa-onnx releases"
+            url = uri("https://github.com/k2-fsa/sherpa-onnx/releases/download")
+            patternLayout { artifact("v[revision]/[module]-[revision].[ext]") }
+            metadataSources { artifact() }
+            content { includeModule("com.k2fsa", "sherpa-onnx") }
+        }
     }
 }
 

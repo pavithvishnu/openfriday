@@ -127,9 +127,19 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm
         else -> when {
             prefs.wakeWord && wakeRunning -> "Listening offline. A notification stays while it's on."
             prefs.wakeWord -> "On, but paused. Open the app to resume (needed after a restart)."
-            else -> "Say “Friday”, then your question. Works offline; uses some battery."
+            else -> "Hands-free, offline. Keeps the mic listening in the background, because Android reserves the low-power hotword chip Bixby and Google use for system apps."
         }
     }
+    ListItem(
+        modifier = Modifier.clickable {
+            runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        },
+        headlineContent = { Text("Open Friday without an always-on mic") },
+        supportingContent = {
+            Text("Recommended. Tap, choose Digital assistant app, then Openfriday. Swipe up from a bottom corner (or hold Home) to talk to Friday. No background listening.")
+        },
+    )
     app.openfriday.ui.settings.SwitchRow("Wake word “Friday”", wakeText, prefs.wakeWord) { on ->
         if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
     }
@@ -148,7 +158,15 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm
     ListItem(
         modifier = Modifier.clickable { onOpenVoice() },
         headlineContent = { Text("Assistant voice") },
-        supportingContent = { Text(prefs.voice?.let { "Custom voice, speed ${"%.1f".format(prefs.rate)}×" } ?: "Default Indian English voice") },
+        supportingContent = {
+            Text(
+                when {
+                    prefs.engine == NATURAL -> "Natural voice: " + (NaturalVoice.SPEAKERS.firstOrNull { it.id.toString() == prefs.voice }?.label ?: "Bella")
+                    prefs.voice != null -> "Custom voice, speed ${"%.1f".format(prefs.rate)}×"
+                    else -> "Phone's default Indian English voice"
+                },
+            )
+        },
     )
     ListItem(
         modifier = Modifier.clickable { onOpenHome() },
@@ -164,9 +182,17 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm
 }
 
 @HiltViewModel
-class VoiceSettingsViewModel @Inject constructor(private val voice: Voice) : ViewModel() {
+class VoiceSettingsViewModel @Inject constructor(
+    private val voice: Voice,
+    private val settings: app.openfriday.core.settings.SettingsRepository,
+) : ViewModel() {
     val prefs = voice.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePrefs())
     val engines = MutableStateFlow<List<TtsEngine>>(emptyList())
+    val naturalState = voice.natural.state
+
+    fun downloadNatural() = viewModelScope.launch {
+        if (voice.natural.download()) { voice.natural.warmup(); test() }
+    }
     val voices = MutableStateFlow<List<TtsVoice>?>(null)
 
     init { reload() }
@@ -177,9 +203,10 @@ class VoiceSettingsViewModel @Inject constructor(private val voice: Voice) : Vie
     }
 
     fun setEngine(pkg: String) = viewModelScope.launch {
-        voice.update { it[VoicePrefs.ENGINE] = pkg; it.remove(VoicePrefs.VOICE) }
+        voice.update { it[VoicePrefs.ENGINE] = pkg; if (pkg == NATURAL) it[VoicePrefs.VOICE] = "1" else it.remove(VoicePrefs.VOICE) }
         voices.value = null
         reload()
+        if (pkg == NATURAL && !voice.natural.isReady()) downloadNatural()
     }
 
     fun setVoice(name: String?) = viewModelScope.launch {
@@ -189,7 +216,10 @@ class VoiceSettingsViewModel @Inject constructor(private val voice: Voice) : Vie
 
     fun setRate(v: Float) = viewModelScope.launch { voice.update { it[VoicePrefs.RATE] = v } }
     fun setPitch(v: Float) = viewModelScope.launch { voice.update { it[VoicePrefs.PITCH] = v } }
-    fun test() = viewModelScope.launch { voice.speak("Hi Got, I'm Friday. You have twelve thousand rupees left in this month's budget.") }
+    fun test() = viewModelScope.launch {
+        val name = settings.current().userName
+        voice.speak("Hi${if (name.isBlank()) "" else " $name"}, I'm Friday. You have twelve thousand rupees left in this month's budget.")
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -198,6 +228,8 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
     val prefs by vm.prefs.collectAsState()
     val engines by vm.engines.collectAsState()
     val voices by vm.voices.collectAsState()
+    val naturalState by vm.naturalState.collectAsState()
+    val isNatural = prefs.engine == NATURAL
     var rate by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(prefs.rate, prefs.pitch) { rate = prefs.rate; pitch = prefs.pitch }
@@ -213,8 +245,10 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
                 Column(Modifier.padding(16.dp)) {
                     Text("Speed ${"%.1f".format(rate)}×", style = MaterialTheme.typography.labelLarge)
                     Slider(rate, { rate = it }, valueRange = 0.6f..1.8f, onValueChangeFinished = { vm.setRate(rate) })
-                    Text("Pitch ${"%.1f".format(pitch)}", style = MaterialTheme.typography.labelLarge)
-                    Slider(pitch, { pitch = it }, valueRange = 0.6f..1.6f, onValueChangeFinished = { vm.setPitch(pitch) })
+                    if (!isNatural) {
+                        Text("Pitch ${"%.1f".format(pitch)}", style = MaterialTheme.typography.labelLarge)
+                        Slider(pitch, { pitch = it }, valueRange = 0.6f..1.6f, onValueChangeFinished = { vm.setPitch(pitch) })
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = vm::test) { Text("Test voice") }
                         TextButton(onClick = {
@@ -222,6 +256,21 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
                         }) { Text("Get more voices") }
                     }
                 }
+            }
+            if (isNatural && naturalState !is NaturalVoice.State.Ready) item {
+                ListItem(
+                    modifier = Modifier.clickable(enabled = naturalState !is NaturalVoice.State.Downloading) { vm.downloadNatural() },
+                    headlineContent = { Text("Natural voice model") },
+                    supportingContent = {
+                        Text(
+                            when (val st = naturalState) {
+                                is NaturalVoice.State.Downloading -> "Downloading… ${st.percent}% (about 100 MB, once)"
+                                is NaturalVoice.State.Failed -> "Download failed (${st.reason}). Tap to retry."
+                                else -> "Tap to download (about 100 MB, Wi-Fi recommended). Until then the phone's voice is used."
+                            },
+                        )
+                    },
+                )
             }
             if (engines.size > 1) {
                 item { Header("Speech engine") }
@@ -235,7 +284,7 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
                 }
             }
             item { Header("Voice (tap to hear it)") }
-            item {
+            if (!isNatural) item {
                 ListItem(
                     modifier = Modifier.clickable { vm.setVoice(null) },
                     headlineContent = { Text("Default Indian English") },

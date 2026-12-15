@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,7 +26,25 @@ enum class BriefCard(val label: String) {
     NET_WORTH("Net worth change"),
 }
 
+/** Cards on the Today page, in the order they show. */
+enum class TodayWidget(val label: String, val description: String) {
+    QUICK_ACTIONS("Quick actions", "Add expense, ask Friday, run a scene"),
+    BRIEF("Morning brief", "Today's summary in a few lines"),
+    SPENDING("Spending and budget", "This month, today and budget left"),
+    BILLS("Bills due", "Bills in the next 7 days"),
+    HOME("Smart home", "Favourite devices and scenes"),
+    NET_WORTH("Net worth", "Total and today's change"),
+    HEALTH("Health", "Steps, sleep and resting heart rate"),
+    RECENT("Latest transactions", "Your last 5 transactions"),
+}
+
+enum class ThemeMode(val label: String) { SYSTEM("Follow phone"), LIGHT("Light"), DARK("Dark") }
+
 data class AppSettings(
+    val userName: String = "",
+    val todayWidgets: List<TodayWidget> = TodayWidget.entries.toList(),
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColour: Boolean = true,
     val onboardingDone: Boolean = false,
     val appLockEnabled: Boolean = true,
     val lockTimeoutSeconds: Int = 60,
@@ -62,6 +81,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val smsScanDone = booleanPreferencesKey("sms_scan_done")
         val backupEnabled = booleanPreferencesKey("backup_enabled")
         val lastBackupAt = longPreferencesKey("last_backup_at")
+        val userName = stringPreferencesKey("user_name")
+        val todayWidgets = stringPreferencesKey("today_widgets")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val dynamicColour = booleanPreferencesKey("dynamic_colour")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
@@ -69,6 +92,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun current(): AppSettings = settings.first()
 
     private fun Preferences.toSettings() = AppSettings(
+        userName = this[K.userName].orEmpty(),
+        todayWidgets = this[K.todayWidgets]?.split(',')?.mapNotNull { n -> TodayWidget.entries.firstOrNull { it.name == n } }
+            ?: TodayWidget.entries.toList(),
+        themeMode = ThemeMode.entries.firstOrNull { it.name == this[K.themeMode] } ?: ThemeMode.SYSTEM,
+        dynamicColour = this[K.dynamicColour] ?: true,
         onboardingDone = this[K.onboardingDone] ?: false,
         appLockEnabled = this[K.appLock] ?: true,
         lockTimeoutSeconds = this[K.lockTimeout] ?: 60,
@@ -104,4 +132,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setSmsScanDone(v: Boolean) = context.dataStore.edit { it[K.smsScanDone] = v }
     suspend fun setBackupEnabled(v: Boolean) = context.dataStore.edit { it[K.backupEnabled] = v }
     suspend fun setLastBackupAt(v: Long) = context.dataStore.edit { it[K.lastBackupAt] = v }
+    suspend fun setUserName(v: String) = context.dataStore.edit { it[K.userName] = v.trim() }
+    suspend fun setTodayWidgets(v: List<TodayWidget>) = context.dataStore.edit { it[K.todayWidgets] = v.joinToString(",") { w -> w.name } }
+    suspend fun setThemeMode(v: ThemeMode) = context.dataStore.edit { it[K.themeMode] = v.name }
+    suspend fun setDynamicColour(v: Boolean) = context.dataStore.edit { it[K.dynamicColour] = v }
 }

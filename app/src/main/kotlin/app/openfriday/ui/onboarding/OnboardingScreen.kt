@@ -85,6 +85,15 @@ fun OnboardingScreen(onDone: () -> Unit, onOpenBackup: () -> Unit, vm: SettingsV
         Text("Welcome to Openfriday", style = MaterialTheme.typography.headlineMedium)
         Text("A few steps to set things up. Everything stays on this phone; only the encrypted backup goes to your Google Drive.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var name by remember(s.userName) { mutableStateOf(s.userName) }
+        androidx.compose.material3.OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.take(30); vm.setUserName(name) },
+            label = { Text("Your name") },
+            placeholder = { Text("What should Friday call you?") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         Step("App lock", "Ask for fingerprint, face or PIN when opening Openfriday.", done = s.appLockEnabled) {
             Switch(s.appLockEnabled, vm::setAppLock)

@@ -296,9 +296,10 @@ class AssistantEngine @Inject constructor(
     /** Open questions: the model answers from a short summary of local data, or the rules explain what they can do. */
     private suspend fun open(text: String): Reply {
         val context = contextSummary()
+        val owner = settings.current().userName.ifBlank { "the owner" }
         val answer = nano.generate(
             """
-            You are Openfriday, a private assistant on Got's phone. Answer in one to three short sentences using only the data below.
+            You are Friday, a private assistant on $owner's phone. Answer in one to three short sentences using only the data below.
             If the data doesn't answer the question, say so briefly. Amounts are in Indian rupees.
             Data:
             $context

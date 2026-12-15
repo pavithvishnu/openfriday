@@ -61,6 +61,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
     val context = LocalContext.current
     var pickTime by remember { mutableStateOf(false) }
     var pickTimeout by remember { mutableStateOf(false) }
+    var editName by remember { mutableStateOf(false) }
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) vm.scanSms()
     }
@@ -73,6 +74,22 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             status?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) }
+
+            Header("You")
+            ListItem(
+                modifier = Modifier.clickable { editName = true },
+                headlineContent = { Text("Your name") },
+                supportingContent = { Text(s.userName.ifBlank { "Not set. Friday will greet you by this name." }) },
+            )
+            ListItem(
+                headlineContent = { Text("Theme") },
+                supportingContent = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        app.openfriday.core.settings.ThemeMode.entries.forEach { m -> FilterChip(s.themeMode == m, { vm.setThemeMode(m) }, label = { Text(m.label) }) }
+                    }
+                },
+            )
+            SwitchRow("Wallpaper colours", "Match the app's colours to your wallpaper", s.dynamicColour, vm::setDynamicColour)
 
             Header("Privacy and security")
             SwitchRow("App lock", "Fingerprint, face or phone PIN", s.appLockEnabled, vm::setAppLock)
@@ -149,6 +166,16 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
             confirmButton = { TextButton(onClick = { vm.setBriefTime(state.hour, state.minute); pickTime = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
             text = { TimePicker(state) },
+        )
+    }
+    if (editName) {
+        var name by remember { mutableStateOf(s.userName) }
+        AlertDialog(
+            onDismissRequest = { editName = false },
+            title = { Text("Your name") },
+            text = { androidx.compose.material3.OutlinedTextField(name, { name = it.take(30) }, singleLine = true, placeholder = { Text("What should Friday call you?") }) },
+            confirmButton = { TextButton(onClick = { vm.setUserName(name); editName = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editName = false }) { Text("Cancel") } },
         )
     }
     if (pickTimeout) {

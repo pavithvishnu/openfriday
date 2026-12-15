@@ -16,13 +16,31 @@ private val Dark = darkColorScheme(primary = Color(0xFF8FD0EC), secondary = Colo
 
 /** Material 3 with the wallpaper colours (One UI supports dynamic colour). */
 @Composable
-fun OpenfridayTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun OpenfridayTheme(
+    mode: app.openfriday.core.settings.ThemeMode = app.openfriday.core.settings.ThemeMode.SYSTEM,
+    dynamic: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val dark = when (mode) {
+        app.openfriday.core.settings.ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        app.openfriday.core.settings.ThemeMode.DARK -> true
+        app.openfriday.core.settings.ThemeMode.LIGHT -> false
+    }
     val context = LocalContext.current
     val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> Dark
         else -> Light
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
+}
+
+/** Slightly bolder headings than the Material defaults, for a clearer hierarchy. */
+private val AppTypography = androidx.compose.material3.Typography().let { t ->
+    t.copy(
+        headlineLarge = t.headlineLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        headlineMedium = t.headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        titleLarge = t.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        titleMedium = t.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+    )
 }

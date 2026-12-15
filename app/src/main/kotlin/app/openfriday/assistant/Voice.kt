@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -51,9 +52,15 @@ data class VoicePrefs(
 data class TtsEngine(val pkg: String, val label: String, val isDefault: Boolean)
 data class TtsVoice(val name: String, val label: String, val offline: Boolean)
 
+/** Engine id for the built-in natural voice, stored in [VoicePrefs.engine]. */
+const val NATURAL = "openfriday.natural"
+
 /** On-device speech to text (Android's on-device recogniser when present) and spoken replies. */
 @Singleton
-class Voice @Inject constructor(@ApplicationContext private val context: Context) {
+class Voice @Inject constructor(
+    @ApplicationContext private val context: Context,
+    val natural: NaturalVoice,
+) {
     enum class State { IDLE, LISTENING, ERROR }
 
     val state = MutableStateFlow(State.IDLE)
@@ -78,7 +85,8 @@ class Voice @Inject constructor(@ApplicationContext private val context: Context
         context.assistantStore.edit { change(it) }
         // Engine or voice changed: rebuild on next use.
         val p = prefs.first()
-        if (p.engine != ttsEngine) { tts?.shutdown(); tts = null }
+        val sys = p.engine.takeUnless { it == NATURAL }
+        if (sys != ttsEngine) { tts?.shutdown(); tts = null }
     }
 
     val onDevice: Boolean get() = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
@@ -126,7 +134,7 @@ class Voice @Inject constructor(@ApplicationContext private val context: Context
 
     /** A ready engine with the saved voice, speed and pitch applied. */
     private suspend fun engine(): TextToSpeech? {
-        val p = prefs.first()
+        val p = prefs.first().let { if (it.engine == NATURAL) it.copy(engine = null, voice = null) else it }
         val existing = tts
         val t = if (existing != null && ttsEngine == p.engine) existing else {
             existing?.shutdown()
@@ -152,8 +160,16 @@ class Voice @Inject constructor(@ApplicationContext private val context: Context
         return t
     }
 
+    /** True when the natural (Kokoro) voice is chosen and downloaded. */
+    private suspend fun naturalSpeaker(): Pair<Int, Float>? {
+        val p = prefs.first()
+        if (p.engine != NATURAL || !natural.isReady()) return null
+        return (p.voice?.toIntOrNull() ?: 1) to p.rate
+    }
+
     /** Speaks and returns when finished (or after a timeout). */
     suspend fun speakAndWait(text: String) {
+        naturalSpeaker()?.let { (sid, rate) -> if (natural.speak(text, sid, rate)) return }
         val t = engine() ?: return
         val id = UUID.randomUUID().toString()
         val done = CompletableDeferred<Unit>()
@@ -162,19 +178,27 @@ class Voice @Inject constructor(@ApplicationContext private val context: Context
         withTimeoutOrNull(30_000) { done.await() }
     }
 
-    suspend fun speak(text: String) { engine()?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString()) }
+    /** Starts speaking without waiting for the end. */
+    suspend fun speak(text: String) {
+        if (naturalSpeaker() != null) { speakScope.launch { speakAndWait(text) }; return }
+        engine()?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+    }
 
-    fun stopSpeaking() { tts?.stop() }
+    private val speakScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    fun stopSpeaking() { tts?.stop(); natural.stop() }
 
     /** Installed text-to-speech engines (Samsung, Google, …). */
     suspend fun engines(): List<TtsEngine> {
-        val t = engine() ?: return emptyList()
+        val natural = TtsEngine(NATURAL, "Natural voice (on this phone, best quality)", false)
+        val t = engine() ?: return listOf(natural)
         val def = t.defaultEngine
-        return t.engines.orEmpty().map { TtsEngine(it.name, it.label, it.name == def) }
+        return listOf(natural) + t.engines.orEmpty().map { TtsEngine(it.name, it.label, it.name == def) }
     }
 
     /** English voices of the current engine, Indian English first. */
     suspend fun voices(): List<TtsVoice> {
+        if (prefs.first().engine == NATURAL) return NaturalVoice.SPEAKERS.map { TtsVoice(it.id.toString(), it.label, true) }
         val t = engine() ?: return emptyList()
         val all = runCatching { t.voices.orEmpty() }.getOrDefault(emptySet())
         return all.filter { it.locale.language == "en" && !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }

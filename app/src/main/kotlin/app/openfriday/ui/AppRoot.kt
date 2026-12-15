@@ -114,6 +114,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
         },
     ) { padding ->
       Box(Modifier.fillMaxSize()) {
+       androidx.compose.runtime.CompositionLocalProvider(LocalOpenAssistant provides { voice -> assistant = voice }) {
         NavHost(
             navController = nav,
             startDestination = if (settings.onboardingDone) "today" else "onboarding",
@@ -163,6 +164,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("unparsed") { UnparsedScreen(nav) }
             composable("search") { SearchScreen(nav) }
         }
+       }
         if (settings.onboardingDone && tabs.any { it.route == current }) {
             AssistantButton(
                 onOpen = { voice -> assistant = voice },
@@ -189,3 +191,6 @@ fun androidx.navigation.NavController.switchTab(route: String) = navigate(route)
     launchSingleTop = true
     restoreState = true
 }
+
+/** Opens the assistant sheet from any screen; true starts listening straight away. */
+val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }

@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "6").toInt()
-        versionName = "0.5.0"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "7").toInt()
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -89,6 +89,8 @@ dependencies {
     implementation(project(":core:assistant"))
     implementation(libs.mlkit.genai.prompt)
     implementation(libs.vosk.android)
+    implementation(libs.sherpa.onnx) { artifact { type = "aar" } }
+    implementation(libs.commons.compress)
     implementation(libs.health.connect)
     implementation(libs.play.services.wearable)
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
