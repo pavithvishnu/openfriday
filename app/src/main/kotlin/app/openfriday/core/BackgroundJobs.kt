@@ -1,0 +1,63 @@
+package app.openfriday.core
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import app.openfriday.core.backup.BackupWorker
+import app.openfriday.expenses.recurring.DailyMaintenanceWorker
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class BackgroundJobs @Inject constructor(@ApplicationContext private val context: Context) {
+    private val wm get() = WorkManager.getInstance(context)
+
+    fun ensureScheduled() {
+        // Nightly backup: Wi-Fi (unmetered) and charging, first run around 2 AM.
+        val backup = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    .setRequiresCharging(true)
+                    .build(),
+            )
+            .setInitialDelay(delayUntil(LocalTime.of(2, 0)).toMinutes(), TimeUnit.MINUTES)
+            .build()
+        wm.enqueueUniquePeriodicWork("nightly_backup", ExistingPeriodicWorkPolicy.KEEP, backup)
+
+        // Bill detection and reminders, early morning.
+        val daily = PeriodicWorkRequestBuilder<DailyMaintenanceWorker>(24, TimeUnit.HOURS)
+            .setInitialDelay(delayUntil(LocalTime.of(6, 0)).toMinutes(), TimeUnit.MINUTES)
+            .build()
+        wm.enqueueUniquePeriodicWork("daily_maintenance", ExistingPeriodicWorkPolicy.KEEP, daily)
+    }
+
+    fun backUpNow() {
+        val req = OneTimeWorkRequestBuilder<BackupWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        wm.enqueueUniqueWork("backup_now", ExistingWorkPolicy.REPLACE, req)
+    }
+
+    fun runMaintenanceNow() {
+        wm.enqueueUniqueWork("maintenance_now", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<DailyMaintenanceWorker>().build())
+    }
+
+    companion object {
+        fun delayUntil(time: LocalTime, now: LocalDateTime = LocalDateTime.now()): Duration {
+            var next = now.toLocalDate().atTime(time)
+            if (!next.isAfter(now)) next = next.plusDays(1)
+            return Duration.between(now, next)
+        }
+    }
+}

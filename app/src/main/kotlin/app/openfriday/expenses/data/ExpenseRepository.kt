@@ -1,0 +1,116 @@
+package app.openfriday.expenses.data
+
+import androidx.room.withTransaction
+import app.openfriday.core.db.AccountEntity
+import app.openfriday.core.db.AppDatabase
+import app.openfriday.core.db.BudgetEntity
+import app.openfriday.core.db.CategoryEntity
+import app.openfriday.core.db.CategoryRuleEntity
+import app.openfriday.core.db.MerchantEntity
+import app.openfriday.core.db.RecurringBillEntity
+import app.openfriday.core.db.TransactionEntity
+import app.openfriday.parsing.CategoryRule
+import app.openfriday.parsing.MerchantNormalizer
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Writes that touch more than one table: merchants, learned rules, manual entries. */
+@Singleton
+class ExpenseRepository @Inject constructor(private val db: AppDatabase) {
+
+    suspend fun merchantFor(name: String?, upiId: String? = null): MerchantEntity? {
+        val display = MerchantNormalizer.displayName(name, upiId) ?: return null
+        val key = MerchantNormalizer.key(display)
+        if (key.isEmpty()) return null
+        db.merchants().byKey(key)?.let { return it }
+        val id = db.merchants().insert(MerchantEntity(displayName = display, key = key))
+        return if (id > 0) db.merchants().get(id) else db.merchants().byKey(key)
+    }
+
+    suspend fun learnedRules(): List<CategoryRule> {
+        val cats = db.categories().all().associateBy { it.id }
+        return db.rules().all().mapNotNull { r ->
+            val cat = cats[r.categoryId] ?: return@mapNotNull null
+            CategoryRule(CategoryRule.MatchType.valueOf(r.matchType), r.pattern, cat.name, r.learned, r.markTransfer)
+        }
+    }
+
+    suspend fun addManual(
+        amountPaise: Long,
+        direction: String,
+        merchantName: String?,
+        categoryId: Long?,
+        occurredAt: Long,
+        note: String?,
+        tags: String?,
+        accountId: Long?,
+    ): Long {
+        val merchant = merchantFor(merchantName)
+        return db.transactions().insert(
+            TransactionEntity(
+                accountId = accountId, amountPaise = amountPaise, direction = direction, merchantId = merchant?.id,
+                categoryId = categoryId, occurredAt = occurredAt, source = "MANUAL", note = note?.ifBlank { null },
+                tags = tags?.ifBlank { null },
+            ),
+        )
+    }
+
+    /**
+     * Saves an edited transaction. When the category or transfer flag changed and the transaction has a merchant,
+     * Openfriday learns it as a rule and, if [applyToMerchant], re-files that merchant's other transactions too.
+     */
+    suspend fun saveEdit(
+        original: TransactionEntity,
+        amountPaise: Long,
+        direction: String,
+        merchantName: String?,
+        categoryId: Long?,
+        occurredAt: Long,
+        note: String?,
+        tags: String?,
+        isTransfer: Boolean,
+        applyToMerchant: Boolean,
+    ) = db.withTransaction {
+        val merchant = merchantFor(merchantName)
+        val updated = original.copy(
+            amountPaise = amountPaise, direction = direction, merchantId = merchant?.id, categoryId = categoryId,
+            occurredAt = occurredAt, note = note?.ifBlank { null }, tags = tags?.ifBlank { null }, isTransfer = isTransfer,
+            updatedAt = System.currentTimeMillis(),
+        )
+        db.transactions().update(updated)
+        val categoryChanged = categoryId != original.categoryId || isTransfer != original.isTransfer
+        if (categoryChanged && merchant != null && categoryId != null) {
+            val existing = db.rules().find("MERCHANT", merchant.key)
+            db.rules().upsert(
+                (existing ?: CategoryRuleEntity(matchType = "MERCHANT", pattern = merchant.key, categoryId = categoryId))
+                    .copy(categoryId = categoryId, markTransfer = isTransfer, learned = true, updatedAt = System.currentTimeMillis()),
+            )
+            db.merchants().update(merchant.copy(defaultCategoryId = categoryId, updatedAt = System.currentTimeMillis()))
+            if (applyToMerchant) db.transactions().recategorizeMerchant(merchant.id, categoryId, isTransfer)
+        }
+    }
+
+    suspend fun delete(id: Long) = db.transactions().delete(id)
+
+    suspend fun addCategory(name: String, colour: Long, isSpending: Boolean): Long =
+        db.categories().insert(CategoryEntity(name = name.trim(), icon = "label", colour = colour, isSpending = isSpending, sortOrder = 100))
+
+    suspend fun setBudget(categoryId: Long?, limitPaise: Long, alertAtPct: Int) {
+        val existing = if (categoryId == null) db.budgets().overall() else db.budgets().forCategory(categoryId)
+        db.budgets().upsert(
+            (existing ?: BudgetEntity(categoryId = categoryId, limitPaise = limitPaise))
+                .copy(limitPaise = limitPaise, alertAtPct = alertAtPct, updatedAt = System.currentTimeMillis()),
+        )
+    }
+
+    suspend fun deleteBudget(id: Long) = db.budgets().delete(id)
+
+    suspend fun addBill(name: String, amountPaise: Long?, cycle: String, nextDue: Long) =
+        db.bills().insert(RecurringBillEntity(name = name, amountPaise = amountPaise, cycle = cycle, nextDue = nextDue, origin = "MANUAL"))
+
+    suspend fun updateBill(b: RecurringBillEntity) = db.bills().update(b.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun deleteBill(id: Long) = db.bills().delete(id)
+
+    suspend fun renameAccount(a: AccountEntity, name: String) =
+        db.accounts().update(a.copy(name = name, updatedAt = System.currentTimeMillis()))
+}

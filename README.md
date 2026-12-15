@@ -1,0 +1,108 @@
+# Openfriday
+
+A private personal assistant app for one Samsung Galaxy S26 Ultra, built for India (INR, UPI, Indian banks).
+It is installed directly as an APK and is never published on the Play Store.
+
+The full product spec is in the project's spec doc. This repository builds it in phases:
+
+| Phase | What | Status |
+|---|---|---|
+| 0 | Foundations: encrypted database, app lock, settings, encrypted Google Drive backup, morning brief | Done |
+| 1 | Expenses: bank SMS and UPI notification capture, categories that learn, budgets, bills, Money tab, widget, quick tile | Done (receipt scan and statement import later) |
+| 2 | Portfolio | Next |
+| 3 | Smart home (SmartThings) | |
+| 4 | Health Connect and Galaxy Watch | |
+| 5 | On-device assistant (Gemini Nano) | |
+
+## What it does today
+
+- **Automatic expense capture**
+  - Reads debit and credit SMS from HDFC Bank, ICICI Bank and Canara Bank, with a generic fallback for other banks.
+  - Reads payment notifications from Google Pay, Amazon Pay, PhonePe, Samsung Wallet and the HDFC, ICICI and Canara apps.
+  - When the same payment arrives as both an SMS and a notification, it is merged into one transaction (amount, a
+    20 minute window and the UPI reference number).
+  - OTPs, failed payments, collect requests and promotions are ignored.
+  - Bank-looking messages that could not be read go to a **Not parsed** inbox, so you can add them by hand.
+  - Credit card statement SMS create a card due-date reminder.
+- **Categories that learn**: built-in merchant rules (Swiggy and Zomato are Food, Uber and Ola are Transport, and so
+  on). When you change a transaction's category, Openfriday remembers it for that merchant and can re-file the past
+  ones too. Transfers between your own accounts and investments do not count as spending.
+- **Budgets**: a monthly total and per category, with alerts at 80% and 100%.
+- **Bills and subscriptions**: found automatically from repeating payments (Netflix, electricity, EMI), plus manual
+  ones and credit card dues, with reminders a few days before.
+- **Unusual spend alert** when a charge is 3× the usual at that merchant.
+- **Money tab**: month view, daily chart, category breakdown, top merchants, transactions; search and filters;
+  accounts with balances from the latest SMS; CSV export.
+- **Today tab** with the morning brief, spending, bills due and latest transactions.
+- **Morning brief** notification at the time you choose (default 7:30 AM).
+- **Home screen widget** (spent this month, budget left, today, quick add) and a **quick settings tile** to add an expense.
+- **Security**: SQLCipher-encrypted database whose key is wrapped by the Android Keystore; fingerprint, face or PIN
+  app lock that locks again after a minute in the background; screenshots blocked; "Hide amounts" mode.
+- **Backup**: nightly on Wi-Fi while charging, encrypted on the phone (Argon2id + AES-256-GCM) with your passphrase,
+  stored in Drive's hidden appDataFolder. Keeps 7 daily and 4 weekly copies. Restore from Settings.
+
+Nothing leaves the phone except the encrypted backup.
+
+## Installing on the phone
+
+1. Download the APK from the latest GitHub Actions run (the `openfriday-apk` artifact) or from a release.
+2. Open it on the phone and allow "Install unknown apps" for the browser or Files app when asked.
+3. Open Openfriday and follow the setup steps. Every step after the app lock can be skipped.
+4. Samsung's Auto Blocker must be off to install apps from outside the Galaxy Store and Play Store
+   (Settings > Security and privacy > Auto Blocker).
+
+Updates install over the old version as long as they are signed with the same key (see below).
+
+## Google Drive backup setup (one time)
+
+Google requires an OAuth client before an app can use Drive:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (for example "Openfriday").
+2. Enable the **Google Drive API**.
+3. Under **Google Auth Platform**, set up the consent screen as an *External* app, add your own Google account as a
+   test user, then **publish** it to *In production* (the only scope is `drive.appdata`, which needs no Google review).
+   Leaving it in *Testing* makes Google ask for consent again every 7 days.
+4. Create an **OAuth client ID** of type **Android** with package name `app.openfriday` and the SHA-1 of the release
+   signing key.
+
+## Signing
+
+Release builds are signed with the key in these GitHub Actions secrets:
+`OPENFRIDAY_KEYSTORE_BASE64`, `OPENFRIDAY_KEYSTORE_PASSWORD`, `OPENFRIDAY_KEY_ALIAS`, `OPENFRIDAY_KEY_PASSWORD`.
+Without them CI signs with a throwaway debug key, and that APK cannot update an installed copy.
+
+For local release builds, create a `keystore.properties` file (git-ignored) in the project root:
+
+```
+storeFile=/path/to/openfriday-release.jks
+storePassword=...
+keyAlias=openfriday
+keyPassword=...
+```
+
+## Building
+
+Requirements: JDK 17 or newer and the Android SDK (platform 36).
+
+```
+./gradlew :core:parsing:test :app:testDebugUnitTest   # unit tests
+./gradlew :app:assembleRelease                         # app/build/outputs/apk/release/app-release.apk
+```
+
+## Code layout
+
+- `core/parsing`: plain Kotlin, no Android. SMS and notification parsers, merchant names, categoriser, duplicate
+  matching, recurring bill detection, budget rules and the morning brief text. Most of the logic is tested here.
+- `app`: the Android app (Kotlin, Jetpack Compose, Material 3, Hilt, Room on SQLCipher, WorkManager, Glance).
+  - `core/`: database, security, settings, backup, notifications, background jobs.
+  - `expenses/`: capture (SMS receiver, notification listener, ingest pipeline), bills worker, widget, tile, screens.
+  - `brief/`: morning brief.
+  - `ui/`: app shell, navigation, Today, settings, onboarding, backup.
+
+Later phases add their own packages (and modules where it helps build times).
+
+## Adding a bank SMS format
+
+Add the sample message to `core/parsing/src/test/.../SmsParserTest.kt`, run the tests, and adjust the patterns in
+`SmsParser.kt`. Messages the parser misses land in the app's Not parsed inbox, which is the quickest way to collect
+new samples.

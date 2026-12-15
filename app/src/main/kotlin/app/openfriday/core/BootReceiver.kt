@@ -1,0 +1,32 @@
+package app.openfriday.core
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import app.openfriday.brief.MorningBriefScheduler
+import app.openfriday.core.settings.SettingsRepository
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Re-arms the morning brief and daily jobs after a reboot or an app update. */
+@AndroidEntryPoint
+class BootReceiver : BroadcastReceiver() {
+    @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var brief: MorningBriefScheduler
+    @Inject lateinit var jobs: BackgroundJobs
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                jobs.ensureScheduled()
+                brief.reschedule(settings.current(), replace = true)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

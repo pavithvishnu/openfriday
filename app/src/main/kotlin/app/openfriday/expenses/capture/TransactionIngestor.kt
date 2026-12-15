@@ -1,0 +1,240 @@
+package app.openfriday.expenses.capture
+
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import app.openfriday.core.TimeRange
+import app.openfriday.core.db.AccountEntity
+import app.openfriday.core.db.AppDatabase
+import app.openfriday.core.db.BudgetAlertLogEntity
+import app.openfriday.core.db.RecurringBillEntity
+import app.openfriday.core.db.TransactionEntity
+import app.openfriday.core.db.UnparsedMessageEntity
+import app.openfriday.core.notify.Notifier
+import app.openfriday.core.settings.SettingsRepository
+import app.openfriday.expenses.data.ExpenseRepository
+import app.openfriday.expenses.widget.TodayWidget
+import app.openfriday.parsing.CaptureSource
+import app.openfriday.parsing.CardStatement
+import app.openfriday.parsing.Categorizer
+import app.openfriday.parsing.Direction
+import app.openfriday.parsing.DuplicateMatcher
+import app.openfriday.parsing.InstrumentType
+import app.openfriday.parsing.Money
+import app.openfriday.parsing.NotificationParser
+import app.openfriday.parsing.ParsedTransaction
+import app.openfriday.parsing.SmsParseResult
+import app.openfriday.parsing.SmsParser
+import app.openfriday.parsing.SpendRules
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The single entry point for captured payments: parse, merge duplicates, file under a category, store,
+ * then check budgets and unusual spending.
+ */
+@Singleton
+class TransactionIngestor @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val db: AppDatabase,
+    private val repo: ExpenseRepository,
+    private val settings: SettingsRepository,
+    private val notifier: Notifier,
+) {
+    private val mutex = Mutex()
+
+    sealed interface Outcome {
+        data class Added(val id: Long) : Outcome
+        data class Merged(val id: Long) : Outcome
+        data object Statement : Outcome
+        data object Unparsed : Outcome
+        data object Skipped : Outcome
+    }
+
+    /** [quiet] skips notifications, used when scanning old SMS. */
+    suspend fun onSms(sender: String, body: String, receivedAt: Long, quiet: Boolean = false): Outcome =
+        when (val r = SmsParser.parse(sender, body, receivedAt)) {
+            is SmsParseResult.Transaction -> ingest(r.tx, quiet)
+            is SmsParseResult.Statement -> { onStatement(r.statement); Outcome.Statement }
+            SmsParseResult.Unrecognized -> {
+                mutex.withLock {
+                    if (db.unparsed().exists(sender, receivedAt) == 0) {
+                        db.unparsed().insert(UnparsedMessageEntity(sender = sender, body = body, receivedAt = receivedAt, source = "SMS"))
+                    }
+                }
+                Outcome.Unparsed
+            }
+            is SmsParseResult.Ignored -> Outcome.Skipped
+        }
+
+    suspend fun onNotification(pkg: String, title: String?, text: String?, postedAt: Long): Outcome {
+        val tx = NotificationParser.parse(pkg, title, text, postedAt) ?: return Outcome.Skipped
+        return ingest(tx, quiet = false)
+    }
+
+    suspend fun ingest(p: ParsedTransaction, quiet: Boolean): Outcome {
+        val outcome = mutex.withLock { store(p) }
+        if (outcome is Outcome.Added) {
+            if (!quiet) afterInsert(outcome.id)
+            runCatching { TodayWidget().updateAll(context) }
+        }
+        return outcome
+    }
+
+    private suspend fun store(p: ParsedTransaction): Outcome {
+        val direction = p.direction.name
+        val capture = DuplicateMatcher.Capture(p.amountPaise, p.direction, p.occurredAt, p.source, p.refNo, p.last4)
+        val window = DuplicateMatcher.CROSS_SOURCE_WINDOW_MS
+        val existing = db.transactions().findCandidates(p.amountPaise, direction, p.occurredAt - window, p.occurredAt + window)
+            .firstOrNull { e ->
+                DuplicateMatcher.isSamePayment(
+                    capture,
+                    DuplicateMatcher.Capture(e.amountPaise, Direction.valueOf(e.direction), e.occurredAt,
+                        CaptureSource.valueOf(e.source), e.refNo, e.last4),
+                )
+            }
+
+        val account = accountFor(p)
+        if (account != null && p.balancePaise != null) {
+            db.accounts().update(account.copy(balancePaise = p.balancePaise, balanceAt = p.occurredAt, updatedAt = System.currentTimeMillis()))
+        }
+
+        if (existing != null) {
+            // Same payment seen twice (SMS + app notification). Keep the bank's details and fill any gaps.
+            val merchant = if (existing.merchantId == null) repo.merchantFor(p.counterparty, p.upiId) else null
+            db.transactions().update(
+                existing.copy(
+                    accountId = existing.accountId ?: account?.id,
+                    refNo = existing.refNo ?: p.refNo,
+                    last4 = existing.last4 ?: p.last4,
+                    upiId = existing.upiId ?: p.upiId,
+                    merchantId = existing.merchantId ?: merchant?.id,
+                    source = if (p.source == CaptureSource.SMS) "SMS" else existing.source,
+                    occurredAt = minOf(existing.occurredAt, p.occurredAt),
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            return Outcome.Merged(existing.id)
+        }
+
+        val merchant = repo.merchantFor(p.counterparty, p.upiId)
+        val decision = Categorizer(repo.learnedRules()).categorize(p.counterparty, p.upiId, p.direction, p.selfTransferHint)
+        val category = db.categories().byName(decision.categoryName)
+        val id = db.transactions().insert(
+            TransactionEntity(
+                accountId = account?.id,
+                amountPaise = p.amountPaise,
+                direction = direction,
+                merchantId = merchant?.id,
+                categoryId = category?.id,
+                occurredAt = p.occurredAt,
+                source = p.source.name,
+                refNo = p.refNo,
+                last4 = p.last4,
+                upiId = p.upiId,
+                isTransfer = decision.isTransfer,
+                origin = p.origin,
+            ),
+        )
+        return Outcome.Added(id)
+    }
+
+    private suspend fun accountFor(p: ParsedTransaction): AccountEntity? {
+        val last4 = p.last4 ?: return null
+        val all = db.accounts().all()
+        val type = when (p.instrument) {
+            InstrumentType.CREDIT_CARD, InstrumentType.DEBIT_CARD -> "CARD"
+            InstrumentType.WALLET -> "WALLET"
+            InstrumentType.UPI_APP, InstrumentType.BANK_ACCOUNT -> "BANK"
+        }
+        all.firstOrNull { a ->
+            a.last4 != null && (a.last4.endsWith(last4) || last4.endsWith(a.last4)) &&
+                (p.bank == null || a.bank == null || a.bank == p.bank?.name) &&
+                (p.instrument == InstrumentType.UPI_APP || a.type == type)
+        }?.let { return it }
+        val bank = p.bank ?: return null
+        val label = when (type) {
+            "CARD" -> if (p.instrument == InstrumentType.DEBIT_CARD) "debit card" else "credit card"
+            else -> "account"
+        }
+        val name = "${bank.displayName} $label ••$last4"
+        val id = db.accounts().insert(AccountEntity(name = name, type = type, bank = bank.name, last4 = last4))
+        return db.accounts().get(id)
+    }
+
+    private suspend fun onStatement(s: CardStatement) {
+        val due = s.dueDate ?: return
+        val last4 = s.last4 ?: "card"
+        mutex.withLock {
+            val existing = db.bills().cardDue(last4)
+            val name = "${s.bank?.displayName ?: "Credit"} card ••$last4"
+            if (existing == null) {
+                db.bills().insert(
+                    RecurringBillEntity(name = name, amountPaise = s.totalDuePaise, cycle = "MONTHLY", nextDue = due,
+                        kind = "CARD_DUE", origin = "SMS", cardLast4 = last4),
+                )
+            } else {
+                db.bills().update(existing.copy(amountPaise = s.totalDuePaise, nextDue = due, active = true,
+                    updatedAt = System.currentTimeMillis()))
+            }
+        }
+    }
+
+    private suspend fun afterInsert(id: Long) {
+        val tx = db.transactions().get(id) ?: return
+        val s = settings.current()
+        val merchantName = tx.merchantId?.let { db.merchants().get(it)?.displayName }
+        val category = tx.categoryId?.let { db.categories().get(it) }
+        val amount = if (s.hideAmounts) "₹•••" else Money.formatInr(tx.amountPaise)
+
+        if (s.notifyNewTransactions) {
+            val verb = if (tx.direction == "DEBIT") "Paid" else "Received"
+            val who = merchantName?.let { if (tx.direction == "DEBIT") " to $it" else " from $it" }.orEmpty()
+            notifier.post(
+                Notifier.Channel.TRANSACTIONS, (2_000_000 + id % 1_000_000).toInt(),
+                "$verb $amount$who", "Filed under ${category?.name ?: "Other"}. Tap to change.",
+                route = "transaction/$id", actionLabel = "Change category", actionRoute = "transaction/$id",
+            )
+        }
+        if (tx.direction != "DEBIT" || tx.isTransfer || category?.isSpending == false) return
+
+        checkBudgets(tx, category?.id, s.hideAmounts)
+
+        if (s.unusualSpendAlerts && tx.merchantId != null) {
+            val history = db.transactions().merchantDebitHistory(tx.merchantId, tx.id, tx.occurredAt - 180L * 86_400_000L)
+            if (SpendRules.isUnusual(tx.amountPaise, history)) {
+                notifier.post(
+                    Notifier.Channel.UNUSUAL, (5_000_000 + id % 1_000_000).toInt(),
+                    "Unusual charge at ${merchantName ?: "a merchant"}",
+                    "$amount is about ${(tx.amountPaise / maxOf(1, history.sorted()[history.size / 2]))}x your usual spend there.",
+                    route = "transaction/$id",
+                )
+            }
+        }
+    }
+
+    private suspend fun checkBudgets(tx: TransactionEntity, categoryId: Long?, hide: Boolean) {
+        val month = TimeRange.month(TimeRange.monthOf(tx.occurredAt))
+        val monthKey = TimeRange.monthOf(tx.occurredAt).format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        val budgets = listOfNotNull(db.budgets().overall(), categoryId?.let { db.budgets().forCategory(it) })
+        for (b in budgets) {
+            val after = if (b.categoryId == null) db.transactions().spent(month.first, month.last)
+            else db.transactions().spentInCategory(b.categoryId, month.first, month.last)
+            val before = after - tx.amountPaise
+            val pct = SpendRules.crossedThreshold(before, after, b.limitPaise, b.alertAtPct) ?: continue
+            if (db.budgets().logAlert(BudgetAlertLogEntity(b.id, monthKey, pct)) == -1L) continue
+            val name = b.categoryId?.let { db.categories().get(it)?.name } ?: "Monthly"
+            val left = b.limitPaise - after
+            val text = if (hide) "$name budget is at $pct%." else if (left >= 0) {
+                "${Money.formatInr(after, false)} of ${Money.formatInr(b.limitPaise, false)} used, ${Money.formatInr(left, false)} left."
+            } else {
+                "${Money.formatInr(-left, false)} over the ${Money.formatInr(b.limitPaise, false)} budget."
+            }
+            notifier.post(Notifier.Channel.BUDGETS, (6_000_000 + b.id * 10 + pct / 10).toInt(),
+                if (pct >= 100) "$name budget used up" else "$name budget at $pct%", text, route = "budgets")
+        }
+    }
+}

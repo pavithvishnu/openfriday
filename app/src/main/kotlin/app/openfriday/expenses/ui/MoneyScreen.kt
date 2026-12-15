@@ -1,0 +1,207 @@
+package app.openfriday.expenses.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavController
+import app.openfriday.core.TimeRange
+import app.openfriday.core.db.CategoryTotal
+import app.openfriday.core.db.DayTotal
+import app.openfriday.ui.common.BudgetBar
+import app.openfriday.ui.common.CategoryBadge
+import app.openfriday.ui.common.EmptyState
+import app.openfriday.ui.common.SectionCard
+import app.openfriday.ui.common.TransactionItem
+import app.openfriday.ui.common.dayFormat
+import app.openfriday.ui.common.localDate
+import app.openfriday.ui.common.money
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
+    val month by vm.month.collectAsState()
+    val spent by vm.spent.collectAsState()
+    val byCategory by vm.byCategory.collectAsState()
+    val byDay by vm.byDay.collectAsState()
+    val top by vm.topMerchants.collectAsState()
+    val rows by vm.rows.collectAsState()
+    val budget by vm.overallBudget.collectAsState()
+    val unparsed by vm.unparsedCount.collectAsState()
+    var menu by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Money") },
+                actions = {
+                    IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
+                    BadgedBox(badge = { if (unparsed > 0) Badge { Text("$unparsed") } }) {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        listOf(
+                            "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Accounts" to "accounts",
+                            "Categories and rules" to "categories",
+                            (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
+                            "Settings" to "settings",
+                        ).forEach { (label, route) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; nav.navigate(route) })
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { nav.navigate("add") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
+        },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = vm::previousMonth) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
+                    Text(
+                        month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)),
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = vm::nextMonth, enabled = month < YearMonth.now(TimeRange.zone)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month")
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionCard("Spent") {
+                        Text(money(spent), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                        budget?.let { BudgetBar("Monthly budget", spent, it) }
+                        Spacer(Modifier.height(8.dp))
+                        DailyBars(month, byDay)
+                    }
+                    if (byCategory.isNotEmpty()) SectionCard("By category", onClick = { nav.navigate("budgets") }) {
+                        CategoryBreakdown(byCategory)
+                    }
+                    if (top.isNotEmpty()) SectionCard("Top merchants") {
+                        top.forEach {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(it.name ?: "?", Modifier.weight(1f))
+                                Text("${it.count}×  ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(money(it.totalPaise))
+                            }
+                        }
+                    }
+                    Text("Transactions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            if (rows.isEmpty()) item { EmptyState("No transactions this month yet.") }
+            var lastDay: LocalDate? = null
+            rows.forEach { row ->
+                val d = row.occurredAt.localDate()
+                if (d != lastDay) {
+                    lastDay = d
+                    item(key = "h$d") {
+                        Text(row.occurredAt.let { dayFormat.format(d) }, style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+                    }
+                }
+                item(key = row.id) { TransactionItem(row) { nav.navigate("transaction/${row.id}") } }
+            }
+        }
+    }
+}
+
+@Composable
+fun CategoryBreakdown(items: List<CategoryTotal>) {
+    val total = items.sumOf { it.totalPaise }.coerceAtLeast(1)
+    // Stacked bar
+    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+        var x = 0f
+        items.forEach {
+            val w = size.width * it.totalPaise / total
+            drawRect(Color(it.colour ?: 0xFFBDBDBD), Offset(x, 0f), Size(w, size.height))
+            x += w
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    items.forEach {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            CategoryBadge(it.icon, it.colour, size = 28)
+            Spacer(Modifier.width(10.dp))
+            Text(it.name ?: "Uncategorised", Modifier.weight(1f))
+            Text("${it.totalPaise * 100 / total}%  ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(money(it.totalPaise))
+        }
+    }
+}
+
+@Composable
+fun DailyBars(month: YearMonth, days: List<DayTotal>) {
+    val byDate = days.associate { it.day to it.totalPaise }
+    val values = (1..month.lengthOfMonth()).map { byDate[month.atDay(it).toString()] ?: 0L }
+    val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1)
+    val bar = MaterialTheme.colorScheme.primary
+    val today = LocalDate.now(TimeRange.zone)
+    Box(Modifier.fillMaxWidth().height(72.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val slot = size.width / values.size
+            values.forEachIndexed { i, v ->
+                val h = (size.height * v / max).coerceAtLeast(if (v > 0) 2f else 0f)
+                val isToday = month.atDay(i + 1) == today
+                drawRoundRect(
+                    color = if (isToday) bar else bar.copy(alpha = 0.55f),
+                    topLeft = Offset(i * slot + slot * 0.15f, size.height - h),
+                    size = Size(slot * 0.7f, h),
+                    cornerRadius = CornerRadius(3f, 3f),
+                )
+            }
+        }
+    }
+    HorizontalDivider()
+}
