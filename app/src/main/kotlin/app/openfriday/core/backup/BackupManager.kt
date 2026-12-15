@@ -9,6 +9,13 @@ import app.openfriday.core.db.CategoryRuleEntity
 import app.openfriday.core.db.MerchantEntity
 import app.openfriday.core.db.RecurringBillEntity
 import app.openfriday.core.db.TransactionEntity
+import app.openfriday.core.db.HoldingEntity
+import app.openfriday.core.db.InvestmentTxnEntity
+import app.openfriday.core.db.PriceEntity
+import app.openfriday.core.db.LiabilityEntity
+import app.openfriday.core.db.NetWorthSnapshotEntity
+import app.openfriday.core.db.GoalEntity
+import app.openfriday.core.db.PriceAlertEntity
 import app.openfriday.core.security.DatabaseKeyStore
 import app.openfriday.core.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +39,13 @@ data class BackupPayload(
     val rules: List<CategoryRuleEntity>,
     val budgets: List<BudgetEntity>,
     val bills: List<RecurringBillEntity>,
+    val holdings: List<HoldingEntity> = emptyList(),
+    val investmentTxns: List<InvestmentTxnEntity> = emptyList(),
+    val prices: List<PriceEntity> = emptyList(),
+    val liabilities: List<LiabilityEntity> = emptyList(),
+    val netWorth: List<NetWorthSnapshotEntity> = emptyList(),
+    val goals: List<GoalEntity> = emptyList(),
+    val priceAlerts: List<PriceAlertEntity> = emptyList(),
 )
 
 /** Exports the database to an encrypted file in Drive's appDataFolder, and restores from one. */
@@ -55,6 +69,13 @@ class BackupManager @Inject constructor(
                 rules = db.rules().all(),
                 budgets = db.budgets().all(),
                 bills = db.bills().all(),
+                holdings = db.portfolio().allHoldings(),
+                investmentTxns = db.portfolio().allTxns(),
+                prices = db.portfolio().allPrices(),
+                liabilities = db.portfolio().allLiabilities(),
+                netWorth = db.portfolio().allSnapshots(),
+                goals = db.portfolio().allGoals(),
+                priceAlerts = db.portfolio().allAlerts(),
             )
         }
     }
@@ -86,6 +107,9 @@ class BackupManager @Inject constructor(
         withContext(Dispatchers.IO) {
             db.withTransaction {
                 db.maintenance().clearBackedUpTables()
+                with(db.portfolio()) {
+                    clearTxns(); clearHoldings(); clearPrices(); clearLiabilities(); clearSnapshots(); clearGoals(); clearAlerts()
+                }
                 db.categories().insertAll(payload.categories)
                 db.accounts().insertAll(payload.accounts)
                 db.merchants().insertAll(payload.merchants)
@@ -93,6 +117,15 @@ class BackupManager @Inject constructor(
                 db.rules().insertAll(payload.rules)
                 db.budgets().insertAll(payload.budgets)
                 db.bills().insertAll(payload.bills)
+                with(db.portfolio()) {
+                    insertGoals(payload.goals)
+                    insertHoldings(payload.holdings)
+                    insertTxns(payload.investmentTxns)
+                    insertPrices(payload.prices)
+                    insertLiabilities(payload.liabilities)
+                    insertSnapshots(payload.netWorth)
+                    insertAlerts(payload.priceAlerts)
+                }
             }
         }
         keys.saveBackupPassphrase(passphrase)

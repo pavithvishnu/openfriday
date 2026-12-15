@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import app.openfriday.core.backup.BackupWorker
 import app.openfriday.expenses.recurring.DailyMaintenanceWorker
+import app.openfriday.portfolio.prices.PriceRefreshWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Duration
 import java.time.LocalDateTime
@@ -40,6 +41,13 @@ class BackgroundJobs @Inject constructor(@ApplicationContext private val context
             .setInitialDelay(delayUntil(LocalTime.of(6, 0)).toMinutes(), TimeUnit.MINUTES)
             .build()
         wm.enqueueUniquePeriodicWork("daily_maintenance", ExistingPeriodicWorkPolicy.KEEP, daily)
+
+        // Prices and net worth snapshot, after AMFI publishes NAVs.
+        val prices = PeriodicWorkRequestBuilder<PriceRefreshWorker>(24, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInitialDelay(delayUntil(LocalTime.of(23, 30)).toMinutes(), TimeUnit.MINUTES)
+            .build()
+        wm.enqueueUniquePeriodicWork("price_refresh", ExistingPeriodicWorkPolicy.KEEP, prices)
     }
 
     fun backUpNow() {

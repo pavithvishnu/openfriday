@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "Openfriday"
 include(":app")
 include(":core:parsing")
+include(":core:finance")

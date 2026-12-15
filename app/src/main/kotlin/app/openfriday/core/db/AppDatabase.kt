@@ -1,5 +1,6 @@
 package app.openfriday.core.db
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 
@@ -8,9 +9,12 @@ import androidx.room.RoomDatabase
         AccountEntity::class, TransactionEntity::class, MerchantEntity::class, CategoryEntity::class,
         CategoryRuleEntity::class, BudgetEntity::class, BudgetAlertLogEntity::class, RecurringBillEntity::class,
         UnparsedMessageEntity::class,
+        HoldingEntity::class, InvestmentTxnEntity::class, PriceEntity::class, LiabilityEntity::class,
+        NetWorthSnapshotEntity::class, GoalEntity::class, PriceAlertEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactions(): TransactionDao
@@ -22,4 +26,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bills(): RecurringBillDao
     abstract fun unparsed(): UnparsedDao
     abstract fun maintenance(): MaintenanceDao
+    abstract fun portfolio(): PortfolioDao
 }

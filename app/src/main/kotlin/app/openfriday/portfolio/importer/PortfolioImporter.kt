@@ -1,0 +1,182 @@
+package app.openfriday.portfolio.importer
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import app.openfriday.core.db.AppDatabase
+import app.openfriday.core.db.HoldingEntity
+import app.openfriday.core.db.InvestmentTxnEntity
+import app.openfriday.core.db.PRICE_SCALE
+import app.openfriday.core.db.PriceEntity
+import app.openfriday.finance.AmfiNav
+import app.openfriday.finance.AssetClass
+import app.openfriday.finance.PriceFeeds
+import app.openfriday.finance.CasParser
+import app.openfriday.finance.HoldingsImport
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.time.LocalDate
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Imports holdings from a CAS PDF or a broker CSV/XLSX. The file is read on the phone and not kept. */
+@Singleton
+class PortfolioImporter @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val db: AppDatabase,
+) {
+    private val dao = db.portfolio()
+
+    class PasswordNeeded : Exception("This PDF is password protected")
+
+    data class Summary(val holdingsAdded: Int, val holdingsUpdated: Int, val transactions: Int, val notes: List<String>) {
+        override fun toString() = buildString {
+            append("$holdingsAdded added, $holdingsUpdated updated")
+            if (transactions > 0) append(", $transactions transactions")
+            append(".")
+            notes.forEach { append("\n").append(it) }
+        }
+    }
+
+    suspend fun importFile(uri: Uri, password: String?): Summary = withContext(Dispatchers.IO) {
+        val type = context.contentResolver.getType(uri).orEmpty()
+        val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+        val isPdf = type == "application/pdf" || bytes.take(4).toByteArray().decodeToString() == "%PDF"
+        val isZip = bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+        when {
+            isPdf -> importCas(pdfText(bytes, password))
+            isZip -> importRows(HoldingsImport.parseXlsx(bytes))
+            else -> importRows(HoldingsImport.parseCsv(bytes.decodeToString()))
+        }
+    }
+
+    private fun pdfText(bytes: ByteArray, password: String?): String {
+        PDFBoxResourceLoader.init(context)
+        val doc = try {
+            PDDocument.load(bytes, password ?: "")
+        } catch (e: InvalidPasswordException) {
+            throw PasswordNeeded()
+        }
+        return doc.use {
+            it.isAllSecurityToBeRemoved = true
+            PDFTextStripper().apply { sortByPosition = true }.getText(it)
+        }
+    }
+
+    suspend fun importCas(text: String): Summary = db.withTransaction {
+        val r = CasParser.parse(text)
+        var added = 0; var updated = 0; var txCount = 0
+        val notes = mutableListOf<String>()
+        if (r.schemes.isEmpty() && r.demat.isEmpty()) notes += "No holdings found. Is this a CAMS/KFintech or NSDL/CDSL statement?"
+
+        for (s in r.schemes) {
+            val isin = s.isin ?: continue
+            val existing = dao.byIsin(isin, s.folio)
+            val cls = if (isDebt(s.name)) AssetClass.DEBT_FUND else AssetClass.MUTUAL_FUND
+            val units = s.closingUnits ?: existing?.units ?: 0.0
+            val base = existing ?: HoldingEntity(assetClass = cls.name, name = s.name, isin = isin, symbol = isin, folioOrDemat = s.folio, platform = s.amc)
+            val h = base.copy(
+                units = units, investedPaise = s.costPaise ?: base.investedPaise,
+                avgCost1e4 = s.costPaise?.takeIf { units > 0 }?.let { Math.round(it / 100.0 / units * PRICE_SCALE) },
+                counts80c = base.counts80c || s.name.contains("ELSS", true) || s.name.contains("Tax Saver", true),
+                closed = units <= 0.0005, updatedAt = System.currentTimeMillis(),
+            )
+            val id = if (existing == null) dao.insertHolding(h).also { added++ } else { dao.updateHolding(h); updated++; h.id }
+            if (s.nav != null && s.navDate != null) dao.upsertPrice(PriceEntity(isin, s.navDate.toString(), Math.round(s.nav!! * PRICE_SCALE)))
+            for (t in s.transactions) {
+                val type = when (t.type) {
+                    CasParser.TxnType.SIP -> "SIP"
+                    CasParser.TxnType.BUY, CasParser.TxnType.DIVIDEND_REINVEST -> "BUY"
+                    CasParser.TxnType.SELL -> "SELL"
+                    CasParser.TxnType.SWITCH_IN -> "SWITCH_IN"
+                    CasParser.TxnType.SWITCH_OUT -> "SWITCH_OUT"
+                    CasParser.TxnType.DIVIDEND_PAYOUT -> "DIVIDEND"
+                    CasParser.TxnType.OTHER -> continue
+                }
+                if (dao.txnExists(id, t.date.toString(), type, t.units) > 0) continue
+                dao.insertTxn(InvestmentTxnEntity(holdingId = id, type = type, units = t.units, price1e4 = t.nav?.let { Math.round(it * PRICE_SCALE) },
+                    amountPaise = kotlin.math.abs(t.amountPaise), date = t.date.toString(), source = "CAS"))
+                txCount++
+            }
+        }
+        for (d in r.demat) {
+            val existing = dao.byIsin(d.isin, null)
+            val cls = if (d.isin.startsWith("INF")) AssetClass.ETF else AssetClass.STOCK
+            val price = d.pricePerUnit ?: d.valuePaise?.let { it / 100.0 / d.quantity }
+            val h = (existing ?: HoldingEntity(assetClass = cls.name, name = d.name, isin = d.isin, platform = "Demat",
+                investedPaise = d.valuePaise ?: 0L, note = "Cost not in the statement: edit the invested amount for correct returns."))
+                .copy(units = d.quantity, closed = false, updatedAt = System.currentTimeMillis())
+            if (existing == null) { dao.insertHolding(h); added++ } else { dao.updateHolding(h); updated++ }
+            if (price != null) dao.upsertPrice(PriceEntity(d.isin, LocalDate.now().toString(), Math.round(price * PRICE_SCALE)))
+        }
+        if (r.demat.isNotEmpty()) notes += "Demat statements don't include purchase cost; edit each stock's invested amount for correct returns."
+        Summary(added, updated, txCount, notes)
+    }
+
+    suspend fun importRows(rows: List<HoldingsImport.Row>): Summary {
+        if (rows.isEmpty()) return Summary(0, 0, 0, listOf("No holdings found. Export your holdings from Groww or INDmoney as Excel or CSV."))
+        val navs = if (rows.any { it.kind == HoldingsImport.Kind.MUTUAL_FUND && it.isin == null }) {
+            runCatching { fetch(AmfiNav.URL).let(AmfiNav::parse) }.getOrDefault(emptyList())
+        } else emptyList()
+        var added = 0; var updated = 0
+        val notes = mutableListOf<String>()
+        db.withTransaction {
+            for (row in rows) {
+                val isMf = row.kind == HoldingsImport.Kind.MUTUAL_FUND
+                val isin = row.isin ?: if (isMf) matchScheme(row.name, navs) else null
+                val cls = when {
+                    isMf && isDebt(row.name) -> AssetClass.DEBT_FUND
+                    isMf -> AssetClass.MUTUAL_FUND
+                    isin?.startsWith("INF") == true -> AssetClass.ETF
+                    // US ISINs start with "US" (INDmoney US stocks); their tickers have no exchange suffix.
+                    isin != null && !isin.startsWith("IN") -> AssetClass.US_STOCK
+                    else -> AssetClass.STOCK
+                }
+                val invested = row.investedPaise ?: row.avgPrice?.let { Math.round(it * row.quantity * 100) } ?: row.currentValuePaise ?: 0L
+                val existing = isin?.let { dao.byIsin(it, row.folio) } ?: dao.byName(row.name, cls.name)
+                val cv = row.currentValuePaise
+                val manualPrice = if (isin == null && cv != null) Math.round(cv / 100.0 / row.quantity * PRICE_SCALE) else null
+                val h = (existing ?: HoldingEntity(assetClass = cls.name, name = row.name, platform = "Import"))
+                    .copy(
+                        isin = isin ?: existing?.isin,
+                        symbol = existing?.symbol ?: row.symbol?.let { if (cls == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
+                        units = row.quantity, investedPaise = invested,
+                        avgCost1e4 = Math.round(invested / 100.0 / row.quantity * PRICE_SCALE),
+                        folioOrDemat = row.folio ?: existing?.folioOrDemat,
+                        manualPrice1e4 = manualPrice ?: existing?.manualPrice1e4,
+                        closed = false, updatedAt = System.currentTimeMillis(),
+                    )
+                if (existing == null) { dao.insertHolding(h); added++ } else { dao.updateHolding(h); updated++ }
+                if (isMf && isin == null) notes += "Couldn't match \"${row.name}\" to an AMFI scheme; it uses the value from the file until you set its ISIN."
+            }
+        }
+        return Summary(added, updated, 0, notes.take(5))
+    }
+
+    /** Matches a fund name from a broker export to AMFI's list, preferring Direct Growth plans. */
+    private fun matchScheme(name: String, navs: List<AmfiNav.Nav>): String? {
+        fun norm(s: String) = s.lowercase().replace("fund", "").replace("plan", "").replace("option", "").replace("-", " ")
+            .filter { it.isLetterOrDigit() || it == ' ' }.split(' ').filter { it.isNotBlank() }.toSet()
+        val target = norm(name)
+        val wantDirect = "direct" in target || "regular" !in target
+        return navs.filter { it.isins.isNotEmpty() }.map { it to norm(it.name) }
+            .filter { (_, words) -> target.all { it in words || it == "direct" || it == "growth" } }
+            .sortedByDescending { (n, words) ->
+                (if (("direct" in words) == wantDirect) 2 else 0) + (if ("growth" in words) 1 else 0) - (words.size - target.size).coerceAtLeast(0) / 10.0 + (if (n.isins.size == 1) 0.01 else 0.0)
+            }.firstOrNull()?.first?.isins?.first()
+    }
+
+    private fun isDebt(name: String) = Regex(
+        "liquid|overnight|money market|gilt|bond|debt|duration|corporate|banking (&|and) psu|credit risk|floater|treasury|income fund|ultra short|low duration|short term|medium term|dynamic bond",
+        RegexOption.IGNORE_CASE,
+    ).containsMatchIn(name)
+
+    private fun fetch(url: String): String = OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
+}
