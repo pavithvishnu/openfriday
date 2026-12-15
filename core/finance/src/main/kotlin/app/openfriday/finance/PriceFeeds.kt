@@ -38,7 +38,13 @@ object PriceFeeds {
         "https://api.coingecko.com/api/v3/simple/price?vs_currencies=inr&include_24hr_change=true&ids=" +
             URLEncoder.encode(ids.joinToString(","), "UTF-8")
 
-    data class Quote(val price: Double, val previousClose: Double?, val date: LocalDate)
+    /** [currency] is what Yahoo reports, e.g. "INR" or "USD"; prices are in that currency. */
+    data class Quote(val price: Double, val previousClose: Double?, val date: LocalDate, val currency: String = "INR") {
+        fun times(rate: Double) = copy(price = price * rate, previousClose = previousClose?.times(rate), currency = "INR")
+    }
+
+    /** Yahoo symbol for the rate that turns [currency] into rupees: USD -> "USDINR=X". */
+    fun fxSymbol(currency: String) = "${currency.uppercase()}INR=X"
 
     fun parseYahooChart(body: String): Quote? = runCatching {
         val result = json.parseToJsonElement(body).jsonObject["chart"]!!.jsonObject["result"]!!.jsonArray[0].jsonObject
@@ -50,7 +56,12 @@ object PriceFeeds {
         val p = price ?: closeValues.lastOrNull() ?: return null
         val prev = if (closeValues.size >= 2) closeValues[closeValues.size - 2] else meta["chartPreviousClose"]?.jsonPrimitive?.doubleOrNull
         val date = time?.let { Instant.ofEpochSecond(it).atZone(ist).toLocalDate() } ?: LocalDate.now(ist)
-        Quote(p, prev, date)
+        var currency = meta["currency"]?.jsonPrimitive?.content?.uppercase() ?: "INR"
+        var scale = 1.0
+        // London prices come in pence ("GBp"), South African in cents ("ZAc").
+        if (currency == "GBP" && meta["currency"]?.jsonPrimitive?.content == "GBp") { scale = 0.01 }
+        if (currency == "ZAC") { currency = "ZAR"; scale = 0.01 }
+        Quote(p * scale, prev?.times(scale), date, currency)
     }.getOrNull()
 
     /** Picks the best NSE (then BSE) symbol from a Yahoo search, e.g. for an ISIN. */
@@ -92,6 +103,9 @@ object PriceFeeds {
         "LINK" -> "chainlink"
         else -> symbol.trim().lowercase()
     }
+
+    /** Yahoo symbol for a US ticker typed by hand: "aapl" -> "AAPL", "brk.b" -> "BRK-B". */
+    fun usSymbol(ticker: String): String = ticker.trim().uppercase().replace('.', '-')
 
     /** Yahoo symbol for an NSE ticker typed by hand: "reliance" -> "RELIANCE.NS". */
     fun nseSymbol(ticker: String): String {

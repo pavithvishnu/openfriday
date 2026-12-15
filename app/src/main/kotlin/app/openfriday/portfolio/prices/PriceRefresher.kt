@@ -53,12 +53,22 @@ class PriceRefresher @Inject constructor(
             }
 
             // Stocks, ETFs and alert symbols: Yahoo Finance.
-            val yahoo = holdings.filter { it.cls() in setOf(AssetClass.STOCK, AssetClass.ETF, AssetClass.SGB) }
+            val yahoo = holdings.filter { it.cls() in setOf(AssetClass.STOCK, AssetClass.ETF, AssetClass.US_STOCK, AssetClass.SGB) }
                 .mapNotNull { h -> h.symbol ?: h.isin?.let { isin -> resolveSymbol(isin)?.also { repo.saveHolding(h.copy(symbol = it)) } } }
                 .toMutableSet()
             dao.enabledAlerts().map { it.symbol }.filter { it != PriceFeeds.GOLD_SYMBOL && !it.startsWith("INF") }.forEach { yahoo += it }
+            // Foreign prices (US stocks in USD) are turned into rupees with Yahoo's exchange rate.
+            val fx = mutableMapOf<String, Double?>()
+            fun rate(cur: String): Double? = fx.getOrPut(cur) {
+                runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(PriceFeeds.fxSymbol(cur))))?.price }.getOrNull()
+            }
             yahoo.forEach { sym ->
-                val q = runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(sym))) }.getOrNull()
+                val raw = runCatching { PriceFeeds.parseYahooChart(get(PriceFeeds.yahooChartUrl(sym))) }.getOrNull()
+                val q = when {
+                    raw == null -> null
+                    raw.currency == "INR" -> raw
+                    else -> rate(raw.currency)?.let { raw.times(it) }
+                }
                 if (q == null) failed += sym else {
                     // Keep yesterday's close too, so day change works on the first refresh.
                     q.previousClose?.let { if (dao.latestTwo(sym).none { p -> p.date < q.date.toString() }) save(sym, q.date.minusDays(1), it) }

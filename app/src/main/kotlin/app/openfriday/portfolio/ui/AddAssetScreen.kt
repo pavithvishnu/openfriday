@@ -50,7 +50,7 @@ private enum class Form { MARKET_FUND, MARKET_STOCK, DEPOSIT, BALANCE, GOLD, CRY
 private fun formOf(c: AssetClass?): Form = when (c) {
     null -> Form.LOAN
     AssetClass.MUTUAL_FUND, AssetClass.DEBT_FUND -> Form.MARKET_FUND
-    AssetClass.STOCK, AssetClass.ETF, AssetClass.SGB -> Form.MARKET_STOCK
+    AssetClass.STOCK, AssetClass.ETF, AssetClass.US_STOCK, AssetClass.SGB -> Form.MARKET_STOCK
     AssetClass.FD, AssetClass.RD -> Form.DEPOSIT
     AssetClass.EPF, AssetClass.PPF -> Form.BALANCE
     AssetClass.GOLD, AssetClass.DIGITAL_GOLD -> Form.GOLD
@@ -132,9 +132,16 @@ fun AddAssetScreen(nav: NavController, vm: AddAssetViewModel = hiltViewModel()) 
                 }
                 Form.MARKET_STOCK -> {
                     TextFieldRow("Company or ETF name", name) { name = it }
-                    TextFieldRow("NSE symbol, e.g. RELIANCE (or ISIN)", code) { code = it.uppercase().trim() }
-                    NumberField("Quantity", units, { units = it })
-                    NumberField("Amount invested (₹)", amount, { amount = it })
+                    if (cls == AssetClass.US_STOCK) {
+                        TextFieldRow("US ticker, e.g. AAPL or VOO", code) { code = it.uppercase().trim() }
+                        NumberField("Quantity (fractional is fine)", units, { units = it })
+                        NumberField("Amount invested in rupees (₹)", amount, { amount = it })
+                        Text("Prices come in dollars and are converted at today's rate.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        TextFieldRow("NSE symbol, e.g. RELIANCE (or ISIN)", code) { code = it.uppercase().trim() }
+                        NumberField("Quantity", units, { units = it })
+                        NumberField("Amount invested (₹)", amount, { amount = it })
+                    }
                     DateField("Bought on", start, { start = it })
                     NumberField("Price on 31 Jan 2018, if bought before (₹, optional)", fmv, { fmv = it })
                 }
@@ -221,7 +228,8 @@ fun AddAssetScreen(nav: NavController, vm: AddAssetViewModel = hiltViewModel()) 
                         investedPaise = invested, counts80c = c80)
                     Form.MARKET_STOCK -> {
                         val isIsin = code.matches(Regex("^IN[A-Z0-9]{10}$"))
-                        base.copy(name = name.trim(), isin = if (isIsin) code else base.isin, symbol = if (isIsin) base.symbol else code.ifBlank { null }?.let(PriceFeeds::nseSymbol),
+                        val sym = code.ifBlank { null }?.let { if (c == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else PriceFeeds.nseSymbol(it) }
+                        base.copy(name = name.trim(), isin = if (isIsin) code else base.isin, symbol = if (isIsin) base.symbol else sym,
                             units = u, investedPaise = invested, fmv2018_1e4 = fmv.toDoubleOrNull()?.let { Math.round(it * PRICE_SCALE) })
                     }
                     Form.DEPOSIT -> base.copy(name = name.trim(), principalPaise = invested, investedPaise = invested, ratePct = rate.toDouble(),
