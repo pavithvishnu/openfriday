@@ -1,5 +1,7 @@
 package app.openfriday.ui.settings
 
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import android.app.PendingIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -204,15 +206,33 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
 private fun PassphraseForm(onSet: (String) -> Unit) {
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
     val ok = p1.length >= 10 && p1 == p2
     Text("Choose a backup passphrase", style = MaterialTheme.typography.titleMedium)
     Text(
         "You need it to restore on a new phone. Save it in your password manager now: if it is lost, the backups cannot be opened by anyone, including you.",
         color = MaterialTheme.colorScheme.error,
     )
+    val eye: @Composable () -> Unit = {
+        androidx.compose.material3.IconButton(onClick = { show = !show }) {
+            androidx.compose.material3.Icon(
+                if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                if (show) "Hide passphrase" else "Show passphrase",
+            )
+        }
+    }
+    val vt = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation()
+    val kb = androidx.compose.foundation.text.KeyboardOptions(
+        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+    )
     OutlinedTextField(p1, { p1 = it }, label = { Text("Passphrase (10+ characters)") }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        visualTransformation = vt, keyboardOptions = kb, trailingIcon = eye, modifier = Modifier.fillMaxWidth(),
+        supportingText = { if (p1.isNotEmpty() && p1.length < 10) Text("${10 - p1.length} more characters needed") })
     OutlinedTextField(p2, { p2 = it }, label = { Text("Repeat passphrase") }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        visualTransformation = vt, keyboardOptions = kb, trailingIcon = eye, modifier = Modifier.fillMaxWidth(),
+        isError = p2.isNotEmpty() && p2 != p1,
+        supportingText = { if (p2.isNotEmpty() && p2 != p1) Text("Passphrases don't match (check capitals and spaces)") })
     OutlinedButton(onClick = { onSet(p1) }, enabled = ok) { Text("Save and back up") }
 }
