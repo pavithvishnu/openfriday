@@ -1,6 +1,7 @@
 package app.openfriday.assistant
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuleParserTest {
@@ -68,5 +69,17 @@ class RuleParserTest {
     @Test fun customWakeName() {
         assertEquals(Intent.BudgetLeft, RuleParser.parse("Jarvis, budget left", "jarvis"))
         assertEquals(Intent.Weather(0), RuleParser.parse("hey jarvis what's the weather", "jarvis"))
+    }
+
+    @Test fun mediaAndApps() {
+        assertEquals(Intent.Play("arijit singh", "spotify"), RuleParser.parse("play arijit singh on spotify"))
+        assertEquals(Intent.Play("lofi beats", "youtube"), RuleParser.parse("hey friday play lofi beats on youtube"))
+        assertEquals(Intent.Play("cricket highlights", "youtube"), RuleParser.parse("youtube cricket highlights"))
+        assertEquals(Intent.Play("kesariya", "youtube music"), RuleParser.parse("play kesariya on youtube music"))
+        assertEquals(Intent.Play("music", null), RuleParser.parse("play some music"))
+        assertEquals(Intent.OpenApp("whatsapp"), RuleParser.parse("open whatsapp"))
+        assertEquals(Intent.OpenApp("camera"), RuleParser.parse("can you open the camera app"))
+        assertTrue(RuleParser.parse("open the garage") is Intent.Device)
+        assertTrue(RuleParser.parse("start good night") is Intent.Scene)
     }
 }

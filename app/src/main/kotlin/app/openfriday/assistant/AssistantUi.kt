@@ -202,7 +202,7 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
     val name by vm.assistantName.collectAsState()
     LaunchedEffect(Unit) {
         vm.launches.collect { uri ->
-            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            AssistantEngine.startLaunch(context, uri)
         }
     }
 

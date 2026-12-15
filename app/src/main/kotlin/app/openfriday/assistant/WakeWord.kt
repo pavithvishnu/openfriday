@@ -218,9 +218,7 @@ class WakeWordService : Service() {
                 update("“$question”")
                 val reply = engine.handle(question)
                 reply.launch?.let { uri ->
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }.onFailure { update(reply.text + " Tap to open.", question, uri) }
+                    if (!AssistantEngine.startLaunch(this, uri)) update(reply.text + " Tap to open.", question, uri)
                 }
                 val text = reply.text + if (reply.confirm != null) " Open Openfriday to confirm." else ""
                 if (reply.launch == null) update(text, question)
@@ -249,7 +247,7 @@ class WakeWordService : Service() {
                 description = "Shown while Openfriday listens for its wake word"
             })
         }
-        val target = uri?.let { Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)) }
+        val target = uri?.let { if (it.startsWith("intent:")) Intent.parseUri(it, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)) }
             ?: Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "assistant")
         val open = PendingIntent.getActivity(this, 1, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)

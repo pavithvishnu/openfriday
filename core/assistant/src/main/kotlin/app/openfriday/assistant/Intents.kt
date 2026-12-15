@@ -35,6 +35,10 @@ sealed interface Intent {
     data class News(val scope: NewsScope, val topic: String? = null) : Intent
     data class Directions(val destination: String) : Intent
     data class Nearby(val what: String) : Intent
+    /** Play music or video: [app] is "youtube", "spotify", "youtube music" or null for the default player. */
+    data class Play(val query: String, val app: String?) : Intent
+    /** Open an installed app by its name. */
+    data class OpenApp(val name: String) : Intent
     data object Help : Intent
     /** Anything else: answered by the on-device model with a summary of local data. */
     data class Open(val text: String) : Intent
@@ -99,6 +103,21 @@ object RuleParser {
             }
         }
 
+        // Media: "play arijit singh on spotify", "play lofi on youtube", "youtube cricket highlights", "play some music"
+        val apps = "youtube music|yt music|youtube|spotify"
+        Regex("""^(?:play|put on|stream)\s+(.+?)\s+(?:on|in|using|from)\s+($apps)$""").find(t)?.let { m ->
+            return Intent.Play(cleanQuery(m.groupValues[1]), mediaApp(m.groupValues[2]))
+        }
+        Regex("""^(?:search\s+)?($apps)\s+(?:for\s+|and play\s+|play\s+)?(.+)$""").find(t)?.let { m ->
+            return Intent.Play(cleanQuery(m.groupValues[2]), mediaApp(m.groupValues[1]))
+        }
+        Regex("""^(?:search|find)\s+(.+?)\s+on\s+($apps)$""").find(t)?.let { m ->
+            return Intent.Play(cleanQuery(m.groupValues[1]), mediaApp(m.groupValues[2]))
+        }
+        Regex("""^(?:play|put on)\s+(.+)$""").find(t)?.let { m ->
+            return Intent.Play(cleanQuery(m.groupValues[1]), null)
+        }
+
         // Maps: "navigate to the airport", "directions to office", "how far is marina beach", "nearest petrol pump"
         Regex("""^(?:navigate|directions?|route|take me|drive|get me|how do i get|how to get|how far is|how long (?:does it take )?to (?:get|reach|go)?)\s*(?:to\s+)?(?:the\s+)?(.+)$""").find(t)?.let { m ->
             val dest = m.groupValues[1].removePrefix("to ").removePrefix("the ").trim()
@@ -129,6 +148,11 @@ object RuleParser {
         }
         Regex("""^(open|close)\s+(?:the\s+)?(.+?)(?:\s+(?:blinds?|curtains?|shades?))?$""").find(t)?.let { m ->
             if (Regex("blind|curtain|shade|garage|window").containsMatchIn(t)) return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "open") DeviceAction.OPEN else DeviceAction.CLOSE)
+        }
+        // Apps: "open spotify", "launch whatsapp", "open the camera app"
+        Regex("""^(?:open|launch)\s+(?:the\s+|my\s+)?(.+?)(?:\s+app)?$""").find(t)?.let { m ->
+            val n = m.groupValues[1].trim()
+            if (n.isNotBlank() && !Regex("blind|curtain|shade|garage|window|door").containsMatchIn(n)) return Intent.OpenApp(n)
         }
         Regex("""^(?:is|are)\s+(?:the\s+)?(.+?)\s+(on|off|open|closed|locked|unlocked|running)$""").find(t)?.let { m ->
             return Intent.Device(m.groupValues[1], DeviceAction.STATUS)
@@ -185,12 +209,22 @@ object RuleParser {
         {"intent":"scene","name":"scene name"}
         {"intent":"weather","days":0,"place":"city or null"} {"intent":"news","scope":"top|local|national|world|topic","topic":"cricket or null"}
         {"intent":"directions","destination":"place"} {"intent":"nearby","what":"petrol pump"}
+        {"intent":"play","query":"song, artist or video","app":"youtube|spotify|youtube music|null"} {"intent":"open_app","name":"app name"}
         {"intent":"chat"} for anything else.
         Devices: ${deviceNames.take(40).joinToString(", ").ifEmpty { "none" }}
         Scenes: ${sceneNames.take(20).joinToString(", ").ifEmpty { "none" }}
         Request: "${input.replace("\"", "'")}"
         JSON:
     """.trimIndent()
+
+    private fun mediaApp(a: String): String? = when {
+        a.contains("music") -> "youtube music"
+        a.contains("you") -> "youtube"
+        a.contains("spotify") -> "spotify"
+        else -> null
+    }
+
+    private fun cleanQuery(q: String) = q.trim().removePrefix("me ").removePrefix("some ").removePrefix("the song ").removePrefix("song ").trim()
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -222,6 +256,8 @@ object RuleParser {
             "news" -> Intent.News(runCatching { NewsScope.valueOf(s("scope")!!.uppercase()) }.getOrDefault(NewsScope.TOP), s("topic"))
             "directions" -> s("destination")?.let { Intent.Directions(it) } ?: Intent.Open(input)
             "nearby" -> s("what")?.let { Intent.Nearby(it) } ?: Intent.Open(input)
+            "play" -> s("query")?.let { Intent.Play(it, s("app")?.let(::mediaApp)) } ?: Intent.Open(input)
+            "open_app" -> s("name")?.let { Intent.OpenApp(it) } ?: Intent.Open(input)
             else -> Intent.Open(input)
         }
     }.getOrDefault(Intent.Open(input))

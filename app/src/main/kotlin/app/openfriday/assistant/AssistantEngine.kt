@@ -53,6 +53,7 @@ class AssistantEngine @Inject constructor(
     private val brief: MorningBriefBuilder,
     private val world: WorldRepository,
     private val voice: Voice,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -143,7 +144,7 @@ class AssistantEngine @Inject constructor(
         is Intent.Help -> Reply(
             "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
                 "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\", \"will it rain tomorrow\", " +
-                "\"local news\", \"navigate to the airport\", \"nearest petrol pump\".",
+                "\"local news\", \"navigate to the airport\", \"nearest petrol pump\", \"play lofi on Spotify\", \"open WhatsApp\".",
         )
         is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
         is Intent.Spend -> spend(intent)
@@ -255,11 +256,56 @@ class AssistantEngine @Inject constructor(
             "Opening directions to ${intent.destination} in Google Maps.",
             launch = "google.navigation:q=" + android.net.Uri.encode(intent.destination),
         )
+        is Intent.Play -> play(intent)
+        is Intent.OpenApp -> openApp(intent.name)
         is Intent.Nearby -> Reply(
             "Showing ${intent.what} near you in Google Maps.",
             launch = "geo:0,0?q=" + android.net.Uri.encode(intent.what),
         )
         is Intent.Open -> open(intent.text)
+    }
+
+    private fun installed(pkg: String) = runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+
+    /** Spotify and YouTube Music start playing from a search; YouTube opens its search results. */
+    private fun play(i: Intent.Play): Reply {
+        val q = i.query
+        val app = i.app ?: when {
+            installed(YT_MUSIC) -> "youtube music"
+            installed(SPOTIFY) -> "spotify"
+            else -> "youtube"
+        }
+        fun playFromSearch(pkg: String) = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .setPackage(pkg).putExtra(android.app.SearchManager.QUERY, q).putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            .toUri(android.content.Intent.URI_INTENT_SCHEME)
+        return when (app) {
+            "spotify" -> if (installed(SPOTIFY)) Reply("Playing $q on Spotify.", launch = playFromSearch(SPOTIFY))
+                else Reply("Spotify isn't installed. Opening it on the web.", launch = "https://open.spotify.com/search/" + android.net.Uri.encode(q))
+            "youtube music" -> if (installed(YT_MUSIC)) Reply("Playing $q on YouTube Music.", launch = playFromSearch(YT_MUSIC))
+                else Reply("Searching YouTube for $q.", launch = youtubeSearch(q))
+            else -> Reply("Here's $q on YouTube. Tap a video to play it.", launch = youtubeSearch(q))
+        }
+    }
+
+    private fun youtubeSearch(q: String): String =
+        if (installed(YOUTUBE)) android.content.Intent(android.content.Intent.ACTION_SEARCH).setPackage(YOUTUBE).putExtra("query", q)
+            .toUri(android.content.Intent.URI_INTENT_SCHEME)
+        else "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(q)
+
+    /** Finds a launchable app whose name best matches what was said. */
+    private fun openApp(name: String): Reply {
+        val pm = context.packageManager
+        val main = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(main, 0).map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+        val want = name.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim()
+        fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim()
+        val hit = apps.firstOrNull { norm(it.first) == want }
+            ?: apps.firstOrNull { norm(it.first).replace(" ", "") == want.replace(" ", "") }
+            ?: apps.filter { norm(it.first).startsWith(want) }.minByOrNull { it.first.length }
+            ?: apps.filter { want.length >= 3 && norm(it.first).contains(want) }.minByOrNull { it.first.length }
+        val launch = hit?.let { pm.getLaunchIntentForPackage(it.second) }
+            ?: return Reply("I couldn't find an app called \"$name\" on this phone.")
+        return Reply("Opening ${hit.first}.", launch = launch.toUri(android.content.Intent.URI_INTENT_SCHEME))
     }
 
     private suspend fun spend(i: Intent.Spend): Reply {
@@ -400,5 +446,18 @@ class AssistantEngine @Inject constructor(
         runCatching { home.allDevices() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { ds ->
             appendLine("Devices: " + ds.take(15).joinToString("; ") { "${it.name}: ${Capabilities.summary(home.kind(it), home.status(it))}" })
         }
+    }
+
+    companion object {
+        const val SPOTIFY = "com.spotify.music"
+        const val YOUTUBE = "com.google.android.youtube"
+        const val YT_MUSIC = "com.google.android.apps.youtube.music"
+
+        /** Starts a reply's [Reply.launch]: an "intent:" URI or a plain link. Returns false if nothing could open it. */
+        fun startLaunch(context: android.content.Context, uri: String): Boolean = runCatching {
+            val i = if (uri.startsWith("intent:")) android.content.Intent.parseUri(uri, android.content.Intent.URI_INTENT_SCHEME)
+            else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+            context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
     }
 }
