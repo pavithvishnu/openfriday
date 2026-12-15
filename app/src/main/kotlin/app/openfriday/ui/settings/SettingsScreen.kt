@@ -1,0 +1,186 @@
+package app.openfriday.ui.settings
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavController
+import app.openfriday.BuildConfig
+import app.openfriday.core.settings.BriefCard
+import app.openfriday.ui.common.dateTimeFormat
+import app.openfriday.ui.common.format
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+fun briefTimeLabel(h: Int, m: Int): String = LocalTime.of(h, m).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) {
+    val s by vm.settings.collectAsState()
+    val status by vm.status.collectAsState()
+    val scanning by vm.scanning.collectAsState()
+    val context = LocalContext.current
+    var pickTime by remember { mutableStateOf(false) }
+    var pickTimeout by remember { mutableStateOf(false) }
+    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.all { it }) vm.scanSms()
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(vm::exportCsv) }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Settings") }, navigationIcon = {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        })
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            status?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) }
+
+            Header("Privacy and security")
+            SwitchRow("App lock", "Fingerprint, face or phone PIN", s.appLockEnabled, vm::setAppLock)
+            ListItem(
+                modifier = Modifier.clickable { pickTimeout = true },
+                headlineContent = { Text("Lock again after") },
+                supportingContent = { Text(timeoutLabel(s.lockTimeoutSeconds)) },
+            )
+            SwitchRow("Hide amounts", "Show ₹••• everywhere, for use in public", s.hideAmounts, vm::setHideAmounts)
+            SwitchRow("Block screenshots", "Also hides the app in the recent apps view", s.blockScreenshots, vm::setBlockScreenshots)
+
+            Header("Morning brief")
+            SwitchRow("Morning brief", "A daily summary notification", s.briefEnabled, vm::setBriefEnabled)
+            ListItem(
+                modifier = Modifier.clickable(enabled = s.briefEnabled) { pickTime = true },
+                headlineContent = { Text("Time") },
+                supportingContent = { Text(briefTimeLabel(s.briefHour, s.briefMinute)) },
+            )
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BriefCard.entries.forEach { c -> FilterChip(c in s.briefCards, { vm.toggleBriefCard(c) }, label = { Text(c.label) }) }
+            }
+
+            Header("Alerts")
+            SwitchRow("New transaction notifications", "With a button to change the category", s.notifyNewTransactions, vm::setNotifyNew)
+            SwitchRow("Unusual spending", "When a charge is 3× your usual at that merchant", s.unusualSpendAlerts, vm::setUnusual)
+            ListItem(
+                headlineContent = { Text("Bill reminders") },
+                supportingContent = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 3, 5).forEach { d -> FilterChip(s.billReminderDays == d, { vm.setBillDays(d) }, label = { Text("$d day" + if (d > 1) "s before" else " before") }) }
+                    }
+                },
+            )
+
+            Header("Sources")
+            ListItem(
+                modifier = Modifier.clickable(enabled = !scanning) {
+                    smsPermission.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
+                },
+                headlineContent = { Text("Read past bank SMS") },
+                supportingContent = { Text(if (s.smsScanDone) "Done. Tap to scan the last 6 months again; duplicates are skipped." else "Scan the last 6 months") },
+            )
+            ListItem(
+                modifier = Modifier.clickable { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                headlineContent = { Text("UPI app notifications") },
+                supportingContent = {
+                    Text(if (vm.notificationAccessGranted()) "On: Google Pay, Amazon Pay, PhonePe, Samsung Wallet and bank apps"
+                    else "Off. Tap to allow Openfriday to read payment notifications")
+                },
+            )
+            ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
+
+            Header("Data")
+            ListItem(
+                modifier = Modifier.clickable { nav.navigate("backup") },
+                headlineContent = { Text("Backup and restore") },
+                supportingContent = { Text(s.lastBackupAt?.let { "Last backup ${it.format(dateTimeFormat)}" } ?: "Not set up") },
+            )
+            ListItem(modifier = Modifier.clickable { export.launch("openfriday-transactions.csv") }, headlineContent = { Text("Export transactions to CSV") })
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Openfriday ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    if (pickTime) {
+        val state = rememberTimePickerState(s.briefHour, s.briefMinute)
+        AlertDialog(
+            onDismissRequest = { pickTime = false },
+            confirmButton = { TextButton(onClick = { vm.setBriefTime(state.hour, state.minute); pickTime = false }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
+            text = { TimePicker(state) },
+        )
+    }
+    if (pickTimeout) {
+        AlertDialog(
+            onDismissRequest = { pickTimeout = false },
+            title = { Text("Lock again after") },
+            text = {
+                Column {
+                    listOf(0, 60, 300, 900).forEach { sec ->
+                        ListItem(modifier = Modifier.clickable { vm.setLockTimeout(sec); pickTimeout = false }, headlineContent = { Text(timeoutLabel(sec)) })
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+}
+
+private fun timeoutLabel(sec: Int) = when (sec) {
+    0 -> "Immediately"
+    60 -> "1 minute in the background"
+    else -> "${sec / 60} minutes in the background"
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable { onChange(!checked) },
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        trailingContent = { Switch(checked, onChange) },
+    )
+}

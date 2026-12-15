@@ -1,0 +1,18 @@
+# SQLCipher calls back into these classes from native code.
+-keep,includedescriptorclasses class net.zetetic.database.sqlcipher.** { *; }
+-keep,includedescriptorclasses interface net.zetetic.database.sqlcipher.** { *; }
+
+# BouncyCastle: only Argon2 is used; keep it whole to be safe with reflection inside the provider classes.
+-keep class org.bouncycastle.crypto.generators.Argon2BytesGenerator { *; }
+-keep class org.bouncycastle.crypto.params.Argon2Parameters** { *; }
+-dontwarn org.bouncycastle.**
+
+# Backup payload is serialised with kotlinx.serialization (its own rules ship with the library);
+# keep entity field names stable so old backups stay readable.
+-keep class app.openfriday.core.db.** { *; }
+-keep class app.openfriday.core.backup.BackupPayload { *; }
+-keep class app.openfriday.core.backup.DriveClient$* { *; }
+
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

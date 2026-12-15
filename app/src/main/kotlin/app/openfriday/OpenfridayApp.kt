@@ -1,0 +1,41 @@
+package app.openfriday
+
+import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import app.openfriday.brief.MorningBriefScheduler
+import app.openfriday.core.BackgroundJobs
+import app.openfriday.core.notify.Notifier
+import app.openfriday.core.security.AppLockManager
+import app.openfriday.core.settings.SettingsRepository
+import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltAndroidApp
+class OpenfridayApp : Application(), Configuration.Provider {
+    @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var notifier: Notifier
+    @Inject lateinit var lock: AppLockManager
+    @Inject lateinit var jobs: BackgroundJobs
+    @Inject lateinit var brief: MorningBriefScheduler
+    @Inject lateinit var settings: SettingsRepository
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
+
+    override fun onCreate() {
+        super.onCreate()
+        notifier.createChannels()
+        lock.start()
+        scope.launch {
+            jobs.ensureScheduled()
+            brief.reschedule(settings.current(), replace = false)
+        }
+    }
+}

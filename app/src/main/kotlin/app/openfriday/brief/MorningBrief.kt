@@ -1,0 +1,123 @@
+package app.openfriday.brief
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import app.openfriday.core.BackgroundJobs
+import app.openfriday.core.TimeRange
+import app.openfriday.core.db.BudgetDao
+import app.openfriday.core.db.MerchantDao
+import app.openfriday.core.db.RecurringBillDao
+import app.openfriday.core.db.TransactionDao
+import app.openfriday.core.notify.Notifier
+import app.openfriday.core.settings.AppSettings
+import app.openfriday.core.settings.BriefCard
+import app.openfriday.core.settings.SettingsRepository
+import app.openfriday.parsing.BriefComposer
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Schedules the morning brief for the time Got picks in settings (default 7:30 AM). */
+@Singleton
+class MorningBriefScheduler @Inject constructor(@ApplicationContext private val context: Context) {
+    fun reschedule(settings: AppSettings, replace: Boolean) =
+        reschedule(settings, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, java.time.LocalDateTime.now())
+
+    fun reschedule(settings: AppSettings, policy: ExistingWorkPolicy, from: java.time.LocalDateTime) {
+        val wm = WorkManager.getInstance(context)
+        if (!settings.briefEnabled) {
+            wm.cancelUniqueWork(WORK)
+            return
+        }
+        val delay = BackgroundJobs.delayUntil(LocalTime.of(settings.briefHour, settings.briefMinute), from)
+            .plus(java.time.Duration.between(java.time.LocalDateTime.now(), from).coerceAtLeast(java.time.Duration.ZERO))
+        val req = OneTimeWorkRequestBuilder<MorningBriefWorker>()
+            .setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
+            .build()
+        wm.enqueueUniqueWork(WORK, policy, req)
+    }
+
+    companion object { const val WORK = "morning_brief" }
+}
+
+/** Builds the brief from the database and posts it, then books tomorrow's run. */
+@Singleton
+class MorningBriefBuilder @Inject constructor(
+    private val transactions: TransactionDao,
+    private val budgets: BudgetDao,
+    private val bills: RecurringBillDao,
+) {
+    suspend fun build(settings: AppSettings): BriefComposer.Brief {
+        val today = LocalDate.now(TimeRange.zone)
+        val yesterday = TimeRange.day(today.minusDays(1))
+        val month = TimeRange.month()
+        val yesterdaySpent = transactions.spent(yesterday.first, yesterday.last)
+        val topCategory = transactions.byCategory(yesterday.first, yesterday.last).firstOrNull()?.name
+        val monthSpent = transactions.spent(month.first, System.currentTimeMillis())
+        val overall = budgets.overall()?.limitPaise
+        val over80 = budgets.all().filter { it.categoryId != null }.mapNotNull { b ->
+            val spent = transactions.spentInCategory(b.categoryId!!, month.first, month.last)
+            if (b.limitPaise > 0 && spent * 100 >= b.limitPaise * b.alertAtPct) b to spent else null
+        }
+        val catNames = transactions.byCategory(month.first, month.last).associate { it.categoryId to (it.name ?: "Other") }
+        val now = System.currentTimeMillis()
+        val due = bills.dueBetween(now - 12 * 3600_000L, now + settings.billReminderDays.coerceAtLeast(3) * 86_400_000L)
+
+        val brief = BriefComposer.compose(
+            BriefComposer.Input(
+                yesterdaySpentPaise = yesterdaySpent,
+                yesterdayTopCategory = topCategory,
+                monthSpentPaise = monthSpent,
+                monthBudgetPaise = overall,
+                budgetsOver80 = if (BriefCard.BUDGET in settings.briefCards) {
+                    over80.map { (b, s) -> BriefComposer.BudgetLine(catNames[b.categoryId] ?: "A category", s, b.limitPaise) }
+                } else emptyList(),
+                billsDueSoon = if (BriefCard.BILLS in settings.briefCards) {
+                    due.map { BriefComposer.BillDue(it.name, it.amountPaise, it.nextDue) }
+                } else emptyList(),
+                hideAmounts = settings.hideAmounts,
+                zone = TimeRange.zone,
+            ),
+        )
+        val lines = brief.lines.toMutableList()
+        if (BriefCard.YESTERDAY !in settings.briefCards) lines.removeAt(0)
+        if (BriefCard.BUDGET !in settings.briefCards && lines.isNotEmpty() && lines[0].startsWith("This month")) lines.removeAt(0)
+        return brief.copy(lines = lines.ifEmpty { listOf("Have a good day.") })
+    }
+}
+
+@HiltWorker
+class MorningBriefWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val settings: SettingsRepository,
+    private val builder: MorningBriefBuilder,
+    private val notifier: Notifier,
+    private val scheduler: MorningBriefScheduler,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val s = settings.current()
+        if (s.briefEnabled) {
+            val brief = builder.build(s)
+            notifier.post(
+                Notifier.Channel.BRIEF, 3001, brief.title, brief.lines.first(),
+                route = "today", bigText = brief.lines.joinToString("\n"),
+            )
+        }
+        // Book tomorrow. Using a one-time job each day keeps the time exact to the minute Got chose.
+        // APPEND_OR_REPLACE queues it behind this run instead of cancelling it; starting from a few minutes ahead
+        // avoids a second brief today if this run fired a moment early.
+        scheduler.reschedule(s, ExistingWorkPolicy.APPEND_OR_REPLACE, java.time.LocalDateTime.now().plusMinutes(5))
+        return Result.success()
+    }
+}
