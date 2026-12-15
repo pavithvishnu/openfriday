@@ -198,6 +198,26 @@ class PriceFeedsTest {
         assertEquals(1418.0, q.previousClose!!, 1e-9)
     }
 
+    @Test fun yahooUsdConvertedToRupees() {
+        val body = """{"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","regularMarketPrice":200.0,"regularMarketTime":1765699200},
+            "indicators":{"quote":[{"close":[195.0,200.0]}]}}],"error":null}}"""
+        val q = PriceFeeds.parseYahooChart(body)!!
+        assertEquals("USD", q.currency)
+        val inr = q.times(90.0)
+        assertEquals(18_000.0, inr.price, 1e-9)
+        assertEquals(17_550.0, inr.previousClose!!, 1e-9)
+        assertEquals("INR", inr.currency)
+        assertEquals("USDINR=X", PriceFeeds.fxSymbol("usd"))
+        assertEquals("BRK-B", PriceFeeds.usSymbol("brk.b"))
+    }
+
+    @Test fun yahooPence() {
+        val body = """{"chart":{"result":[{"meta":{"currency":"GBp","regularMarketPrice":500.0}}],"error":null}}"""
+        val q = PriceFeeds.parseYahooChart(body)!!
+        assertEquals("GBP", q.currency)
+        assertEquals(5.0, q.price, 1e-9)
+    }
+
     @Test fun yahooSearch() {
         val body = """{"quotes":[{"symbol":"RELIANCE.BO"},{"symbol":"RELIANCE.NS"}]}"""
         assertEquals("RELIANCE.NS", PriceFeeds.parseYahooSearch(body))

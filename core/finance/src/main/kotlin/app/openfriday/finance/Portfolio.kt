@@ -8,6 +8,8 @@ enum class AssetClass(val label: String, val bucket: Bucket, val equityTax: Bool
     DEBT_FUND("Debt fund", Bucket.DEBT, false),
     STOCK("Stock", Bucket.EQUITY, true),
     ETF("ETF", Bucket.EQUITY, true),
+    /** US and other foreign stocks and ETFs, priced in their own currency and converted to rupees. Taxed like debt (no equity rates). */
+    US_STOCK("US stock", Bucket.EQUITY, false),
     FD("Fixed deposit", Bucket.DEBT, false),
     RD("Recurring deposit", Bucket.DEBT, false),
     EPF("EPF", Bucket.DEBT, false),

@@ -10,6 +10,7 @@ import app.openfriday.core.db.PRICE_SCALE
 import app.openfriday.core.db.PriceEntity
 import app.openfriday.finance.AmfiNav
 import app.openfriday.finance.AssetClass
+import app.openfriday.finance.PriceFeeds
 import app.openfriday.finance.CasParser
 import app.openfriday.finance.HoldingsImport
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -134,6 +135,8 @@ class PortfolioImporter @Inject constructor(
                     isMf && isDebt(row.name) -> AssetClass.DEBT_FUND
                     isMf -> AssetClass.MUTUAL_FUND
                     isin?.startsWith("INF") == true -> AssetClass.ETF
+                    // US ISINs start with "US" (INDmoney US stocks); their tickers have no exchange suffix.
+                    isin != null && !isin.startsWith("IN") -> AssetClass.US_STOCK
                     else -> AssetClass.STOCK
                 }
                 val invested = row.investedPaise ?: row.avgPrice?.let { Math.round(it * row.quantity * 100) } ?: row.currentValuePaise ?: 0L
@@ -143,7 +146,7 @@ class PortfolioImporter @Inject constructor(
                 val h = (existing ?: HoldingEntity(assetClass = cls.name, name = row.name, platform = "Import"))
                     .copy(
                         isin = isin ?: existing?.isin,
-                        symbol = existing?.symbol ?: row.symbol?.let { if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
+                        symbol = existing?.symbol ?: row.symbol?.let { if (cls == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
                         units = row.quantity, investedPaise = invested,
                         avgCost1e4 = Math.round(invested / 100.0 / row.quantity * PRICE_SCALE),
                         folioOrDemat = row.folio ?: existing?.folioOrDemat,
