@@ -56,6 +56,8 @@ class MorningBriefBuilder @Inject constructor(
     private val transactions: TransactionDao,
     private val budgets: BudgetDao,
     private val bills: RecurringBillDao,
+    private val health: app.openfriday.health.data.HealthRepository,
+    private val portfolio: app.openfriday.core.db.PortfolioDao,
 ) {
     suspend fun build(settings: AppSettings): BriefComposer.Brief {
         val today = LocalDate.now(TimeRange.zone)
@@ -92,7 +94,30 @@ class MorningBriefBuilder @Inject constructor(
         val lines = brief.lines.toMutableList()
         if (BriefCard.YESTERDAY !in settings.briefCards) lines.removeAt(0)
         if (BriefCard.BUDGET !in settings.briefCards && lines.isNotEmpty() && lines[0].startsWith("This month")) lines.removeAt(0)
+        if (BriefCard.HEALTH in settings.briefCards) healthLine()?.let { lines += it }
+        if (BriefCard.NET_WORTH in settings.briefCards && !settings.hideAmounts) netWorthLine()?.let { lines += it }
         return brief.copy(lines = lines.ifEmpty { listOf("Have a good day.") })
+    }
+
+    private suspend fun healthLine(): String? {
+        val d = health.today() ?: return null
+        val r = health.readiness(d)
+        val parts = listOfNotNull(
+            d.sleepMin?.let { "Slept ${app.openfriday.health.formatMinutes(it)}" + (d.sleepScore?.let { s -> " (score $s)" } ?: "") },
+            d.restingHr?.let { "resting heart rate $it" },
+        )
+        if (parts.isEmpty()) return null
+        return parts.joinToString(", ") + (r?.let { "; ${it.text}." } ?: ".")
+    }
+
+    private suspend fun netWorthLine(): String? {
+        val snaps = portfolio.allSnapshots().takeLast(2)
+        if (snaps.size < 2) return null
+        val (a, b) = snaps
+        val change = (b.assetsPaise - b.liabilitiesPaise) - (a.assetsPaise - a.liabilitiesPaise)
+        if (change == 0L) return null
+        val r = kotlin.math.abs(change) / 100.0
+        return "Net worth " + (if (change > 0) "up" else "down") + " ₹" + "%,.0f".format(r) + " since the last update."
     }
 }
 
@@ -104,9 +129,13 @@ class MorningBriefWorker @AssistedInject constructor(
     private val builder: MorningBriefBuilder,
     private val notifier: Notifier,
     private val scheduler: MorningBriefScheduler,
+    private val healthRepo: app.openfriday.health.data.HealthRepository,
+    private val healthSource: app.openfriday.health.data.HealthConnectSource,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val s = settings.current()
+        // Pull last night's sleep first when background health access is on.
+        runCatching { if (healthSource.canReadInBackground()) healthRepo.sync() }
         if (s.briefEnabled) {
             val brief = builder.build(s)
             notifier.post(

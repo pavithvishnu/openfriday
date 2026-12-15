@@ -21,6 +21,8 @@ enum class BriefCard(val label: String) {
     YESTERDAY("Yesterday's spending"),
     BUDGET("Budget status"),
     BILLS("Bills due"),
+    HEALTH("Sleep and readiness"),
+    NET_WORTH("Net worth change"),
 }
 
 data class AppSettings(

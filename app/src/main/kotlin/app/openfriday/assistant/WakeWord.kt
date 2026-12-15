@@ -1,0 +1,263 @@
+package app.openfriday.assistant
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import app.openfriday.R
+import app.openfriday.ui.MainActivity
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+
+/** The offline Vosk speech model used only to spot the wake word. Downloaded once (about 36 MB). */
+@Singleton
+class WakeModel @Inject constructor(@ApplicationContext private val context: Context) {
+    sealed interface State {
+        data object Missing : State
+        data class Downloading(val percent: Int) : State
+        data object Ready : State
+        data class Failed(val reason: String) : State
+    }
+
+    private val root = File(context.noBackupFilesDir, "vosk")
+    private val dir = File(root, NAME)
+    private val _state = MutableStateFlow<State>(if (isReady()) State.Ready else State.Missing)
+    val state: StateFlow<State> = _state
+
+    fun isReady() = File(dir, "am").isDirectory || File(dir, "conf").isDirectory
+    val path: String get() = dir.absolutePath
+
+    suspend fun download(): Boolean = withContext(Dispatchers.IO) {
+        if (isReady()) { _state.value = State.Ready; return@withContext true }
+        _state.value = State.Downloading(0)
+        runCatching {
+            val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+            val tmp = File(root, "model.zip").also { root.mkdirs() }
+            http.newCall(Request.Builder().url(URL).build()).execute().use { r ->
+                check(r.isSuccessful) { "HTTP ${r.code}" }
+                val body = r.body ?: error("empty")
+                val total = body.contentLength()
+                tmp.outputStream().use { out ->
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        var read = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            read += n
+                            if (total > 0) _state.value = State.Downloading((read * 100 / total).toInt())
+                        }
+                    }
+                }
+            }
+            val base = root.canonicalPath + File.separator
+            ZipInputStream(tmp.inputStream().buffered()).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    val f = File(root, e.name)
+                    check(f.canonicalPath.startsWith(base)) { "bad zip entry" }
+                    if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { zip.copyTo(it) } }
+                }
+            }
+            tmp.delete()
+            check(isReady()) { "model incomplete" }
+        }.onFailure { _state.value = State.Failed(it.message ?: "download failed") }
+            .onSuccess { _state.value = State.Ready }
+            .isSuccess
+    }
+
+    companion object {
+        const val NAME = "vosk-model-small-en-in-0.4"
+        const val URL = "https://alphacephei.com/vosk/models/$NAME.zip"
+    }
+}
+
+/** Lets screens that use the microphone pause wake-word listening while they are open. */
+object WakeControl {
+    val holds = MutableStateFlow(0)
+    val running = MutableStateFlow(false)
+}
+
+/**
+ * Listens for "Friday" fully offline, then takes one spoken request, answers it aloud and goes back to listening.
+ * Runs as a microphone foreground service with a persistent notification.
+ */
+@AndroidEntryPoint
+class WakeWordService : Service() {
+    @Inject lateinit var model: WakeModel
+    @Inject lateinit var voice: Voice
+    @Inject lateinit var engine: AssistantEngine
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var vosk: Model? = null
+    private var recognizer: Recognizer? = null
+    private var spotter: SpeechService? = null
+    private var busy = false
+    private var holdJob: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            scope.launch { voice.update { it[VoicePrefs.WAKE] = false }; stopSelf() }
+            return START_NOT_STICKY
+        }
+        if (WakeControl.running.value) return START_STICKY
+        val ok = runCatching {
+            startForeground(NOTIFICATION_ID, notification("Say “Friday” to ask something"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        }.isSuccess
+        if (!ok || !model.isReady() || !hasMic(this)) { stopSelf(); return START_NOT_STICKY }
+        WakeControl.running.value = true
+        scope.launch {
+            vosk = withContext(Dispatchers.IO) { runCatching { Model(model.path) }.getOrNull() }
+            if (vosk == null) { stopSelf(); return@launch }
+            holdJob = launch {
+                WakeControl.holds.collect { h -> if (h > 0) stopSpotting() else if (!busy) startSpotting() }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun startSpotting() {
+        val m = vosk ?: return
+        if (spotter != null) return
+        runCatching {
+            val r = Recognizer(m, SAMPLE_RATE, GRAMMAR)
+            val s = SpeechService(r, SAMPLE_RATE)
+            recognizer = r
+            spotter = s
+            s.startListening(object : RecognitionListener {
+                override fun onPartialResult(hypothesis: String?) {}
+                override fun onResult(hypothesis: String?) { check(hypothesis) }
+                override fun onFinalResult(hypothesis: String?) { check(hypothesis) }
+                override fun onError(exception: Exception?) { stopSpotting(); scope.launch { delay(2000); startSpotting() } }
+                override fun onTimeout() {}
+            })
+        }.onFailure { stopSpotting() }
+    }
+
+    private fun check(hypothesis: String?) {
+        val text = hypothesis?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }.orEmpty()
+        if (text.split(' ').contains("friday") && !busy && WakeControl.holds.value == 0) scope.launch { converse() }
+    }
+
+    private fun stopSpotting() {
+        spotter?.let { runCatching { it.stop(); it.shutdown() } }
+        spotter = null
+        recognizer?.let { runCatching { it.close() } }
+        recognizer = null
+    }
+
+    private suspend fun converse() {
+        busy = true
+        stopSpotting()
+        runCatching {
+            runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70).apply { startTone(ToneGenerator.TONE_PROP_ACK, 180) } }
+            delay(250)
+            update("Listening…")
+            val question = suspendCancellableCoroutine { c -> voice.listen { if (c.isActive) c.resume(it) } }
+            if (!question.isNullOrBlank()) {
+                update("“$question”")
+                val reply = engine.handle(question)
+                val text = reply.text + if (reply.confirm != null) " Open Openfriday to confirm." else ""
+                update(text, question)
+                voice.speakAndWait(text.take(500))
+            }
+        }
+        busy = false
+        if (WakeControl.holds.value == 0) startSpotting()
+        delay(8000)
+        if (!busy) update("Say “Friday” to ask something")
+    }
+
+    private fun update(text: String, question: String? = null) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text, question))
+    }
+
+    private fun notification(text: String, question: String? = null): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wake word", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while Openfriday listens for “Friday”"
+            })
+        }
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "assistant"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val stop = PendingIntent.getService(this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_assistant)
+            .setContentTitle(question?.let { "“$it”" } ?: "Openfriday")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(open)
+            .addAction(0, "Turn off", stop)
+            .build()
+    }
+
+    override fun onDestroy() {
+        stopSpotting()
+        voice.stop()
+        vosk?.let { runCatching { it.close() } }
+        vosk = null
+        WakeControl.running.value = false
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL = "wake_word"
+        private const val NOTIFICATION_ID = 7301
+        private const val ACTION_STOP = "app.openfriday.wake.STOP"
+        private const val SAMPLE_RATE = 16000f
+        /** A tiny grammar so Vosk only decides between the wake word and anything else. */
+        private const val GRAMMAR = "[\"friday\", \"hey friday\", \"ok friday\", \"[unk]\"]"
+
+        fun hasMic(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        /** Start only from a visible screen: Android doesn't let the microphone start from the background. */
+        fun start(context: Context) {
+            if (WakeControl.running.value) return
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, WakeWordService::class.java)) }
+        }
+
+        fun stop(context: Context) { context.stopService(Intent(context, WakeWordService::class.java)) }
+    }
+}

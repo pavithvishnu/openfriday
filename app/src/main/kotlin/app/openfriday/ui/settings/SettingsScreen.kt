@@ -45,6 +45,7 @@ import app.openfriday.BuildConfig
 import app.openfriday.core.settings.BriefCard
 import app.openfriday.ui.common.dateTimeFormat
 import app.openfriday.ui.common.format
+import app.openfriday.ui.switchTab
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -123,6 +124,9 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                 },
             )
             ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
+
+            Header("Assistant and connected accounts")
+            app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") })
 
             Header("Data")
             ListItem(

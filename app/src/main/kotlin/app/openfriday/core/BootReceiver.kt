@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var brief: MorningBriefScheduler
     @Inject lateinit var jobs: BackgroundJobs
+    @Inject lateinit var reminders: app.openfriday.health.reminders.ReminderScheduler
 
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
@@ -24,6 +25,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 jobs.ensureScheduled()
                 brief.reschedule(settings.current(), replace = true)
+                reminders.rescheduleAll()
             } finally {
                 pending.finish()
             }

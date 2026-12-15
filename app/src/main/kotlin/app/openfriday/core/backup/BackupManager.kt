@@ -10,6 +10,10 @@ import app.openfriday.core.db.MerchantEntity
 import app.openfriday.core.db.RecurringBillEntity
 import app.openfriday.core.db.TransactionEntity
 import app.openfriday.core.db.HoldingEntity
+import app.openfriday.core.db.HealthDailyEntity
+import app.openfriday.core.db.WorkoutEntity
+import app.openfriday.core.db.HealthLogEntity
+import app.openfriday.core.db.ReminderEntity
 import app.openfriday.core.db.InvestmentTxnEntity
 import app.openfriday.core.db.PriceEntity
 import app.openfriday.core.db.LiabilityEntity
@@ -46,6 +50,10 @@ data class BackupPayload(
     val netWorth: List<NetWorthSnapshotEntity> = emptyList(),
     val goals: List<GoalEntity> = emptyList(),
     val priceAlerts: List<PriceAlertEntity> = emptyList(),
+    val healthDaily: List<HealthDailyEntity> = emptyList(),
+    val workouts: List<WorkoutEntity> = emptyList(),
+    val healthLogs: List<HealthLogEntity> = emptyList(),
+    val reminders: List<ReminderEntity> = emptyList(),
 )
 
 /** Exports the database to an encrypted file in Drive's appDataFolder, and restores from one. */
@@ -76,6 +84,10 @@ class BackupManager @Inject constructor(
                 netWorth = db.portfolio().allSnapshots(),
                 goals = db.portfolio().allGoals(),
                 priceAlerts = db.portfolio().allAlerts(),
+                healthDaily = db.health().allDaily(),
+                workouts = db.health().allWorkouts(),
+                healthLogs = db.health().allLogs(),
+                reminders = db.health().allReminders(),
             )
         }
     }
@@ -110,6 +122,7 @@ class BackupManager @Inject constructor(
                 with(db.portfolio()) {
                     clearTxns(); clearHoldings(); clearPrices(); clearLiabilities(); clearSnapshots(); clearGoals(); clearAlerts()
                 }
+                with(db.health()) { clearDaily(); clearWorkouts(); clearLogs(); clearReminders() }
                 db.categories().insertAll(payload.categories)
                 db.accounts().insertAll(payload.accounts)
                 db.merchants().insertAll(payload.merchants)
@@ -125,6 +138,12 @@ class BackupManager @Inject constructor(
                     insertLiabilities(payload.liabilities)
                     insertSnapshots(payload.netWorth)
                     insertAlerts(payload.priceAlerts)
+                }
+                with(db.health()) {
+                    insertDailies(payload.healthDaily)
+                    insertWorkouts(payload.workouts)
+                    insertLogs(payload.healthLogs)
+                    insertReminders(payload.reminders)
                 }
             }
         }

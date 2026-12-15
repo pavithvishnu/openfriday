@@ -59,6 +59,8 @@ class TodayViewModel @Inject constructor(
     bills: RecurringBillDao,
     settings: SettingsRepository,
     briefBuilder: MorningBriefBuilder,
+    portfolio: app.openfriday.portfolio.data.PortfolioRepository,
+    health: app.openfriday.core.db.HealthDao,
 ) : ViewModel() {
     private val month = TimeRange.month()
     private val today = TimeRange.day()
@@ -72,6 +74,8 @@ class TodayViewModel @Inject constructor(
         val limit = System.currentTimeMillis() + 7 * 86_400_000L
         list.filter { it.nextDue <= limit }
     }.st(emptyList())
+    val netWorth = portfolio.observeState().map { it.takeIf { s -> s.holdings.isNotEmpty() || s.liabilities.isNotEmpty() } }.st(null)
+    val health = health.observeDailySince(LocalDate.now().toString()).map { it.lastOrNull() }.st(null)
     val brief = combine(settings.settings, monthSpent) { s, _ -> s }.mapLatest { briefBuilder.build(it) }.st(null)
 }
 
@@ -84,6 +88,8 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
     val recent by vm.recent.collectAsState()
     val bills by vm.billsDue.collectAsState()
     val brief by vm.brief.collectAsState()
+    val netWorth by vm.netWorth.collectAsState()
+    val health by vm.health.collectAsState()
     val greeting = when (LocalTime.now().hour) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
 
     Scaffold(
@@ -134,9 +140,34 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 if (recent.isEmpty()) EmptyState("Transactions from your bank SMS and UPI apps will appear here.")
                 recent.forEach { TransactionItem(it) { nav.navigate("transaction/${it.id}") } }
             }
-            SectionCard("Coming next") {
-                Text("Net worth (phase 2), smart home (phase 3), sleep and steps (phase 4) and the assistant (phase 5) will add cards here.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            netWorth?.let { s ->
+                SectionCard("Net worth", onClick = { nav.switchTab("invest") }) {
+                    Text(money(s.netWorthPaise), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    if (s.dayChangePaise != 0L) Text(
+                        (if (s.dayChangePaise > 0) "+" else "-") + money(kotlin.math.abs(s.dayChangePaise)) + " today",
+                        color = if (s.dayChangePaise > 0) androidx.compose.ui.graphics.Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            SectionCard("Health", onClick = { nav.switchTab("health") }) {
+                val h = health
+                if (h == null) {
+                    Text("Connect Health Connect on the Health tab to see sleep, steps and heart rate here.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                } else Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Steps", style = MaterialTheme.typography.bodySmall)
+                        Text("%,d".format(h.steps ?: 0), style = MaterialTheme.typography.titleLarge)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Sleep", style = MaterialTheme.typography.bodySmall)
+                        Text(h.sleepMin?.let { app.openfriday.health.formatMinutes(it) } ?: "–", style = MaterialTheme.typography.titleLarge)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Resting HR", style = MaterialTheme.typography.bodySmall)
+                        Text(h.restingHr?.let { "$it" } ?: "–", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
             }
         }
     }

@@ -22,3 +22,10 @@
 -keep class com.tom_roush.fontbox.** { *; }
 -dontwarn com.gemalto.jp2.**
 -dontwarn com.tom_roush.**
+
+# Vosk (wake word) goes through JNA, which binds native functions by reflection.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**
+-dontwarn com.sun.jna.**

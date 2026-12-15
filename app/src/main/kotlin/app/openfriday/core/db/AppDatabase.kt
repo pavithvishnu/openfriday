@@ -11,10 +11,12 @@ import androidx.room.RoomDatabase
         UnparsedMessageEntity::class,
         HoldingEntity::class, InvestmentTxnEntity::class, PriceEntity::class, LiabilityEntity::class,
         NetWorthSnapshotEntity::class, GoalEntity::class, PriceAlertEntity::class,
+        HealthDailyEntity::class, WorkoutEntity::class, HealthLogEntity::class, ReminderEntity::class,
+        DeviceEntity::class, SceneEntity::class,
     ],
-    version = 2,
+    version = 4,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactions(): TransactionDao
@@ -27,4 +29,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun unparsed(): UnparsedDao
     abstract fun maintenance(): MaintenanceDao
     abstract fun portfolio(): PortfolioDao
+    abstract fun health(): HealthDao
+    abstract fun home(): HomeDao
 }

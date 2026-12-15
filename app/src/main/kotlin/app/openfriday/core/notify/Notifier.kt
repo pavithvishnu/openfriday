@@ -27,6 +27,7 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
         UNUSUAL("unusual", "Unusual spending", NotificationManager.IMPORTANCE_HIGH),
         BRIEF("brief", "Morning brief", NotificationManager.IMPORTANCE_DEFAULT),
         BACKUP("backup", "Backup", NotificationManager.IMPORTANCE_LOW),
+        REMINDERS("reminders", "Medicine and habit reminders", NotificationManager.IMPORTANCE_HIGH),
     }
 
     fun createChannels() {

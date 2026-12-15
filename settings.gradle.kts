@@ -17,3 +17,9 @@ rootProject.name = "Openfriday"
 include(":app")
 include(":core:parsing")
 include(":core:finance")
+include(":core:health")
+include(":core:wearproto")
+include(":core:home")
+include(":core:assistant")
+include(":wear")
+

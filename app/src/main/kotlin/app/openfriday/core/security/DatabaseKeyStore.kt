@@ -31,4 +31,13 @@ class DatabaseKeyStore @Inject constructor(@ApplicationContext private val conte
         passphraseFile.takeIf { it.exists() }?.let { String(KeyWrapper.unwrap(it.readBytes()), Charsets.UTF_8).toCharArray() }
 
     fun hasBackupPassphrase(): Boolean = passphraseFile.exists()
+
+    /** Other secrets (SmartThings token), wrapped by the Keystore like the database key. */
+    fun saveSecret(name: String, value: String?) {
+        val f = File(context.noBackupFilesDir, "secret_$name")
+        if (value.isNullOrEmpty()) f.delete() else f.writeBytes(KeyWrapper.wrap(value.toByteArray(Charsets.UTF_8)))
+    }
+
+    fun secret(name: String): String? =
+        File(context.noBackupFilesDir, "secret_$name").takeIf { it.exists() }?.let { String(KeyWrapper.unwrap(it.readBytes()), Charsets.UTF_8) }
 }
