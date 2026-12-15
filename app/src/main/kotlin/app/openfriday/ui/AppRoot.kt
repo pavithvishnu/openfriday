@@ -44,6 +44,14 @@ import app.openfriday.expenses.ui.MoneyScreen
 import app.openfriday.expenses.ui.SearchScreen
 import app.openfriday.expenses.ui.TransactionEditScreen
 import app.openfriday.expenses.ui.UnparsedScreen
+import app.openfriday.portfolio.ui.AddAssetScreen
+import app.openfriday.portfolio.ui.AlertsScreen
+import app.openfriday.portfolio.ui.GoalsScreen
+import app.openfriday.portfolio.ui.HoldingScreen
+import app.openfriday.portfolio.ui.ImportScreen
+import app.openfriday.portfolio.ui.InvestScreen
+import app.openfriday.portfolio.ui.LoansScreen
+import app.openfriday.portfolio.ui.TaxScreen
 import app.openfriday.ui.onboarding.OnboardingScreen
 import app.openfriday.ui.settings.BackupScreen
 import app.openfriday.ui.settings.SettingsScreen
@@ -99,7 +107,20 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             }
             composable("today") { TodayScreen(nav) }
             composable("money") { MoneyScreen(nav) }
-            composable("invest") { ComingSoon("Invest", "Net worth, mutual funds, stocks, FDs, gold and crypto arrive in phase 2.") }
+            composable("invest") { InvestScreen(nav) }
+            composable("holding/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { HoldingScreen(nav) }
+            composable(
+                "addAsset?id={id}&loan={loan}",
+                arguments = listOf(
+                    navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("loan") { type = NavType.BoolType; defaultValue = false },
+                ),
+            ) { AddAssetScreen(nav) }
+            composable("import") { ImportScreen(nav) }
+            composable("goals") { GoalsScreen(nav) }
+            composable("tax") { TaxScreen(nav) }
+            composable("alerts") { AlertsScreen(nav) }
+            composable("loans") { LoansScreen(nav) }
             composable("home") { ComingSoon("Home", "SmartThings devices, rooms and scenes arrive in phase 3.") }
             composable("health") { ComingSoon("Health", "Health Connect data and the Galaxy Watch app arrive in phase 4.") }
             composable("settings") { SettingsScreen(nav) }

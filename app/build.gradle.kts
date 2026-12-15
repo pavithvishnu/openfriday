@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "1").toInt()
-        versionName = "0.1.0"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "2").toInt()
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -82,6 +82,8 @@ ksp {
 
 dependencies {
     implementation(project(":core:parsing"))
+    implementation(project(":core:finance"))
+    implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
