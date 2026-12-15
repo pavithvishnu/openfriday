@@ -45,15 +45,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SummaryStore.load(this)
-        val start = if (intent?.getStringExtra(EXTRA_SCREEN) == "add") "add" else "home"
-        setContent { MaterialTheme { AppScaffold { WatchApp(start) } } }
+        val screen = intent?.getStringExtra(EXTRA_SCREEN)
+        val start = when {
+            screen == "add" -> "add"
+            screen == "ask" -> "ask"
+            screen == "devices" -> "devices"
+            screen != null && (screen.startsWith("toggle:") || screen.startsWith("scene:")) -> "run"
+            else -> "home"
+        }
+        setContent { MaterialTheme { AppScaffold { WatchApp(start, screen) } } }
     }
 
     companion object { const val EXTRA_SCREEN = "screen" }
 }
 
 @Composable
-private fun WatchApp(start: String) {
+private fun WatchApp(start: String, action: String?) {
     val nav = rememberSwipeDismissableNavController()
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -61,7 +68,10 @@ private fun WatchApp(start: String) {
         PhoneLink.requestSync(context)
     }
     SwipeDismissableNavHost(navController = nav, startDestination = start) {
-        composable("home") { HomeScreen(onAdd = { nav.navigate("add") }) }
+        composable("home") { HomeScreen(onAdd = { nav.navigate("add") }, onDevices = { nav.navigate("devices") }, onAsk = { nav.navigate("ask") }) }
+        composable("devices") { DevicesScreen() }
+        composable("ask") { AskScreen() }
+        composable("run") { RunScreen(action.orEmpty()) }
         composable("add") { AmountScreen(onNext = { paise -> nav.navigate("category/$paise") }) }
         composable("category/{amount}") { entry ->
             val amount = entry.arguments?.getString("amount")?.toLongOrNull() ?: 0L
@@ -71,7 +81,7 @@ private fun WatchApp(start: String) {
 }
 
 @Composable
-private fun HomeScreen(onAdd: () -> Unit) {
+private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Unit) {
     val s by SummaryStore.summary.collectAsState()
     val state = rememberScalingLazyListState()
     val context = LocalContext.current
@@ -80,6 +90,10 @@ private fun HomeScreen(onAdd: () -> Unit) {
         ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth()) {
             item { ListHeader { Text("Openfriday") } }
             item { Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), label = { Text("Add expense") }) }
+            item { FilledTonalButton(onClick = onAsk, modifier = Modifier.fillMaxWidth(), label = { Text("Ask") }, secondaryLabel = { Text("Speak a question") }) }
+            if (!s?.devices.isNullOrEmpty() || !s?.scenes.isNullOrEmpty()) {
+                item { FilledTonalButton(onClick = onDevices, modifier = Modifier.fillMaxWidth(), label = { Text("Home") }, secondaryLabel = { Text("Devices and scenes") }) }
+            }
             val sum = s
             if (sum == null) {
                 item { Text("Open Openfriday on your phone to sync.", textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp)) }

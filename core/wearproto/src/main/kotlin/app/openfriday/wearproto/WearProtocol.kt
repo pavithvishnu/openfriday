@@ -13,11 +13,24 @@ object WearPaths {
     const val REQUEST_SYNC = "/openfriday/sync"
     /** Message from the phone back to the watch: a short confirmation text. */
     const val ACK = "/openfriday/ack"
+    /** Message from the watch: device id to toggle (UTF-8). */
+    const val HOME_TOGGLE = "/openfriday/home/toggle"
+    /** Message from the watch: scene id to run (UTF-8). */
+    const val HOME_SCENE = "/openfriday/home/scene"
+    /** Message from the watch: a question for the assistant (UTF-8); the phone answers on [ANSWER]. */
+    const val ASK = "/openfriday/ask"
+    const val ANSWER = "/openfriday/answer"
     const val KEY_JSON = "json"
 }
 
 @Serializable
 data class WatchCategory(val id: Long, val name: String)
+
+@Serializable
+data class WatchDevice(val id: String, val name: String, val on: Boolean?, val state: String)
+
+@Serializable
+data class WatchScene(val id: String, val name: String)
 
 @Serializable
 data class WatchSummary(
@@ -38,6 +51,8 @@ data class WatchSummary(
     val sleepMinutes: Int? = null,
     val restingHr: Int? = null,
     val categories: List<WatchCategory> = emptyList(),
+    val devices: List<WatchDevice> = emptyList(),
+    val scenes: List<WatchScene> = emptyList(),
 ) {
     val budgetLeftPaise: Long? get() = monthBudgetPaise?.let { it - monthSpentPaise }
 }

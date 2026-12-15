@@ -1,0 +1,332 @@
+package app.openfriday.assistant
+
+import app.openfriday.brief.MorningBriefBuilder
+import app.openfriday.core.TimeRange
+import app.openfriday.core.db.BudgetDao
+import app.openfriday.core.db.CategoryDao
+import app.openfriday.core.db.DeviceEntity
+import app.openfriday.core.db.HealthDao
+import app.openfriday.core.db.RecurringBillDao
+import app.openfriday.core.db.TransactionDao
+import app.openfriday.core.settings.SettingsRepository
+import app.openfriday.expenses.data.ExpenseRepository
+import app.openfriday.health.SleepScore
+import app.openfriday.health.data.HealthPrefs
+import app.openfriday.health.data.HealthRepository
+import app.openfriday.health.formatMinutes
+import app.openfriday.home.Capabilities
+import app.openfriday.home.DeviceKind
+import app.openfriday.home.DeviceMatcher
+import app.openfriday.home.StCommand
+import app.openfriday.home.data.HomeRepository
+import app.openfriday.parsing.Categorizer
+import app.openfriday.parsing.Direction
+import app.openfriday.parsing.Money
+import app.openfriday.portfolio.data.PortfolioRepository
+import kotlinx.coroutines.flow.first
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.abs
+
+/**
+ * Answers a request: fast rules first, Gemini Nano to understand wording the rules miss and to answer open
+ * questions from a summary of local data. All tools run on the phone's database and devices.
+ */
+@Singleton
+class AssistantEngine @Inject constructor(
+    private val nano: GeminiNano,
+    private val transactions: TransactionDao,
+    private val budgets: BudgetDao,
+    private val bills: RecurringBillDao,
+    private val categories: CategoryDao,
+    private val expenses: ExpenseRepository,
+    private val portfolio: PortfolioRepository,
+    private val health: HealthRepository,
+    private val healthDao: HealthDao,
+    private val healthPrefs: HealthPrefs,
+    private val home: HomeRepository,
+    private val settings: SettingsRepository,
+    private val brief: MorningBriefBuilder,
+) {
+    /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
+    data class Reply(val text: String, val confirm: PendingAction? = null, val route: String? = null, val usedModel: Boolean = false)
+    data class PendingAction(val deviceId: String, val command: StCommand, val question: String)
+
+    private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    /** Set at the start of each run so amount formatting needn't suspend. */
+    @Volatile private var hidden = false
+    private fun rs(paise: Long) = if (hidden) "₹•••" else Money.formatInr(paise, showPaise = false)
+
+    suspend fun handle(input: String, fromWatch: Boolean = false): Reply {
+        var intent = RuleParser.parse(input)
+        var usedModel = false
+        if (intent is Intent.Open) {
+            val devices = runCatching { home.allDevices().map { it.name } }.getOrDefault(emptyList())
+            val scenes = runCatching { home.allScenes().map { it.name } }.getOrDefault(emptyList())
+            nano.generate(RuleParser.llmPrompt(input, devices, scenes), temperature = 0f, maxTokens = 96)?.let {
+                intent = RuleParser.fromLlm(it, input)
+                usedModel = true
+            }
+        }
+        hidden = settings.current().hideAmounts
+        val reply = runCatching { run(intent, fromWatch) }.getOrElse { Reply("Sorry, that didn't work: ${it.message ?: "unknown error"}") }
+        return if (usedModel) reply.copy(usedModel = true) else reply
+    }
+
+    /** Runs a confirmed sensitive action. */
+    suspend fun confirm(a: PendingAction): Reply = runCatching {
+        home.command(a.deviceId, a.command)
+        Reply("Done.")
+    }.getOrElse { Reply("Couldn't do that: ${it.message}") }
+
+    private fun range(p: Period): Pair<Long, Long> {
+        val today = LocalDate.now(TimeRange.zone)
+        return when (p) {
+            Period.TODAY -> TimeRange.day(today).let { it.first to it.last }
+            Period.YESTERDAY -> TimeRange.day(today.minusDays(1)).let { it.first to it.last }
+            Period.WEEK -> today.minusDays((today.dayOfWeek.value - 1).toLong()).atStartOfDay(TimeRange.zone).toInstant().toEpochMilli() to System.currentTimeMillis()
+            Period.MONTH -> TimeRange.month().first to System.currentTimeMillis()
+            Period.LAST_MONTH -> TimeRange.month(YearMonth.now(TimeRange.zone).minusMonths(1)).let { it.first to it.last }
+            Period.YEAR -> LocalDate.of(today.year, 1, 1).atStartOfDay(TimeRange.zone).toInstant().toEpochMilli() to System.currentTimeMillis()
+        }
+    }
+
+    private suspend fun run(intent: Intent, fromWatch: Boolean): Reply = when (intent) {
+        is Intent.Help -> Reply(
+            "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
+                "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\".",
+        )
+        is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
+        is Intent.Spend -> spend(intent)
+        is Intent.BudgetLeft -> {
+            val (from, to) = range(Period.MONTH)
+            val spent = transactions.spent(from, to)
+            val b = budgets.overall()?.limitPaise
+            if (b == null) Reply("You've spent ${rs(spent)} this month. No monthly budget is set.", route = "budgets")
+            else {
+                val left = b - spent
+                val daysLeft = YearMonth.now(TimeRange.zone).lengthOfMonth() - LocalDate.now(TimeRange.zone).dayOfMonth + 1
+                Reply(
+                    if (left >= 0) "${rs(left)} left of ${rs(b)} this month, about ${rs(left / daysLeft)} a day for $daysLeft days."
+                    else "You're ${rs(-left)} over this month's ${rs(b)} budget.",
+                )
+            }
+        }
+        is Intent.AddExpense -> addExpense(intent)
+        is Intent.LastTransactions -> {
+            val rows = transactions.observeRecent(intent.count).first()
+            if (rows.isEmpty()) Reply("No transactions yet.")
+            else Reply(rows.joinToString("\n") { r ->
+                "${rs(r.amountPaise)} ${if (r.direction == "CREDIT") "from" else "to"} ${r.merchantName ?: r.categoryName ?: "unknown"}, " +
+                    java.time.Instant.ofEpochMilli(r.occurredAt).atZone(TimeRange.zone).format(dayFmt)
+            }, route = "money")
+        }
+        is Intent.BillsDue -> {
+            val now = System.currentTimeMillis()
+            val due = bills.dueBetween(now - 86_400_000L, now + 14 * 86_400_000L).sortedBy { it.nextDue }
+            if (due.isEmpty()) Reply("No bills due in the next two weeks.")
+            else Reply("Due soon: " + due.joinToString("; ") { b ->
+                b.name + (b.amountPaise?.let { " ${Money.formatInr(it, false)}" } ?: "") + " on " + java.time.Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).format(dayFmt)
+            } + ".", route = "bills")
+        }
+        is Intent.NetWorth -> {
+            val s = portfolio.state()
+            if (s.holdings.isEmpty() && s.liabilities.isEmpty()) Reply("No investments added yet. Import a CAS or add holdings on the Invest tab.", route = "invest")
+            else {
+                val day = s.dayChangePaise
+                val top = s.byClass.entries.sortedByDescending { it.value }.take(3).joinToString(", ") { "${it.key.label} ${rs(it.value)}" }
+                Reply("Net worth ${rs(s.netWorthPaise)}" + (if (day != 0L) ", ${if (day > 0) "up" else "down"} ${rs(abs(day))} today" else "") + ". Largest: $top.", route = "invest")
+            }
+        }
+        is Intent.Holding -> {
+            val s = portfolio.state()
+            val q = intent.name.lowercase()
+            val h = s.holdings.firstOrNull { it.holding.name.lowercase().contains(q) || q.contains(it.holding.name.lowercase().take(8)) }
+            if (h == null) Reply("I couldn't find \"${intent.name}\" in your holdings.")
+            else Reply("${h.holding.name}: ${rs(h.value.valuePaise)}, gain ${rs(h.value.gainPaise)}" +
+                (h.value.dayChangePaise?.let { ", ${if (it >= 0) "up" else "down"} ${rs(abs(it))} today" } ?: "") + ".", route = "holding/${h.holding.id}")
+        }
+        is Intent.Sleep -> {
+            val d = health.today()
+            if (d?.sleepMin == null) Reply("No sleep data for last night yet. Samsung Health sends it when the watch syncs.", route = "health")
+            else Reply("You slept ${formatMinutes(d.sleepMin)}" + (d.sleepScore?.let { ", score $it (${SleepScore.label(it)})" } ?: "") +
+                ((d.deepMin ?: 0) + (d.remMin ?: 0)).takeIf { it > 0 }?.let { ", with ${formatMinutes(d.deepMin ?: 0)} deep and ${formatMinutes(d.remMin ?: 0)} REM" }.orEmpty() +
+                (health.readiness(d)?.let { ". Readiness ${it.score}: ${it.text}" } ?: "") + ".", route = "health")
+        }
+        is Intent.Steps -> {
+            val d = health.today()
+            val goal = healthPrefs.goalsNow().steps
+            Reply(d?.steps?.let { "%,d steps so far, %d%% of your %,d goal.".format(it, (it * 100 / goal).toInt(), goal) } ?: "No step data today yet.", route = "health")
+        }
+        is Intent.Heart -> {
+            val d = health.today()
+            val base = health.baselineRestingHr()
+            Reply(listOfNotNull(
+                d?.restingHr?.let { "Resting heart rate $it bpm" + (base?.let { b -> " (your usual is ${b.toInt()})" } ?: "") },
+                d?.hrvMs?.let { "HRV %.0f ms".format(it) },
+                d?.avgHr?.let { "average today $it bpm" },
+            ).joinToString(", ").ifEmpty { "No heart data today yet." } + ".", route = "health")
+        }
+        is Intent.HealthSummary -> {
+            val d = health.today()
+            val r = health.readiness(d)
+            Reply(listOfNotNull(
+                d?.sleepMin?.let { "Slept ${formatMinutes(it)}" },
+                d?.steps?.let { "%,d steps".format(it) },
+                d?.restingHr?.let { "resting HR $it" },
+                r?.let { "readiness ${it.score}, ${it.text}" },
+            ).joinToString(", ").ifEmpty { "No health data yet. Connect Health Connect on the Health tab." } + ".", route = "health")
+        }
+        is Intent.Device -> device(intent, fromWatch)
+        is Intent.Scene -> {
+            if (!home.hasToken()) Reply("SmartThings isn't connected. Add your token on the Home tab.", route = "home")
+            else {
+                val scenes = home.allScenes()
+                val m = DeviceMatcher.best(intent.name, scenes.map { DeviceMatcher.Candidate(it.id, it.name, null) })
+                if (m == null || m.second < 0.5) Reply("I couldn't find a scene called \"${intent.name}\". You have: ${scenes.joinToString { it.name }.ifEmpty { "none" }}.")
+                else { home.runScene(m.first.id); Reply("Ran ${m.first.name}.") }
+            }
+        }
+        is Intent.Open -> open(intent.text)
+    }
+
+    private suspend fun spend(i: Intent.Spend): Reply {
+        val (from, to) = range(i.period)
+        val wanted = i.category
+        if (wanted != null) {
+            val cats = categories.all()
+            val c = cats.firstOrNull { it.name.equals(wanted, true) }
+                ?: cats.firstOrNull { it.name.lowercase().contains(wanted.lowercase()) || wanted.lowercase().contains(it.name.lowercase()) }
+            if (c != null) {
+                val spent = transactions.spentInCategory(c.id, from, to)
+                return Reply("You spent ${rs(spent)} on ${c.name} ${i.period.label}.", route = "money")
+            }
+        }
+        val total = transactions.spent(from, to)
+        val top = transactions.byCategory(from, to).filter { it.totalPaise > 0 }.take(3)
+        return Reply(
+            "You spent ${rs(total)} ${i.period.label}" + (if (top.isNotEmpty()) ". Most on " + top.joinToString(", ") { "${it.name ?: "Other"} ${rs(it.totalPaise)}" } else "") + ".",
+            route = "money",
+        )
+    }
+
+    private suspend fun addExpense(i: Intent.AddExpense): Reply {
+        val what = i.what
+        val cats = categories.all()
+        val direct = what?.let { w -> cats.firstOrNull { it.isSpending && (it.name.equals(w, true) || w.lowercase().contains(it.name.lowercase())) } }
+        val decided = direct ?: what?.let { w ->
+            val name = Categorizer(expenses.learnedRules()).categorize(w, null, Direction.DEBIT, false).categoryName
+            cats.firstOrNull { it.name == name && name != "Other" }
+        } ?: what?.let { w -> keywordCategory(w)?.let { n -> cats.firstOrNull { it.name.equals(n, true) } } }
+        expenses.addManual(i.amountPaise, "DEBIT", what?.takeIf { decided == null || decided.name.lowercase() != it.lowercase() }, decided?.id,
+            System.currentTimeMillis(), what ?: "Added by voice", null, null)
+        return Reply("Added ${Money.formatInr(i.amountPaise, false)}" + (decided?.let { " under ${it.name}" } ?: "") + (what?.let { " for $it" } ?: "") + ".", route = "money")
+    }
+
+    /** Everyday words the bank-SMS categoriser doesn't know. */
+    private fun keywordCategory(w: String): String? {
+        val t = w.lowercase()
+        return when {
+            Regex("petrol|diesel|fuel|cng").containsMatchIn(t) -> "Fuel"
+            Regex("auto|cab|uber|ola|rapido|metro|bus|train|taxi|parking|toll").containsMatchIn(t) -> "Transport"
+            Regex("lunch|dinner|breakfast|coffee|tea|chai|snack|food|meal").containsMatchIn(t) -> "Food"
+            Regex("grocer|vegetable|fruit|milk|kirana").containsMatchIn(t) -> "Groceries"
+            Regex("medicine|doctor|pharmacy|hospital|clinic").containsMatchIn(t) -> "Health"
+            Regex("movie|netflix|game|concert").containsMatchIn(t) -> "Entertainment"
+            else -> null
+        }
+    }
+
+    private suspend fun device(i: Intent.Device, fromWatch: Boolean): Reply {
+        if (!home.hasToken()) return Reply("SmartThings isn't connected. Add your token on the Home tab.", route = "home")
+        val all = home.allDevices()
+        val cands = all.map { DeviceMatcher.Candidate(it.id, it.name, it.room) to home.kind(it) }
+        val targets: List<DeviceEntity> = if (i.all || i.target.endsWith("s") && DeviceMatcher.group(i.target, cands).size > 1) {
+            DeviceMatcher.group(i.target, cands).mapNotNull { c -> all.firstOrNull { it.id == c.id } }
+        } else {
+            val m = DeviceMatcher.best(i.target, cands.map { it.first })
+            listOfNotNull(m?.takeIf { it.second >= 0.34 }?.first?.let { c -> all.firstOrNull { it.id == c.id } })
+        }
+        if (targets.isEmpty()) return Reply("I couldn't find \"${i.target}\". Your devices: ${all.joinToString { it.name }.take(200)}.")
+
+        if (i.action == DeviceAction.STATUS) {
+            home.refreshStatus(targets.map { it.id })
+            val fresh = home.allDevices().filter { d -> targets.any { it.id == d.id } }
+            return Reply(fresh.joinToString("; ") { "${it.name}: ${Capabilities.summary(home.kind(it), home.status(it))}" } + ".")
+        }
+        val cmd: StCommand = when (i.action) {
+            DeviceAction.ON -> Capabilities.on()
+            DeviceAction.OFF -> Capabilities.off()
+            DeviceAction.TOGGLE -> if (Capabilities.isOn(home.status(targets[0])) == true) Capabilities.off() else Capabilities.on()
+            DeviceAction.LEVEL -> Capabilities.level((i.value ?: 50.0).toInt())
+            DeviceAction.TEMPERATURE -> Capabilities.coolingSetpoint((i.value ?: 24.0).coerceIn(16.0, 30.0))
+            DeviceAction.LOCK -> Capabilities.lock()
+            DeviceAction.UNLOCK -> Capabilities.unlock()
+            DeviceAction.OPEN -> Capabilities.shade(true)
+            DeviceAction.CLOSE -> Capabilities.shade(false)
+            DeviceAction.STATUS -> error("handled")
+        }
+        if (Capabilities.isSensitive(cmd)) {
+            if (fromWatch) return Reply("For safety, unlock ${targets[0].name} from the phone.")
+            return Reply("Unlock ${targets[0].name}?", confirm = PendingAction(targets[0].id, cmd, "Unlock ${targets[0].name}?"))
+        }
+        val ok = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        for (d in targets) {
+            if (cmd.capability !in home.capabilities(d)) { failed += d.name; continue }
+            runCatching { home.command(d.id, cmd) }.onSuccess { ok += d.name }.onFailure { failed += d.name }
+        }
+        val verb = when (i.action) {
+            DeviceAction.ON -> "on"; DeviceAction.OFF -> "off"
+            DeviceAction.LEVEL -> "set to ${(i.value ?: 50.0).toInt()}%"
+            DeviceAction.TEMPERATURE -> "set to ${(i.value ?: 24.0).toInt()}°"
+            DeviceAction.LOCK -> "locked"; DeviceAction.OPEN -> "opening"; DeviceAction.CLOSE -> "closing"
+            else -> "done"
+        }
+        return Reply(buildString {
+            if (ok.isNotEmpty()) append(ok.joinToString(", ") + " " + verb + ".")
+            if (failed.isNotEmpty()) append((if (ok.isNotEmpty()) " " else "") + "Couldn't do that for " + failed.joinToString(", ") + ".")
+        })
+    }
+
+    /** Open questions: the model answers from a short summary of local data, or the rules explain what they can do. */
+    private suspend fun open(text: String): Reply {
+        val context = contextSummary()
+        val answer = nano.generate(
+            """
+            You are Openfriday, a private assistant on Got's phone. Answer in one to three short sentences using only the data below.
+            If the data doesn't answer the question, say so briefly. Amounts are in Indian rupees.
+            Data:
+            $context
+            Question: $text
+            Answer:
+            """.trimIndent(),
+            temperature = 0.3f, maxTokens = 160,
+        )
+        return if (answer != null) Reply(answer, usedModel = true)
+        else Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
+    }
+
+    private suspend fun contextSummary(): String = buildString {
+        val (mFrom, mTo) = range(Period.MONTH)
+        appendLine("Spent this month: ${Money.formatInr(transactions.spent(mFrom, mTo), false)}; by category: " +
+            transactions.byCategory(mFrom, mTo).filter { it.totalPaise > 0 }.take(6).joinToString { "${it.name ?: "Other"} ${Money.formatInr(it.totalPaise, false)}" })
+        val (lFrom, lTo) = range(Period.LAST_MONTH)
+        appendLine("Spent last month: ${Money.formatInr(transactions.spent(lFrom, lTo), false)}")
+        budgets.overall()?.let { appendLine("Monthly budget: ${Money.formatInr(it.limitPaise, false)}") }
+        runCatching { portfolio.state() }.getOrNull()?.takeIf { it.holdings.isNotEmpty() }?.let { s ->
+            appendLine("Net worth: ${Money.formatInr(s.netWorthPaise, false)}; invested ${Money.formatInr(s.investedPaise, false)}; today ${Money.formatInr(s.dayChangePaise, false)}")
+        }
+        val days = healthDao.dailySince(LocalDate.now(TimeRange.zone).minusDays(6).toString())
+        if (days.isNotEmpty()) appendLine("Last 7 days health: " + days.joinToString("; ") { d ->
+            "${d.date}: " + listOfNotNull(d.steps?.let { "$it steps" }, d.sleepMin?.let { "slept ${formatMinutes(it)}" }, d.restingHr?.let { "RHR $it" }).joinToString(", ")
+        })
+        runCatching { home.allDevices() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { ds ->
+            appendLine("Devices: " + ds.take(15).joinToString("; ") { "${it.name}: ${Capabilities.summary(home.kind(it), home.status(it))}" })
+        }
+    }
+}

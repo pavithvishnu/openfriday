@@ -126,3 +126,25 @@ Install it over Wi-Fi with ADB:
 ## Health
 
 The Health tab reads Health Connect, where Samsung Health (Galaxy Watch) and Google Health write. Grant "Access in background" as well so the watch tiles and morning brief stay current.
+
+## Smart home (SmartThings)
+
+The Home tab talks to the SmartThings REST API with a token you paste in.
+
+1. Open https://account.smartthings.com/tokens, sign in with your Samsung account and create a token with the
+   device and scene scopes (Devices: list, see, control; Locations: see; Scenes: see, control).
+2. Paste it on the Home tab. It is stored encrypted with an Android Keystore key and never leaves the phone.
+
+Free personal tokens now expire after 24 hours (Samsung changed this in late 2026), so the app warns you
+after 20 hours and asks for a fresh one when SmartThings rejects it. A paid SmartThings developer plan token
+works the same way and lasts longer. Star devices and scenes to put them on top, on the watch and on the
+quick settings "Run scene" tile. Unlocking a lock always asks for a confirmation and is refused from the watch.
+
+## Assistant
+
+Tap the sparkle button to type, or hold it (or use the "Ask Openfriday" quick settings tile) to talk.
+Common commands ("add 200 auto", "budget left", "spent on food this month", "net worth", "how did I sleep",
+"turn off all lights", "set the AC to 24", "run Home") are understood by built-in rules. Anything else goes to
+Gemini Nano running on the phone through ML Kit (AICore); download the model once from Settings > Assistant.
+Speech is recognised on the device (en-IN) and replies can be read aloud. Nothing is sent to a cloud AI.
+On the watch, Ask sends the spoken question to the phone and shows the answer.

@@ -21,6 +21,8 @@ object SummaryStore {
     private val _summary = MutableStateFlow<WatchSummary?>(null)
     val summary: StateFlow<WatchSummary?> = _summary
     val ack = MutableStateFlow<String?>(null)
+    /** The phone assistant's latest answer to a question asked on the watch. */
+    val answer = MutableStateFlow<String?>(null)
 
     fun load(context: Context): WatchSummary? {
         _summary.value?.let { return it }
@@ -51,6 +53,7 @@ object SummaryStore {
         runCatching {
             TileService.getUpdater(context).requestUpdate(TodayTileService::class.java)
             TileService.getUpdater(context).requestUpdate(PortfolioTileService::class.java)
+            TileService.getUpdater(context).requestUpdate(HomeTileService::class.java)
         }
         listOf(BudgetComplicationService::class.java, NetWorthComplicationService::class.java, SpentComplicationService::class.java).forEach {
             runCatching { ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, it)).requestUpdateAll() }
@@ -76,4 +79,10 @@ object PhoneLink {
         send(context, WearPaths.ADD_EXPENSE, WearJson.encodeToString(QuickExpense.serializer(), e).toByteArray())
 
     suspend fun requestSync(context: Context) = send(context, WearPaths.REQUEST_SYNC, ByteArray(0))
+
+    suspend fun toggle(context: Context, deviceId: String) = send(context, WearPaths.HOME_TOGGLE, deviceId.toByteArray())
+
+    suspend fun scene(context: Context, sceneId: String) = send(context, WearPaths.HOME_SCENE, sceneId.toByteArray())
+
+    suspend fun ask(context: Context, question: String) = send(context, WearPaths.ASK, question.toByteArray())
 }

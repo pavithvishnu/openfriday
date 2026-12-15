@@ -121,3 +121,54 @@ class PortfolioTileService : SummaryTileService() {
         )
     }
 }
+
+/** Up to four favourite devices and the first scene. Each tap goes through the phone. */
+class HomeTileService : SummaryTileService() {
+    override fun layout(s: WatchSummary?): LayoutElementBuilders.LayoutElement {
+        val devices = s?.devices.orEmpty().take(4)
+        val scene = s?.scenes?.firstOrNull()
+        if (devices.isEmpty() && scene == null) {
+            return centred(openApp(packageName, "devices"), text("Home", 16f, bold = true), spacer(4f), text("Star devices on the phone", 12f, GREY))
+        }
+        val col = LayoutElementBuilders.Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+        col.addContent(text("Home", 13f, GREY))
+        col.addContent(spacer(4f))
+        devices.chunked(2).forEach { pair ->
+            val row = LayoutElementBuilders.Row.Builder()
+            pair.forEachIndexed { i, d ->
+                if (i > 0) row.addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(6f)).build())
+                row.addContent(chip(d.name.take(10), d.on == true, openApp(packageName, "toggle:${d.id}")))
+            }
+            col.addContent(row.build())
+            col.addContent(spacer(6f))
+        }
+        scene?.let { col.addContent(chip("▶ " + it.name.take(12), false, openApp(packageName, "scene:${it.id}"), wide = true)) }
+        return LayoutElementBuilders.Box.Builder()
+            .setWidth(expand()).setHeight(expand())
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(col.build())
+            .build()
+    }
+
+    private fun chip(label: String, on: Boolean, click: ModifiersBuilders.Modifiers, wide: Boolean = false): LayoutElementBuilders.LayoutElement {
+        val bg = if (on) ACCENT else 0xFF303030.toInt()
+        val mods = ModifiersBuilders.Modifiers.Builder()
+            .setClickable(click.clickable!!)
+            .setBackground(
+                ModifiersBuilders.Background.Builder()
+                    .setColor(argb(bg))
+                    .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(16f)).build())
+                    .build(),
+            )
+            .setPadding(ModifiersBuilders.Padding.Builder().setAll(dp(8f)).build())
+            .build()
+        return LayoutElementBuilders.Box.Builder()
+            .setWidth(dp(if (wide) 132f else 70f)).setHeight(dp(36f))
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .setModifiers(mods)
+            .addContent(text(label, 12f, if (on) 0xFF000000.toInt() else WHITE, bold = true))
+            .build()
+    }
+}

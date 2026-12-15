@@ -34,6 +34,7 @@ class WatchSync @Inject constructor(
     private val healthPrefs: HealthPrefs,
     private val portfolio: PortfolioRepository,
     private val settings: SettingsRepository,
+    private val home: app.openfriday.home.data.HomeRepository,
 ) {
     suspend fun summary(): WatchSummary {
         val s = settings.current()
@@ -58,6 +59,11 @@ class WatchSync @Inject constructor(
             stepsGoal = healthPrefs.goalsNow().steps,
             sleepMinutes = h?.sleepMin,
             restingHr = h?.restingHr,
+            devices = home.allDevices().filter { it.favourite }.take(6).map { d ->
+                val st = home.status(d)
+                app.openfriday.wearproto.WatchDevice(d.id, d.name, app.openfriday.home.Capabilities.isOn(st), app.openfriday.home.Capabilities.summary(home.kind(d), st))
+            },
+            scenes = home.allScenes().sortedByDescending { it.favourite }.take(4).map { app.openfriday.wearproto.WatchScene(it.id, it.name) },
             categories = categories.all().filter { it.isSpending && it.parentId == null }.take(12).map { WatchCategory(it.id, it.name) },
         )
     }

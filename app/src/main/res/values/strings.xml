@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Openfriday</string>
     <string name="tile_add_expense">Add expense</string>
+    <string name="tile_ask">Ask Openfriday</string>
+    <string name="tile_scene">Run scene</string>
     <string name="widget_today">Openfriday today</string>
     <string name="widget_today_description">Spending this month and budget left</string>
 </resources>

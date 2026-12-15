@@ -17,6 +17,9 @@ class WatchListenerService : WearableListenerService() {
     }
 
     override fun onMessageReceived(event: MessageEvent) {
-        if (event.path == WearPaths.ACK) SummaryStore.ack.value = event.data.decodeToString()
+        when (event.path) {
+            WearPaths.ACK -> SummaryStore.ack.value = event.data.decodeToString()
+            WearPaths.ANSWER -> SummaryStore.answer.value = event.data.decodeToString()
+        }
     }
 }

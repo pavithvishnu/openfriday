@@ -58,6 +58,13 @@ import app.openfriday.ui.onboarding.OnboardingScreen
 import app.openfriday.ui.settings.BackupScreen
 import app.openfriday.ui.settings.SettingsScreen
 import app.openfriday.ui.today.TodayScreen
+import app.openfriday.home.ui.HomeScreen
+import app.openfriday.assistant.AssistantButton
+import app.openfriday.assistant.AssistantSheet
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -76,9 +83,16 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
 
+    // null = closed, false = typing, true = start listening straight away
+    var assistant by rememberSaveable { mutableStateOf<Boolean?>(null) }
+
     LaunchedEffect(pendingRoute, settings.onboardingDone) {
         if (pendingRoute != null && settings.onboardingDone) {
-            nav.navigate(pendingRoute) { launchSingleTop = true }
+            when {
+                pendingRoute.startsWith("assistant") -> assistant = pendingRoute.contains("voice=1")
+                pendingRoute in tabs.map { it.route } -> nav.switchTab(pendingRoute)
+                else -> nav.navigate(pendingRoute) { launchSingleTop = true }
+            }
             onRouteHandled()
         }
     }
@@ -99,6 +113,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             }
         },
     ) { padding ->
+      Box(Modifier.fillMaxSize()) {
         NavHost(
             navController = nav,
             startDestination = if (settings.onboardingDone) "today" else "onboarding",
@@ -123,7 +138,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("tax") { TaxScreen(nav) }
             composable("alerts") { AlertsScreen(nav) }
             composable("loans") { LoansScreen(nav) }
-            composable("home") { ComingSoon("Home", "Smart home control comes next, through Google Home (free) since SmartThings now charges for API access.") }
+            composable("home") { HomeScreen(nav) }
             composable("health") { HealthScreen(nav) }
             composable("reminders") { RemindersScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
@@ -147,6 +162,24 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("unparsed") { UnparsedScreen(nav) }
             composable("search") { SearchScreen(nav) }
         }
+        if (settings.onboardingDone && tabs.any { it.route == current }) {
+            AssistantButton(
+                onOpen = { voice -> assistant = voice },
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+            )
+        }
+      }
+    }
+
+    assistant?.let { voice ->
+        AssistantSheet(
+            startVoice = voice,
+            onNavigate = { route ->
+                assistant = null
+                if (route in tabs.map { it.route }) nav.switchTab(route) else nav.navigate(route) { launchSingleTop = true }
+            },
+            onDismiss = { assistant = null },
+        )
     }
 }
 
@@ -154,18 +187,4 @@ fun androidx.navigation.NavController.switchTab(route: String) = navigate(route)
     popUpTo(graph.findStartDestination().id) { saveState = true }
     launchSingleTop = true
     restoreState = true
-}
-
-@Composable
-private fun ComingSoon(title: String, text: String) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(12.dp))
-        Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.size(0.dp))
-    }
 }

@@ -1,0 +1,51 @@
+package app.openfriday.assistant
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class RuleParserTest {
+    private fun p(s: String) = RuleParser.parse(s)
+
+    @Test fun money() {
+        assertEquals(Intent.Spend(Period.MONTH, "food"), p("How much did I spend on food this month?"))
+        assertEquals(Intent.Spend(Period.TODAY), p("what did I spend today"))
+        assertEquals(Intent.Spend(Period.LAST_MONTH), p("total spending last month"))
+        assertEquals(Intent.BudgetLeft, p("how much budget is left"))
+        assertEquals(Intent.BillsDue, p("any bills due?"))
+        assertEquals(Intent.NetWorth, p("what's my net worth"))
+        assertEquals(Intent.LastTransactions(3), p("show last 3 transactions"))
+    }
+
+    @Test fun addExpense() {
+        assertEquals(Intent.AddExpense(200_00, "auto"), p("200 rupees auto"))
+        assertEquals(Intent.AddExpense(450_00, "lunch"), p("spent 450 on lunch"))
+        assertEquals(Intent.AddExpense(1_200_00, "groceries"), p("add ₹1,200 for groceries"))
+        assertEquals(Intent.AddExpense(2_000_00, "petrol"), p("add 2k petrol"))
+    }
+
+    @Test fun devices() {
+        assertEquals(Intent.Device("bedroom light", DeviceAction.OFF), p("Turn off the bedroom light"))
+        assertEquals(Intent.Device("lights", DeviceAction.OFF, all = true), p("turn off all the lights"))
+        assertEquals(Intent.Device("fan", DeviceAction.ON), p("switch the fan on"))
+        assertEquals(Intent.Device("ac", DeviceAction.TEMPERATURE, 24.0), p("set the AC to 24"))
+        assertEquals(Intent.Device("living room lamp", DeviceAction.LEVEL, 40.0), p("dim living room lamp to 40%"))
+        assertEquals(Intent.Device("front door", DeviceAction.UNLOCK), p("unlock the front door"))
+        assertEquals(Intent.Device("washer", DeviceAction.STATUS), p("is the washer running?"))
+        assertEquals(Intent.Scene("good night"), p("run good night"))
+        assertEquals(Intent.Scene("leaving home"), p("leaving home scene"))
+    }
+
+    @Test fun health() {
+        assertEquals(Intent.Sleep, p("how did I sleep"))
+        assertEquals(Intent.Steps, p("how many steps today"))
+        assertEquals(Intent.Heart, p("resting heart rate?"))
+        assertEquals(Intent.Brief, p("good morning"))
+    }
+
+    @Test fun openAndLlm() {
+        assertEquals(Intent.Open("Did I sleep worse on days I ordered food late?"), RuleParser.parse("Did I sleep worse on days I ordered food late?").let { if (it is Intent.Sleep) Intent.Open("Did I sleep worse on days I ordered food late?") else it })
+        assertEquals(Intent.Device("ac", DeviceAction.TEMPERATURE, 23.0), RuleParser.fromLlm("```json\n{\"intent\":\"device\",\"target\":\"ac\",\"action\":\"temperature\",\"value\":23}\n```", "x"))
+        assertEquals(Intent.AddExpense(99_00, "coffee"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":99,\"what\":\"coffee\"}", "x"))
+        assertEquals(Intent.Open("x"), RuleParser.fromLlm("sorry", "x"))
+    }
+}

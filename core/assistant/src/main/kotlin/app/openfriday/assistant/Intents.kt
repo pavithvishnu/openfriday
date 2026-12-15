@@ -1,0 +1,178 @@
+package app.openfriday.assistant
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+enum class Period(val label: String) { TODAY("today"), YESTERDAY("yesterday"), WEEK("this week"), MONTH("this month"), LAST_MONTH("last month"), YEAR("this year") }
+
+enum class DeviceAction { ON, OFF, TOGGLE, LEVEL, TEMPERATURE, LOCK, UNLOCK, OPEN, CLOSE, STATUS }
+
+/** What the person asked for. Every intent maps to one tool the phone runs on local data. */
+sealed interface Intent {
+    data class Spend(val period: Period, val category: String? = null) : Intent
+    data object BudgetLeft : Intent
+    data class AddExpense(val amountPaise: Long, val what: String? = null) : Intent
+    data class LastTransactions(val count: Int = 5) : Intent
+    data object NetWorth : Intent
+    data class Holding(val name: String) : Intent
+    data object BillsDue : Intent
+    data object Sleep : Intent
+    data object Steps : Intent
+    data object Heart : Intent
+    data object HealthSummary : Intent
+    /** [target] is a device name, room or kind ("lights"); [all] means every match, not just the best one. */
+    data class Device(val target: String, val action: DeviceAction, val value: Double? = null, val all: Boolean = false) : Intent
+    data class Scene(val name: String) : Intent
+    data object Brief : Intent
+    data object Help : Intent
+    /** Anything else: answered by the on-device model with a summary of local data. */
+    data class Open(val text: String) : Intent
+}
+
+object RuleParser {
+    private val amountRe = Regex("""(?:₹|rs\.?|inr)\s*([0-9][0-9,]*(?:\.[0-9]+)?)|([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:₹|rs\.?|rupees?|bucks|inr|k\b)?""")
+
+    private fun period(t: String): Period? = when {
+        "yesterday" in t -> Period.YESTERDAY
+        "today" in t || "so far today" in t -> Period.TODAY
+        "last month" in t || "previous month" in t -> Period.LAST_MONTH
+        "this week" in t || "week" in t -> Period.WEEK
+        "this year" in t || "year" in t -> Period.YEAR
+        "month" in t -> Period.MONTH
+        else -> null
+    }
+
+    private fun amountPaise(t: String): Long? {
+        val m = Regex("""(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|thousand|lakh)?\b""").find(t) ?: return null
+        var v = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
+        when (m.groupValues[2]) { "k", "thousand" -> v *= 1_000; "lakh" -> v *= 1_00_000 }
+        return Math.round(v * 100)
+    }
+
+    private fun clean(s: String) = s.lowercase()
+        .replace("₹", " ₹").replace(Regex("[?!.]+$"), "").replace(Regex("\\s+"), " ").trim()
+        .removePrefix("hey friday ").removePrefix("friday ").removePrefix("openfriday ").removePrefix("please ")
+
+    fun parse(input: String): Intent {
+        val t = clean(input)
+        if (t.isBlank()) return Intent.Help
+        if (t in setOf("help", "what can you do", "commands")) return Intent.Help
+        if ("brief" in t || t == "good morning" || "what's my day" in t || "how's my day" in t) return Intent.Brief
+
+        // Scenes: "run good night", "good night scene", "start leaving home"
+        Regex("""^(?:run|start|activate|execute)\s+(?:the\s+)?(.+?)(?:\s+scene)?$""").find(t)?.let { return Intent.Scene(it.groupValues[1]) }
+        Regex("""^(.+?)\s+scene$""").find(t)?.let { return Intent.Scene(it.groupValues[1]) }
+
+        // Device control
+        Regex("""^(?:turn|switch|put)\s+(on|off)\s+(?:the\s+)?(all\s+)?(.+)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[3].removeSuffix(" please").removePrefix("the "), if (m.groupValues[1] == "on") DeviceAction.ON else DeviceAction.OFF, all = m.groupValues[2].isNotEmpty() || m.groupValues[3].endsWith("lights"))
+        }
+        Regex("""^(?:turn|switch)\s+(?:the\s+)?(all\s+)?(.+?)\s+(on|off)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[2], if (m.groupValues[3] == "on") DeviceAction.ON else DeviceAction.OFF, all = m.groupValues[1].isNotEmpty() || m.groupValues[2].endsWith("lights"))
+        }
+        Regex("""^(?:set|dim|brighten)\s+(?:the\s+)?(.+?)\s+(?:to\s+)?([0-9]{1,3})\s*(%|percent|degrees?|°c?|c)?$""").find(t)?.let { m ->
+            val v = m.groupValues[2].toDouble()
+            val unit = m.groupValues[3]
+            val isTemp = unit.startsWith("deg") || unit.startsWith("°") || unit == "c" || (unit.isEmpty() && v in 16.0..30.0 && Regex("\\b(ac|air|thermostat|temperature)\\b").containsMatchIn(m.groupValues[1]))
+            return Intent.Device(m.groupValues[1].removeSuffix(" temperature"), if (isTemp) DeviceAction.TEMPERATURE else DeviceAction.LEVEL, v)
+        }
+        Regex("""^(lock|unlock)\s+(?:the\s+)?(.+)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "lock") DeviceAction.LOCK else DeviceAction.UNLOCK)
+        }
+        Regex("""^(open|close)\s+(?:the\s+)?(.+?)(?:\s+(?:blinds?|curtains?|shades?))?$""").find(t)?.let { m ->
+            if (Regex("blind|curtain|shade|garage|window").containsMatchIn(t)) return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "open") DeviceAction.OPEN else DeviceAction.CLOSE)
+        }
+        Regex("""^(?:is|are)\s+(?:the\s+)?(.+?)\s+(on|off|open|closed|locked|unlocked|running)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[1], DeviceAction.STATUS)
+        }
+        Regex("""^(?:status of|how is|what's the)\s+(?:the\s+)?(.+?)(?:\s+status)?$""").find(t)?.let { m ->
+            if (!Regex("sleep|step|heart|spend|spent|net worth|portfolio|budget").containsMatchIn(m.groupValues[1])) return Intent.Device(m.groupValues[1], DeviceAction.STATUS)
+        }
+
+        // Add expense: "add 200 auto", "200 rupees auto", "spent 450 on lunch", "paid 1200 for groceries"
+        val addLike = Regex("""^(?:add|log|record)\b|^(?:spent|paid)\s+(?:₹|rs\.?\s*)?[0-9]|^(?:₹|rs\.?\s*)?[0-9][0-9,.]*\s*(?:rupees?|rs|bucks|₹)?\s+(?:for\s+|on\s+)?[a-z]""")
+        if (addLike.containsMatchIn(t) && !t.startsWith("how")) {
+            val amt = amountPaise(t)
+            if (amt != null && amt > 0) {
+                val what = t.replace(Regex("""^(?:add|log|record|spent|paid)\s+(?:an?\s+)?(?:expense\s+(?:of\s+)?)?"""), "")
+                    .replace(Regex("""(?:₹|rs\.?\s*|inr\s*)?[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:k|thousand|lakh)?\s*(?:rupees?|rs|bucks|inr|₹)?"""), "")
+                    .replace(Regex("""^\s*(?:for|on|at|to)\s+"""), "").replace(Regex("""\s+(?:expense|today)$"""), "").trim()
+                return Intent.AddExpense(amt, what.ifBlank { null })
+            }
+        }
+
+        // Money questions
+        if (Regex("budget|left to spend|can i spend|how much (?:is )?left").containsMatchIn(t)) return Intent.BudgetLeft
+        if (Regex("""\b(spend|spent|spending|expenses?)\b""").containsMatchIn(t)) {
+            val p = period(t) ?: Period.MONTH
+            val cat = Regex("""\bon\s+([a-z &]+?)(?:\s+(?:today|yesterday|this|last|in)\b|$)""").find(t)?.groupValues?.get(1)?.trim()
+            return Intent.Spend(p, cat?.takeIf { it.isNotBlank() && it !in setOf("it", "this", "that") })
+        }
+        if (Regex("last (?:few |[0-9]+ )?(?:transactions|payments)|recent (?:transactions|payments)").containsMatchIn(t)) {
+            return Intent.LastTransactions(Regex("[0-9]+").find(t)?.value?.toIntOrNull()?.coerceIn(1, 10) ?: 5)
+        }
+        if (Regex("bills?|dues?|emi|subscriptions? due").containsMatchIn(t)) return Intent.BillsDue
+        if (Regex("net ?worth|portfolio|investments?|how (?:are|is) my (?:stocks|funds|investments)").containsMatchIn(t)) return Intent.NetWorth
+        Regex("""^(?:how is|how's|price of|what's)\s+(.+?)\s+(?:doing|today|price|now)?$""").find(t)?.let { m ->
+            if (Regex("fund|stock|share|gold|bitcoin|btc|nifty|etf").containsMatchIn(m.groupValues[1])) return Intent.Holding(m.groupValues[1])
+        }
+
+        // Health
+        if (Regex("\\bslept|\\bsleep").containsMatchIn(t)) return Intent.Sleep
+        if (Regex("\\bsteps?\\b|walked|walk today").containsMatchIn(t)) return Intent.Steps
+        if (Regex("heart|pulse|\\bhrv\\b|resting").containsMatchIn(t)) return Intent.Heart
+        if (Regex("health|readiness|how am i doing").containsMatchIn(t)) return Intent.HealthSummary
+
+        return Intent.Open(input.trim())
+    }
+
+    /** Prompt asking the on-device model to map a request to one intent as JSON, for wording the rules missed. */
+    fun llmPrompt(input: String, deviceNames: List<String>, sceneNames: List<String>): String = """
+        You turn a request into JSON for a personal assistant app. Reply with one JSON object and nothing else.
+        Intents and fields:
+        {"intent":"spend","period":"today|yesterday|week|month|last_month|year","category":"food or null"}
+        {"intent":"budget"} {"intent":"add_expense","amount":200,"what":"auto"} {"intent":"net_worth"} {"intent":"bills"}
+        {"intent":"sleep"} {"intent":"steps"} {"intent":"heart"}
+        {"intent":"device","target":"device or room name","action":"on|off|level|temperature|lock|unlock|open|close|status","value":24}
+        {"intent":"scene","name":"scene name"}
+        {"intent":"chat"} for anything else.
+        Devices: ${deviceNames.take(40).joinToString(", ").ifEmpty { "none" }}
+        Scenes: ${sceneNames.take(20).joinToString(", ").ifEmpty { "none" }}
+        Request: "${input.replace("\"", "'")}"
+        JSON:
+    """.trimIndent()
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** Reads the model's JSON (it may wrap it in text or code fences); falls back to [Intent.Open]. */
+    fun fromLlm(output: String, input: String): Intent = runCatching {
+        val start = output.indexOf('{')
+        val end = output.lastIndexOf('}')
+        val o = json.parseToJsonElement(output.substring(start, end + 1)).jsonObject
+        fun s(k: String) = o[k]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
+        fun d(k: String) = o[k]?.jsonPrimitive?.doubleOrNull
+        when (s("intent")) {
+            "spend" -> Intent.Spend(
+                when (s("period")) { "today" -> Period.TODAY; "yesterday" -> Period.YESTERDAY; "week" -> Period.WEEK; "last_month" -> Period.LAST_MONTH; "year" -> Period.YEAR; else -> Period.MONTH },
+                s("category"),
+            )
+            "budget" -> Intent.BudgetLeft
+            "add_expense" -> d("amount")?.takeIf { it > 0 }?.let { Intent.AddExpense(Math.round(it * 100), s("what")) } ?: Intent.Open(input)
+            "net_worth" -> Intent.NetWorth
+            "bills" -> Intent.BillsDue
+            "sleep" -> Intent.Sleep
+            "steps" -> Intent.Steps
+            "heart" -> Intent.Heart
+            "device" -> s("target")?.let { target ->
+                val action = runCatching { DeviceAction.valueOf(s("action")!!.uppercase()) }.getOrDefault(DeviceAction.STATUS)
+                Intent.Device(target, action, d("value"))
+            } ?: Intent.Open(input)
+            "scene" -> s("name")?.let { Intent.Scene(it) } ?: Intent.Open(input)
+            else -> Intent.Open(input)
+        }
+    }.getOrDefault(Intent.Open(input))
+}
