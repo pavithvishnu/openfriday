@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "12").toInt()
-        versionName = "0.7.3"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "13").toInt()
+        versionName = "0.8.0"
     }
 
     signingConfigs {
@@ -130,6 +130,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)
     implementation(libs.serialization.json)
+    implementation(libs.anthropic.java)
     implementation(libs.play.services.auth)
     implementation(libs.bouncycastle)
     implementation(libs.okhttp)

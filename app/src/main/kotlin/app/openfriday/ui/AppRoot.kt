@@ -144,6 +144,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("reminders") { RemindersScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
             composable("voice") { app.openfriday.assistant.VoiceSettingsScreen(nav) }
+            composable("connections") { app.openfriday.assistant.ConnectionsScreen(nav) }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(
                 "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}",

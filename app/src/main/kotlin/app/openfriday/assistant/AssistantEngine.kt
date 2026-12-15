@@ -54,6 +54,8 @@ class AssistantEngine @Inject constructor(
     private val world: WorldRepository,
     private val voice: Voice,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+    private val mcp: McpRepository,
+    private val brain: CloudBrain,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -408,7 +410,30 @@ class AssistantEngine @Inject constructor(
     }
 
     /** Open questions: the model answers from a short summary of local data, or the rules explain what they can do. */
+    /**
+     * The cloud AI (if the person set one up) with every connected MCP server's tools. Only the question and the
+     * recent conversation are sent: no money, health or home data. Null when it's off or fails.
+     */
+    private suspend fun cloud(text: String): Reply? {
+        val p = voice.prefs.first()
+        val provider = CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) } ?: return null
+        val me = p.name
+        val owner = settings.current().userName.ifBlank { "the owner" }
+        val tools = runCatching { mcp.allTools() }.getOrDefault(emptyList())
+        val system = "You are $me, a voice assistant on $owner's Android phone in India. Reply in one to three short sentences " +
+            "that read well aloud, without markdown. Use the tools when they help; if a tool fails, say what went wrong in plain words. " +
+            "Today is ${java.time.LocalDate.now()}."
+        return runCatching {
+            val r = brain.run(provider, p.brainModel, system, history.toList(), text, tools) { ref, args ->
+                runCatching { mcp.call(ref, args).let { (out, err) -> if (err) "Error: $out" else out } }
+                    .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
+            }
+            Reply(r.text.ifBlank { "Done." }, usedModel = true)
+        }.getOrElse { Reply("${provider.label} couldn't answer: ${it.message ?: "unknown error"}") }
+    }
+
     private suspend fun open(text: String): Reply {
+        cloud(text)?.let { return it }
         val context = contextSummary()
         val owner = settings.current().userName.ifBlank { "the owner" }
         val me = voice.prefs.first().name

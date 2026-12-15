@@ -108,7 +108,7 @@ class AssistantSettingsViewModel @Inject constructor(
 
 /** Settings rows for the assistant, its voice, the wake word and SmartThings. */
 @Composable
-fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm: AssistantSettingsViewModel = hiltViewModel()) {
+fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, onOpenConnections: () -> Unit = {}, vm: AssistantSettingsViewModel = hiltViewModel()) {
     val nanoState by vm.nano.state.collectAsState()
     val progress by vm.nano.progress.collectAsState()
     val prefs by vm.prefs.collectAsState()
@@ -246,6 +246,17 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm
                     else -> "Phone's default Indian English voice"
                 },
             )
+        },
+    )
+    ListItem(
+        modifier = Modifier.clickable { onOpenConnections() },
+        headlineContent = { Text("Connections (cloud AI and MCP servers)") },
+        supportingContent = {
+            Text(when (prefs.brain) {
+                "gemini" -> "Gemini is on for questions ${prefs.name} can't answer on the phone, and for MCP tools."
+                "claude" -> "Claude is on for questions ${prefs.name} can't answer on the phone, and for MCP tools."
+                else -> "Off. Add Gemini (free) or Claude and connect MCP servers to give ${prefs.name} more abilities."
+            })
         },
     )
     ListItem(

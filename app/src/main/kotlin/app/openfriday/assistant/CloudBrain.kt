@@ -1,0 +1,236 @@
+package app.openfriday.assistant
+
+import app.openfriday.core.security.DatabaseKeyStore
+import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.core.JsonValue
+import com.anthropic.models.beta.AnthropicBeta
+import com.anthropic.models.beta.messages.BetaContentBlockParam
+import com.anthropic.models.beta.messages.BetaOutputConfig
+import com.anthropic.models.beta.messages.BetaTool
+import com.anthropic.models.beta.messages.BetaToolResultBlockParam
+import com.anthropic.models.beta.messages.MessageCreateParams
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The optional cloud AI that answers what Friday's built-in commands can't, and calls tools from connected
+ * MCP servers. Gemini (free tier, the person's own key) or Claude (the person's own key), chosen in Settings.
+ */
+@Singleton
+class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
+    enum class Provider(val id: String, val label: String) {
+        GEMINI("gemini", "Gemini (free tier)"), CLAUDE("claude", "Claude");
+        companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
+    }
+
+    data class Result(val text: String, val toolsUsed: List<String>)
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+
+    fun hasKey(p: Provider) = !secrets.secret(keyName(p)).isNullOrBlank()
+    fun setKey(p: Provider, key: String?) = secrets.saveSecret(keyName(p), key?.trim()?.ifBlank { null })
+    private fun keyName(p: Provider) = "brain_${p.id}_key"
+
+    /**
+     * Answers [input] with [tools] available; [call] runs one tool and returns its text (or an error text).
+     * [history] is the recent conversation, oldest first, as (person, Friday) pairs.
+     */
+    suspend fun run(
+        provider: Provider,
+        model: String?,
+        system: String,
+        history: List<Pair<String, String>>,
+        input: String,
+        tools: List<McpRepository.ToolRef>,
+        call: suspend (McpRepository.ToolRef, JsonObject) -> String,
+    ): Result = when (provider) {
+        Provider.GEMINI -> gemini(model?.ifBlank { null } ?: DEFAULT_GEMINI, system, history, input, tools, call)
+        Provider.CLAUDE -> claude(model?.ifBlank { null } ?: DEFAULT_CLAUDE, system, history, input, tools, call)
+    }
+
+    // ---- Gemini (REST generateContent with function calling) ----
+
+    private suspend fun gemini(
+        model: String, system: String, history: List<Pair<String, String>>, input: String,
+        tools: List<McpRepository.ToolRef>, call: suspend (McpRepository.ToolRef, JsonObject) -> String,
+    ): Result = withContext(Dispatchers.IO) {
+        val key = secrets.secret(keyName(Provider.GEMINI)) ?: error("Add your Gemini API key in Settings → Connections.")
+        val byName = tools.associateBy { it.qualified }
+        val contents = mutableListOf<JsonElement>()
+        history.forEach { (q, a) -> contents += content("user", q); contents += content("model", a) }
+        contents += content("user", input)
+        val used = mutableListOf<String>()
+        repeat(MAX_STEPS) {
+            val body = buildJsonObject {
+                put("systemInstruction", buildJsonObject { put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) }) })
+                put("contents", JsonArray(contents))
+                if (tools.isNotEmpty()) put("tools", buildJsonArray {
+                    add(buildJsonObject {
+                        put("functionDeclarations", buildJsonArray {
+                            tools.forEach { t ->
+                                add(buildJsonObject {
+                                    put("name", t.qualified)
+                                    put("description", "[${t.server.name}] ${t.tool.description}".take(1000))
+                                    put("parametersJsonSchema", t.tool.inputSchema)
+                                })
+                            }
+                        })
+                    })
+                })
+            }
+            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                .header("x-goog-api-key", key)
+                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val text = http.newCall(req).execute().use { r ->
+                val t = r.body?.string().orEmpty()
+                check(r.isSuccessful) { geminiError(r.code, t) }
+                t
+            }
+            val cand = json.parseToJsonElement(text).jsonObject["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?: error("Gemini sent no answer")
+            val modelContent = cand["content"]?.jsonObject ?: error("Gemini sent no answer (${cand["finishReason"]?.jsonPrimitive?.contentOrNull})")
+            val parts = modelContent["parts"]?.jsonArray.orEmpty().map { it.jsonObject }
+            val calls = parts.mapNotNull { it["functionCall"]?.jsonObject }
+            if (calls.isEmpty()) {
+                return@withContext Result(parts.mapNotNull { p -> p["text"]?.jsonPrimitive?.contentOrNull.takeIf { p["thought"] == null } }.joinToString("").trim(), used)
+            }
+            contents += modelContent // keep it unchanged: Gemini needs its thought signatures back
+            val responses = calls.map { fc ->
+                val name = fc["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val args = fc["args"] as? JsonObject ?: JsonObject(emptyMap())
+                val ref = byName[name]
+                val out = if (ref == null) "Unknown tool $name" else { used += ref.tool.name; call(ref, args) }
+                buildJsonObject {
+                    put("functionResponse", buildJsonObject {
+                        put("name", name)
+                        fc["id"]?.let { put("id", it) }
+                        put("response", buildJsonObject { put("result", out.take(MAX_RESULT)) })
+                    })
+                }
+            }
+            contents += buildJsonObject { put("role", "user"); put("parts", JsonArray(responses)) }
+        }
+        Result("I used several tools but couldn't finish. Try asking in a simpler way.", used)
+    }
+
+    private fun content(role: String, text: String) = buildJsonObject {
+        put("role", role); put("parts", buildJsonArray { add(buildJsonObject { put("text", text) }) })
+    }
+
+    private fun geminiError(code: Int, body: String): String {
+        val msg = runCatching { json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull }.getOrNull()
+        return when (code) {
+            400 -> if (msg?.contains("API key", true) == true) "Gemini didn't accept the API key." else "Gemini couldn't handle that: ${msg ?: "bad request"}"
+            403 -> "Gemini refused the key (403). Check it in Settings → Connections."
+            404 -> "Gemini doesn't know that model. Check the model name in Settings → Connections."
+            429 -> "Gemini's free limit is used up for now. Try again later."
+            else -> "Gemini answered HTTP $code${msg?.let { ": $it" } ?: ""}"
+        }
+    }
+
+    // ---- Claude (Anthropic Java SDK, manual tool loop) ----
+
+    private suspend fun claude(
+        model: String, system: String, history: List<Pair<String, String>>, input: String,
+        tools: List<McpRepository.ToolRef>, call: suspend (McpRepository.ToolRef, JsonObject) -> String,
+    ): Result = withContext(Dispatchers.IO) {
+        val key = secrets.secret(keyName(Provider.CLAUDE)) ?: error("Add your Claude API key in Settings → Connections.")
+        val client = AnthropicOkHttpClient.builder().apiKey(key).build()
+        try {
+            val byName = tools.associateBy { it.qualified }
+            val builder = MessageCreateParams.builder()
+                .model(model)
+                .maxTokens(16000L)
+                .system(system)
+                .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build())
+                .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
+                .fallbacksDefault()
+            history.forEach { (q, a) -> builder.addUserMessage(q).addAssistantMessage(a) }
+            builder.addUserMessage(input)
+            tools.forEach { t -> builder.addTool(betaTool(t)) }
+            var params = builder.build()
+            val used = mutableListOf<String>()
+            repeat(MAX_STEPS) {
+                val message = client.beta().messages().create(params)
+                val stop = message.stopReason().map { it.toString() }.orElse("")
+                if (stop == "refusal") return@withContext Result("Claude declined to answer that.", used)
+                val toolUses = message.content().mapNotNull { it.toolUse().orElse(null) }
+                if (toolUses.isEmpty() || stop != "tool_use") {
+                    val text = message.content().mapNotNull { b -> b.text().map { it.text() }.orElse(null) }.joinToString("").trim()
+                    return@withContext Result(text, used)
+                }
+                val results = toolUses.map { use ->
+                    val ref = byName[use.name()]
+                    @Suppress("UNCHECKED_CAST")
+                    val args = toJson(use._input().convert(Any::class.java)) as? JsonObject ?: JsonObject(emptyMap())
+                    val out = if (ref == null) "Unknown tool ${use.name()}" else { used += ref.tool.name; call(ref, args) }
+                    BetaContentBlockParam.ofToolResult(
+                        BetaToolResultBlockParam.builder().toolUseId(use.id()).content(out.take(MAX_RESULT)).build(),
+                    )
+                }
+                params = params.toBuilder().addMessage(message).addUserMessageOfContentBlockParams(results).build()
+            }
+            Result("I used several tools but couldn't finish. Try asking in a simpler way.", used)
+        } finally {
+            client.close()
+        }
+    }
+
+    private fun betaTool(t: McpRepository.ToolRef): BetaTool {
+        val schema = t.tool.inputSchema
+        val input = BetaTool.InputSchema.builder()
+        schema["properties"]?.let { input.properties(JsonValue.from(toPlain(it))) }
+        (schema["required"] as? JsonArray)?.let { r -> input.required(r.mapNotNull { it.jsonPrimitive.contentOrNull }) }
+        schema.filterKeys { it !in setOf("type", "properties", "required") }.forEach { (k, v) -> input.putAdditionalProperty(k, JsonValue.from(toPlain(v))) }
+        return BetaTool.builder().name(t.qualified).description("[${t.server.name}] ${t.tool.description}".take(1000)).inputSchema(input.build()).build()
+    }
+
+    /** kotlinx JSON to plain Java values for the SDK. */
+    private fun toPlain(e: JsonElement): Any? = when (e) {
+        is JsonNull -> null
+        is JsonObject -> e.mapValues { toPlain(it.value) }
+        is JsonArray -> e.map { toPlain(it) }
+        is JsonPrimitive -> if (e.isString) e.content else e.booleanOrNull ?: e.longOrNull ?: e.doubleOrNull ?: e.content
+    }
+
+    /** Plain Java values from the SDK to kotlinx JSON. */
+    private fun toJson(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is Map<*, *> -> JsonObject(v.entries.associate { (k, x) -> k.toString() to toJson(x) })
+        is List<*> -> JsonArray(v.map { toJson(it) })
+        is Boolean -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        else -> JsonPrimitive(v.toString())
+    }
+
+    companion object {
+        const val DEFAULT_GEMINI = "gemini-3.8-flash"
+        const val DEFAULT_CLAUDE = "claude-opus-5-5"
+        private const val MAX_STEPS = 6
+        private const val MAX_RESULT = 8000
+    }
+}

@@ -44,6 +44,10 @@ data class VoicePrefs(
     val followUp: Boolean = true,
     /** Used for weather and local news when location is off. */
     val homeCity: String? = null,
+    /** Cloud AI for questions the built-in commands can't answer and for MCP tools: "gemini", "claude" or null (off). */
+    val brain: String? = null,
+    /** Model name for [brain]; null uses the default. */
+    val brainModel: String? = null,
 ) {
     companion object {
         val SPEAK = booleanPreferencesKey("speak_replies")
@@ -55,6 +59,8 @@ data class VoicePrefs(
         val NAME = stringPreferencesKey("assistant_name")
         val FOLLOW_UP = booleanPreferencesKey("follow_up")
         val HOME_CITY = stringPreferencesKey("home_city")
+        val BRAIN = stringPreferencesKey("cloud_brain")
+        val BRAIN_MODEL = stringPreferencesKey("cloud_brain_model")
     }
 }
 
@@ -90,6 +96,8 @@ class Voice @Inject constructor(
             name = it[VoicePrefs.NAME]?.takeIf { n -> n.isNotBlank() } ?: "Friday",
             followUp = it[VoicePrefs.FOLLOW_UP] ?: true,
             homeCity = it[VoicePrefs.HOME_CITY]?.takeIf { c -> c.isNotBlank() },
+            brain = it[VoicePrefs.BRAIN],
+            brainModel = it[VoicePrefs.BRAIN_MODEL]?.takeIf { m -> m.isNotBlank() },
         )
     }
 
