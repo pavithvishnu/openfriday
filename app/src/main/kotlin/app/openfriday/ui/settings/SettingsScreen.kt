@@ -126,7 +126,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
             ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
 
             Header("Assistant and connected accounts")
-            app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") })
+            app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") })
 
             Header("Data")
             ListItem(

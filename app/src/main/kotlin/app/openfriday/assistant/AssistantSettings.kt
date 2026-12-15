@@ -1,0 +1,265 @@
+package app.openfriday.assistant
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavController
+import app.openfriday.home.data.HomeRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class AssistantSettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    val nano: GeminiNano,
+    val wakeModel: WakeModel,
+    private val voice: Voice,
+    private val home: HomeRepository,
+) : ViewModel() {
+    val prefs = voice.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePrefs())
+    val homeConnected = MutableStateFlow(home.hasToken())
+    val tokenSetAt = home.tokenSetAt.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val wakeRunning = WakeControl.running
+
+    init { viewModelScope.launch { nano.check() } }
+
+    fun download() = viewModelScope.launch { nano.download() }
+    fun setSpeak(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.SPEAK] = on } }
+    fun disconnectHome() = viewModelScope.launch { home.setToken(null); homeConnected.value = false }
+
+    /** Call after the microphone permission is granted. Downloads the spotting model the first time. */
+    fun enableWake(activity: Context) = viewModelScope.launch {
+        if (!wakeModel.download()) return@launch
+        voice.update { it[VoicePrefs.WAKE] = true }
+        WakeWordService.start(activity)
+    }
+
+    fun disableWake() = viewModelScope.launch {
+        voice.update { it[VoicePrefs.WAKE] = false }
+        WakeWordService.stop(context)
+    }
+
+    fun batteryOptimised(): Boolean = !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+}
+
+/** Settings rows for the assistant, its voice, the wake word and SmartThings. */
+@Composable
+fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm: AssistantSettingsViewModel = hiltViewModel()) {
+    val nanoState by vm.nano.state.collectAsState()
+    val progress by vm.nano.progress.collectAsState()
+    val prefs by vm.prefs.collectAsState()
+    val connected by vm.homeConnected.collectAsState()
+    val setAt by vm.tokenSetAt.collectAsState()
+    val wakeModel by vm.wakeModel.state.collectAsState()
+    val wakeRunning by vm.wakeRunning.collectAsState()
+    val context = LocalContext.current
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r[Manifest.permission.RECORD_AUDIO] == true) vm.enableWake(context)
+    }
+
+    ListItem(
+        modifier = Modifier.clickable(enabled = nanoState == GeminiNano.State.DOWNLOADABLE || nanoState == GeminiNano.State.FAILED) { vm.download() },
+        headlineContent = { Text("On-device AI (Gemini Nano)") },
+        supportingContent = {
+            Text(
+                when (nanoState) {
+                    GeminiNano.State.READY -> "Ready. Questions are answered on the phone, nothing is sent out."
+                    GeminiNano.State.DOWNLOADABLE -> "Not downloaded. Tap to download (Wi-Fi recommended)."
+                    GeminiNano.State.DOWNLOADING -> "Downloading" + (progress?.let { " (${it / 1_000_000} MB)" } ?: "…")
+                    GeminiNano.State.FAILED -> "Download failed. Tap to try again."
+                    GeminiNano.State.CHECKING -> "Checking…"
+                    GeminiNano.State.UNAVAILABLE -> "Not available on this phone right now. Commands still work."
+                },
+            )
+        },
+    )
+
+    val wakeText = when (val w = wakeModel) {
+        is WakeModel.State.Downloading -> "Downloading the offline listening model… ${w.percent}%"
+        is WakeModel.State.Failed -> "Download failed (${w.reason}). Tap the switch to try again."
+        else -> when {
+            prefs.wakeWord && wakeRunning -> "Listening offline. A notification stays while it's on."
+            prefs.wakeWord -> "On, but paused. Open the app to resume (needed after a restart)."
+            else -> "Say “Friday”, then your question. Works offline; uses some battery."
+        }
+    }
+    app.openfriday.ui.settings.SwitchRow("Wake word “Friday”", wakeText, prefs.wakeWord) { on ->
+        if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
+    }
+    if (prefs.wakeWord && vm.batteryOptimised()) {
+        ListItem(
+            modifier = Modifier.clickable {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                }
+            },
+            headlineContent = { Text("Keep listening in the background") },
+            supportingContent = { Text("Tap to let Openfriday run without battery limits, so Samsung doesn't stop the wake word.") },
+        )
+    }
+    app.openfriday.ui.settings.SwitchRow("Spoken replies", "Read answers aloud after a voice question", prefs.speakReplies, vm::setSpeak)
+    ListItem(
+        modifier = Modifier.clickable { onOpenVoice() },
+        headlineContent = { Text("Assistant voice") },
+        supportingContent = { Text(prefs.voice?.let { "Custom voice, speed ${"%.1f".format(prefs.rate)}×" } ?: "Default Indian English voice") },
+    )
+    ListItem(
+        modifier = Modifier.clickable { onOpenHome() },
+        headlineContent = { Text("SmartThings") },
+        supportingContent = {
+            Text(
+                if (!connected) "Not connected. Tap to add a token on the Home tab."
+                else "Connected" + (setAt?.let { " ${(System.currentTimeMillis() - it) / 3_600_000} h ago. Free tokens last 24 h." } ?: ""),
+            )
+        },
+        trailingContent = { if (connected) TextButton(onClick = vm::disconnectHome) { Text("Disconnect") } },
+    )
+}
+
+@HiltViewModel
+class VoiceSettingsViewModel @Inject constructor(private val voice: Voice) : ViewModel() {
+    val prefs = voice.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePrefs())
+    val engines = MutableStateFlow<List<TtsEngine>>(emptyList())
+    val voices = MutableStateFlow<List<TtsVoice>?>(null)
+
+    init { reload() }
+
+    private fun reload() = viewModelScope.launch {
+        engines.value = voice.engines()
+        voices.value = voice.voices()
+    }
+
+    fun setEngine(pkg: String) = viewModelScope.launch {
+        voice.update { it[VoicePrefs.ENGINE] = pkg; it.remove(VoicePrefs.VOICE) }
+        voices.value = null
+        reload()
+    }
+
+    fun setVoice(name: String?) = viewModelScope.launch {
+        voice.update { if (name == null) it.remove(VoicePrefs.VOICE) else it[VoicePrefs.VOICE] = name }
+        test()
+    }
+
+    fun setRate(v: Float) = viewModelScope.launch { voice.update { it[VoicePrefs.RATE] = v } }
+    fun setPitch(v: Float) = viewModelScope.launch { voice.update { it[VoicePrefs.PITCH] = v } }
+    fun test() = viewModelScope.launch { voice.speak("Hi Got, I'm Friday. You have twelve thousand rupees left in this month's budget.") }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltViewModel()) {
+    val prefs by vm.prefs.collectAsState()
+    val engines by vm.engines.collectAsState()
+    val voices by vm.voices.collectAsState()
+    var rate by remember { mutableFloatStateOf(1f) }
+    var pitch by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(prefs.rate, prefs.pitch) { rate = prefs.rate; pitch = prefs.pitch }
+    val context = LocalContext.current
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Assistant voice") }, navigationIcon = {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        })
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            item {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Speed ${"%.1f".format(rate)}×", style = MaterialTheme.typography.labelLarge)
+                    Slider(rate, { rate = it }, valueRange = 0.6f..1.8f, onValueChangeFinished = { vm.setRate(rate) })
+                    Text("Pitch ${"%.1f".format(pitch)}", style = MaterialTheme.typography.labelLarge)
+                    Slider(pitch, { pitch = it }, valueRange = 0.6f..1.6f, onValueChangeFinished = { vm.setPitch(pitch) })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = vm::test) { Text("Test voice") }
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }) { Text("Get more voices") }
+                    }
+                }
+            }
+            if (engines.size > 1) {
+                item { Header("Speech engine") }
+                items(engines) { e ->
+                    val selected = (prefs.engine ?: engines.firstOrNull { it.isDefault }?.pkg) == e.pkg
+                    ListItem(
+                        modifier = Modifier.clickable { vm.setEngine(e.pkg) },
+                        headlineContent = { Text(e.label) },
+                        leadingContent = { RadioButton(selected, { vm.setEngine(e.pkg) }) },
+                    )
+                }
+            }
+            item { Header("Voice (tap to hear it)") }
+            item {
+                ListItem(
+                    modifier = Modifier.clickable { vm.setVoice(null) },
+                    headlineContent = { Text("Default Indian English") },
+                    leadingContent = { RadioButton(prefs.voice == null, { vm.setVoice(null) }) },
+                )
+            }
+            val list = voices
+            if (list == null) item { Text("Loading voices…", Modifier.padding(16.dp)) }
+            else items(list) { v ->
+                ListItem(
+                    modifier = Modifier.clickable { vm.setVoice(v.name) },
+                    headlineContent = { Text(v.label) },
+                    supportingContent = { if (!v.offline) Text("Needs internet") },
+                    leadingContent = { RadioButton(prefs.voice == v.name, { vm.setVoice(v.name) }) },
+                )
+            }
+            item {
+                OutlinedButton(onClick = { nav.popBackStack() }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Done") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}

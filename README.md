@@ -148,3 +148,11 @@ Common commands ("add 200 auto", "budget left", "spent on food this month", "net
 Gemini Nano running on the phone through ML Kit (AICore); download the model once from Settings > Assistant.
 Speech is recognised on the device (en-IN) and replies can be read aloud. Nothing is sent to a cloud AI.
 On the watch, Ask sends the spoken question to the phone and shows the answer.
+
+### Wake word and voice
+
+Settings > Assistant > Wake word "Friday" listens offline with a small Vosk speech model (about 36 MB, downloaded
+once from alphacephei.com). Say "Friday", wait for the beep, then ask. The answer is spoken and shown in the
+notification. Android only lets the microphone start while the app is on screen, so after a restart open Openfriday
+once to resume listening. Allow unrestricted battery use so Samsung doesn't stop it.
+Settings > Assistant voice picks the speech engine (Samsung or Google), the voice, speed and pitch.

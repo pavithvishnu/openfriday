@@ -17,11 +17,16 @@ import app.openfriday.ui.theme.OpenfridayTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject lateinit var lock: AppLockManager
     @Inject lateinit var settingsRepo: SettingsRepository
+    @Inject lateinit var voice: app.openfriday.assistant.Voice
+    @Inject lateinit var wakeModel: app.openfriday.assistant.WakeModel
 
     /** A screen to open, from a notification, the widget or the quick settings tile. */
     private val pendingRoute = MutableStateFlow<String?>(null)
@@ -51,6 +56,16 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The wake word can only start its microphone while the app is visible (also after a reboot).
+        lifecycleScope.launch {
+            if (voice.prefs.first().wakeWord && wakeModel.isReady() && app.openfriday.assistant.WakeWordService.hasMic(this@MainActivity)) {
+                app.openfriday.assistant.WakeWordService.start(this@MainActivity)
             }
         }
     }

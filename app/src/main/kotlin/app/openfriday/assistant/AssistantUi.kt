@@ -70,8 +70,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private val Context.assistantStore by preferencesDataStore(name = "assistant")
-private val SPEAK = booleanPreferencesKey("speak_replies")
 
 data class ChatLine(val fromMe: Boolean, val text: String, val route: String? = null, val confirm: AssistantEngine.PendingAction? = null, val model: Boolean = false)
 
@@ -84,7 +82,7 @@ class AssistantViewModel @Inject constructor(
 ) : ViewModel() {
     val lines = MutableStateFlow(listOf(ChatLine(false, "Hi Got. Ask about spending, investments, health or your devices, or tell me to do something.")))
     val thinking = MutableStateFlow(false)
-    val speak = context.assistantStore.data.map { it[SPEAK] ?: true }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val speak = voice.prefs.map { it.speakReplies }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     init { viewModelScope.launch { nano.check(); nano.warmup() } }
 
@@ -107,7 +105,7 @@ class AssistantViewModel @Inject constructor(
 
     fun listen() = voice.listen { text -> if (text != null) send(text, spoken = true) }
 
-    fun setSpeak(on: Boolean) = viewModelScope.launch { context.assistantStore.edit { it[SPEAK] = on }; if (!on) voice.stopSpeaking() }
+    fun setSpeak(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.SPEAK] = on }; if (!on) voice.stopSpeaking() }
 }
 
 /** The assistant button: tap to type, hold to talk. */
@@ -142,6 +140,11 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
         else mic.launch(Manifest.permission.RECORD_AUDIO)
     }
     LaunchedEffect(Unit) { if (startVoice) startListening() }
+    // Free the microphone from the wake-word listener while the sheet is open.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        WakeControl.holds.value += 1
+        onDispose { WakeControl.holds.value -= 1 }
+    }
     LaunchedEffect(lines.size) { listState.animateScrollToItem(maxOf(0, lines.size - 1)) }
 
     ModalBottomSheet(onDismissRequest = { vm.voice.stop(); onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -196,57 +199,3 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
     }
 }
 
-@HiltViewModel
-class AssistantSettingsViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    val nano: GeminiNano,
-    private val home: app.openfriday.home.data.HomeRepository,
-) : ViewModel() {
-    val speak = context.assistantStore.data.map { it[SPEAK] ?: true }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
-    val homeConnected = MutableStateFlow(home.hasToken())
-    val tokenSetAt = home.tokenSetAt.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    init { viewModelScope.launch { nano.check() } }
-
-    fun download() = viewModelScope.launch { nano.download() }
-    fun setSpeak(on: Boolean) = viewModelScope.launch { context.assistantStore.edit { it[SPEAK] = on } }
-    fun disconnectHome() = viewModelScope.launch { home.setToken(null); homeConnected.value = false }
-}
-
-/** Settings rows for the assistant and SmartThings. */
-@Composable
-fun AssistantSettingsSection(onOpenHome: () -> Unit, vm: AssistantSettingsViewModel = hiltViewModel()) {
-    val nanoState by vm.nano.state.collectAsState()
-    val progress by vm.nano.progress.collectAsState()
-    val speak by vm.speak.collectAsState()
-    val connected by vm.homeConnected.collectAsState()
-    val setAt by vm.tokenSetAt.collectAsState()
-    androidx.compose.material3.ListItem(
-        modifier = Modifier.clickable(enabled = nanoState == GeminiNano.State.DOWNLOADABLE || nanoState == GeminiNano.State.FAILED) { vm.download() },
-        headlineContent = { Text("On-device AI (Gemini Nano)") },
-        supportingContent = {
-            Text(
-                when (nanoState) {
-                    GeminiNano.State.READY -> "Ready. Questions are answered on the phone, nothing is sent out."
-                    GeminiNano.State.DOWNLOADABLE -> "Not downloaded. Tap to download (Wi-Fi recommended)."
-                    GeminiNano.State.DOWNLOADING -> "Downloading" + (progress?.let { " (${it / 1_000_000} MB)" } ?: "…")
-                    GeminiNano.State.FAILED -> "Download failed. Tap to try again."
-                    GeminiNano.State.CHECKING -> "Checking…"
-                    GeminiNano.State.UNAVAILABLE -> "Not available on this phone right now. Commands still work."
-                },
-            )
-        },
-    )
-    app.openfriday.ui.settings.SwitchRow("Spoken replies", "Read answers aloud after a voice question", speak, vm::setSpeak)
-    androidx.compose.material3.ListItem(
-        modifier = Modifier.clickable { onOpenHome() },
-        headlineContent = { Text("SmartThings") },
-        supportingContent = {
-            Text(
-                if (!connected) "Not connected. Tap to add a token on the Home tab."
-                else "Connected" + (setAt?.let { " ${(System.currentTimeMillis() - it) / 3_600_000} h ago. Free tokens last 24 h." } ?: ""),
-            )
-        },
-        trailingContent = { if (connected) TextButton(onClick = vm::disconnectHome) { Text("Disconnect") } },
-    )
-}

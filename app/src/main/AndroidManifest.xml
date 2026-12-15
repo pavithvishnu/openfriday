@@ -36,6 +36,8 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- Voice assistant (phase 5); speech is recognised on the phone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
@@ -180,6 +182,12 @@
         <receiver
             android:name=".health.reminders.ReminderReceiver"
             android:exported="false" />
+
+        <!-- Listens for "Friday" offline while the wake word is on. -->
+        <service
+            android:name=".assistant.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".wear.PhoneWearListenerService"
