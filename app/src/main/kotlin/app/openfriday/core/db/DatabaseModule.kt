@@ -47,4 +47,5 @@ object DatabaseModule {
     @Provides fun bills(db: AppDatabase) = db.bills()
     @Provides fun unparsed(db: AppDatabase) = db.unparsed()
     @Provides fun portfolio(db: AppDatabase) = db.portfolio()
+    @Provides fun health(db: AppDatabase) = db.health()
 }

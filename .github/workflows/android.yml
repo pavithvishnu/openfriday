@@ -40,10 +40,12 @@ jobs:
           OPENFRIDAY_KEY_ALIAS: ${{ secrets.OPENFRIDAY_KEY_ALIAS }}
           OPENFRIDAY_KEY_PASSWORD: ${{ secrets.OPENFRIDAY_KEY_PASSWORD }}
           OPENFRIDAY_VERSION_CODE: ${{ github.run_number }}
-        run: ./gradlew :core:parsing:test :app:testDebugUnitTest :app:assembleRelease
+        run: ./gradlew :core:parsing:test :core:finance:test :core:health:test :app:testDebugUnitTest :app:assembleRelease :wear:assembleRelease
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "openfriday-${{ github.run_number }}.apk"
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "openfriday-${{ github.run_number }}.apk"
+          cp wear/build/outputs/apk/release/wear-release.apk "openfriday-watch-${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Openfriday</string>
+    <string name="tile_today">Openfriday: Today</string>
+    <string name="tile_portfolio">Openfriday: Net worth</string>
+    <string name="comp_budget">Budget left</string>
+    <string name="comp_networth">Net worth today</string>
+    <string name="comp_spent">Spent today</string>
+</resources>

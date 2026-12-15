@@ -52,6 +52,8 @@ import app.openfriday.portfolio.ui.ImportScreen
 import app.openfriday.portfolio.ui.InvestScreen
 import app.openfriday.portfolio.ui.LoansScreen
 import app.openfriday.portfolio.ui.TaxScreen
+import app.openfriday.health.ui.HealthScreen
+import app.openfriday.health.ui.RemindersScreen
 import app.openfriday.ui.onboarding.OnboardingScreen
 import app.openfriday.ui.settings.BackupScreen
 import app.openfriday.ui.settings.SettingsScreen
@@ -121,8 +123,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("tax") { TaxScreen(nav) }
             composable("alerts") { AlertsScreen(nav) }
             composable("loans") { LoansScreen(nav) }
-            composable("home") { ComingSoon("Home", "SmartThings devices, rooms and scenes arrive in phase 3.") }
-            composable("health") { ComingSoon("Health", "Health Connect data and the Galaxy Watch app arrive in phase 4.") }
+            composable("home") { ComingSoon("Home", "Smart home control comes next, through Google Home (free) since SmartThings now charges for API access.") }
+            composable("health") { HealthScreen(nav) }
+            composable("reminders") { RemindersScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(

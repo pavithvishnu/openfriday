@@ -1,0 +1,73 @@
+package app.openfriday.wear
+
+import android.content.Context
+import app.openfriday.core.TimeRange
+import app.openfriday.core.db.BudgetDao
+import app.openfriday.core.db.CategoryDao
+import app.openfriday.core.db.HealthDao
+import app.openfriday.core.db.RecurringBillDao
+import app.openfriday.core.db.TransactionDao
+import app.openfriday.core.settings.SettingsRepository
+import app.openfriday.health.data.HealthPrefs
+import app.openfriday.portfolio.data.PortfolioRepository
+import app.openfriday.wearproto.WatchCategory
+import app.openfriday.wearproto.WatchSummary
+import app.openfriday.wearproto.WearJson
+import app.openfriday.wearproto.WearPaths
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.tasks.await
+import java.time.LocalDate
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Builds the watch summary and publishes it as a DataItem the watch app, tiles and complications read. */
+@Singleton
+class WatchSync @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val transactions: TransactionDao,
+    private val budgets: BudgetDao,
+    private val bills: RecurringBillDao,
+    private val categories: CategoryDao,
+    private val health: HealthDao,
+    private val healthPrefs: HealthPrefs,
+    private val portfolio: PortfolioRepository,
+    private val settings: SettingsRepository,
+) {
+    suspend fun summary(): WatchSummary {
+        val s = settings.current()
+        val today = TimeRange.day(LocalDate.now(TimeRange.zone))
+        val month = TimeRange.month()
+        val now = System.currentTimeMillis()
+        val bill = bills.dueBetween(now - 12 * 3600_000L, now + 30L * 86_400_000L).minByOrNull { it.nextDue }
+        val p = runCatching { portfolio.state() }.getOrNull()
+        val h = health.daily(LocalDate.now(TimeRange.zone).toString())
+        return WatchSummary(
+            updatedAt = now,
+            hideAmounts = s.hideAmounts,
+            spentTodayPaise = transactions.spent(today.first, today.last),
+            monthSpentPaise = transactions.spent(month.first, now),
+            monthBudgetPaise = budgets.overall()?.limitPaise,
+            nextBillName = bill?.name,
+            nextBillPaise = bill?.amountPaise,
+            nextBillDue = bill?.nextDue,
+            netWorthPaise = p?.takeIf { it.holdings.isNotEmpty() || it.liabilities.isNotEmpty() }?.netWorthPaise,
+            netWorthDayChangePaise = p?.takeIf { it.holdings.isNotEmpty() }?.dayChangePaise,
+            steps = h?.steps,
+            stepsGoal = healthPrefs.goalsNow().steps,
+            sleepMinutes = h?.sleepMin,
+            restingHr = h?.restingHr,
+            categories = categories.all().filter { it.isSpending && it.parentId == null }.take(12).map { WatchCategory(it.id, it.name) },
+        )
+    }
+
+    /** Publishes the latest summary. Does nothing (quietly) when no watch is paired. */
+    suspend fun push() {
+        val json = WearJson.encodeToString(WatchSummary.serializer(), summary())
+        val req = PutDataMapRequest.create(WearPaths.SUMMARY).apply {
+            dataMap.putString(WearPaths.KEY_JSON, json)
+        }.asPutDataRequest().setUrgent()
+        runCatching { Wearable.getDataClient(context).putDataItem(req).await() }
+    }
+}

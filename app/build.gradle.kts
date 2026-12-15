@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "2").toInt()
-        versionName = "0.2.0"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "3").toInt()
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -83,6 +83,10 @@ ksp {
 dependencies {
     implementation(project(":core:parsing"))
     implementation(project(":core:finance"))
+    implementation(project(":core:health"))
+    implementation(project(":core:wearproto"))
+    implementation(libs.health.connect)
+    implementation(libs.play.services.wearable)
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
 
     implementation(libs.androidx.core.ktx)

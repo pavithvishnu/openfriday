@@ -43,6 +43,7 @@ class TransactionIngestor @Inject constructor(
     private val repo: ExpenseRepository,
     private val settings: SettingsRepository,
     private val notifier: Notifier,
+    private val watch: app.openfriday.wear.WatchSync,
 ) {
     private val mutex = Mutex()
 
@@ -80,6 +81,7 @@ class TransactionIngestor @Inject constructor(
         if (outcome is Outcome.Added) {
             if (!quiet) afterInsert(outcome.id)
             runCatching { TodayWidget().updateAll(context) }
+            runCatching { watch.push() }
         }
         return outcome
     }

@@ -111,3 +111,18 @@ Later phases add their own packages (and modules where it helps build times).
 Add the sample message to `core/parsing/src/test/.../SmsParserTest.kt`, run the tests, and adjust the patterns in
 `SmsParser.kt`. Messages the parser misses land in the app's Not parsed inbox, which is the quickest way to collect
 new samples.
+
+## Galaxy Watch app
+
+The watch app (`:wear`) uses the same package name and signing key as the phone app, which the Wearable Data Layer needs. It shows today's spending, budget left, net worth, steps and sleep, has a quick expense number pad, two tiles (Today, Net worth) and three complications (budget left, spent today, net worth change).
+
+Install it over Wi-Fi with ADB:
+
+1. On the watch: Settings > About watch > Software > tap Software version 5 times to turn on Developer options.
+2. Settings > Developer options: turn on ADB debugging and Wireless debugging. Tap "Pair new device" to see an IP, port and pairing code.
+3. On the PC: `adb pair <ip>:<pair-port>` and enter the code, then `adb connect <ip>:<port>` (the port shown on the Wireless debugging screen).
+4. `adb -s <ip>:<port> install -r openfriday-watch-<version>.apk`
+
+## Health
+
+The Health tab reads Health Connect, where Samsung Health (Galaxy Watch) and Google Health write. Grant "Access in background" as well so the watch tiles and morning brief stay current.

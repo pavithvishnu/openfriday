@@ -48,6 +48,10 @@ class BackgroundJobs @Inject constructor(@ApplicationContext private val context
             .setInitialDelay(delayUntil(LocalTime.of(23, 30)).toMinutes(), TimeUnit.MINUTES)
             .build()
         wm.enqueueUniquePeriodicWork("price_refresh", ExistingPeriodicWorkPolicy.KEEP, prices)
+
+        // Health Connect sync and watch update, every 3 hours (needs background health access to read).
+        val health = PeriodicWorkRequestBuilder<app.openfriday.health.data.HealthSyncWorker>(3, TimeUnit.HOURS).build()
+        wm.enqueueUniquePeriodicWork("health_sync", ExistingPeriodicWorkPolicy.KEEP, health)
     }
 
     fun backUpNow() {
