@@ -8,6 +8,7 @@ import app.openfriday.core.BackgroundJobs
 import app.openfriday.core.notify.Notifier
 import app.openfriday.core.security.AppLockManager
 import app.openfriday.core.settings.SettingsRepository
+import app.openfriday.expenses.capture.TransactionIngestor
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ class OpenfridayApp : Application(), Configuration.Provider {
     @Inject lateinit var jobs: BackgroundJobs
     @Inject lateinit var brief: MorningBriefScheduler
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var ingestor: TransactionIngestor
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -36,6 +38,8 @@ class OpenfridayApp : Application(), Configuration.Provider {
         scope.launch {
             jobs.ensureScheduled()
             brief.reschedule(settings.current(), replace = false)
+            // Re-check "Not parsed" SMS with the current parser: drops promos, picks up bank formats added since.
+            runCatching { ingestor.reparseUnparsed() }
         }
     }
 }

@@ -235,6 +235,7 @@ interface UnparsedDao {
     @Query("SELECT * FROM unparsed_message ORDER BY receivedAt DESC") fun observeAll(): Flow<List<UnparsedMessageEntity>>
     @Query("SELECT COUNT(*) FROM unparsed_message") fun observeCount(): Flow<Int>
     @Query("DELETE FROM unparsed_message WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM unparsed_message") suspend fun all(): List<UnparsedMessageEntity>
 }
 
 @Dao

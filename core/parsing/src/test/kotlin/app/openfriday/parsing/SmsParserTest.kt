@@ -156,4 +156,22 @@ class SmsParserTest {
         assertEquals(Direction.CREDIT, t.direction)
         assertTrue(t.selfTransferHint)
     }
+
+    @Test fun promotionalAndShopSmsNotInInbox() {
+        val noise = listOf(
+            "VM-AIRTEL-P" to "Recharge of Rs 299 gives you 2GB/day. Recharge now: i.airtel.in/x",
+            "VM-SWIGGY-P" to "Get Rs 100 off on your next order! Use code HUNGRY",
+            "AX-AMAZON-T" to "Your order of Rs.1,299 has shipped and will arrive tomorrow.",
+            "VM-JIOINF-T" to "Your bill of Rs 499 has been generated. Due date 20-Dec.",
+        )
+        for ((sender, body) in noise) {
+            val r = SmsParser.parse(sender, body, now)
+            assertTrue("$sender got $r", r !is SmsParseResult.Unrecognized && r !is SmsParseResult.Transaction)
+        }
+    }
+
+    @Test fun businessSenderWithBankWordsStillGoesToInbox() {
+        val r = SmsParser.parse("VM-NEWBNK-S", "Rs 500 debited from A/c XX1234 via UPI ref 1234", now)
+        assertTrue("got $r", r is SmsParseResult.Unrecognized || r is SmsParseResult.Transaction)
+    }
 }

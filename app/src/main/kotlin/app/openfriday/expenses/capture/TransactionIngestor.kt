@@ -71,6 +71,24 @@ class TransactionIngestor @Inject constructor(
             is SmsParseResult.Ignored -> Outcome.Skipped
         }
 
+    /**
+     * Reads every "Not parsed" message again with the current parser: ones that now parse are added, ones that
+     * aren't banking messages are dropped, and the rest stay for review. Returns (added, removed).
+     */
+    suspend fun reparseUnparsed(): Pair<Int, Int> {
+        var added = 0; var removed = 0
+        for (m in db.unparsed().all()) {
+            if (m.source != "SMS") continue
+            when (val r = SmsParser.parse(m.sender, m.body, m.receivedAt)) {
+                is SmsParseResult.Transaction -> { if (ingest(r.tx, quiet = true) is Outcome.Added) added++; db.unparsed().delete(m.id); removed++ }
+                is SmsParseResult.Statement -> { onStatement(r.statement); db.unparsed().delete(m.id); removed++ }
+                is SmsParseResult.Ignored -> { db.unparsed().delete(m.id); removed++ }
+                SmsParseResult.Unrecognized -> Unit
+            }
+        }
+        return added to removed
+    }
+
     suspend fun onNotification(pkg: String, title: String?, text: String?, postedAt: Long): Outcome {
         val tx = NotificationParser.parse(pkg, title, text, postedAt) ?: return Outcome.Skipped
         return ingest(tx, quiet = false)

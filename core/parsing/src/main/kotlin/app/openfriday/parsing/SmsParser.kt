@@ -13,6 +13,12 @@ object SmsParser {
     private val futureRegex = Regex("\\b(will be debited|will be deducted|is scheduled|due for debit|upcoming)\\b", opt)
     private val promoRegex = Regex("\\b(pre-?approved|offer|eligible|apply now|click here|win|cashback up to|loan of up to)\\b", opt)
 
+    /** Words that make an unknown sender's message worth a human look: it talks about an account, card or transfer. */
+    private val bankishRegex = Regex("\\b(a/?c|acct|account|card|upi|neft|imps|rtgs|debited|credited|withdrawn|avl\\.? ?bal|available balance)\\b", opt)
+
+    /** TRAI sender ids end in -P (promotional), -S (service), -T (transactional), -G (government). */
+    private fun isPromotionalSender(sender: String) = Regex("-P$", RegexOption.IGNORE_CASE).containsMatchIn(sender.trim())
+
     private val statementRegex = Regex("(statement|total (amount )?due|amt due|payment due|bill (is )?generated)", opt)
 
     private val debitWords = Regex(
@@ -64,6 +70,7 @@ object SmsParser {
         if (requestRegex.containsMatchIn(text)) return SmsParseResult.Ignored("request")
         if (failedRegex.containsMatchIn(text)) return SmsParseResult.Ignored("failed")
 
+        if (isPromotionalSender(sender)) return SmsParseResult.Ignored("promotional sender")
         val bank = BankDetector.detect(sender, text)
         val amounts = AmountExtractor.findAll(text)
         if (amounts.isEmpty()) return SmsParseResult.Ignored("no amount")
@@ -87,7 +94,8 @@ object SmsParser {
         val amount = AmountExtractor.transactionAmount(text)
         if (direction == null || amount == null) {
             if (promoRegex.containsMatchIn(text)) return SmsParseResult.Ignored("promotion")
-            return if (bank != null || BankDetector.looksLikeBusinessSender(sender)) {
+            // Only banking messages we couldn't read go to "Not parsed"; shop, telecom and delivery texts are ignored.
+            return if (bank != null || (BankDetector.looksLikeBusinessSender(sender) && bankishRegex.containsMatchIn(text))) {
                 SmsParseResult.Unrecognized
             } else {
                 SmsParseResult.Ignored("not a bank message")
