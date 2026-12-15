@@ -33,3 +33,12 @@
 # sherpa-onnx (natural voice): JNI reads these config classes' fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -dontwarn org.apache.commons.compress.**
+
+# sherpa-onnx (natural voice): native code finds Kotlin classes, fields and the audio callback's
+# invoke([F)Ljava/lang/Integer; by name, so R8 must not rename or drop them.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class app.openfriday.assistant.NaturalVoice$Feed { *; }
+# Vosk (wake word) goes through JNA, which also binds by name.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn java.awt.**

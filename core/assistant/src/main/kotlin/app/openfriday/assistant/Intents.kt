@@ -9,6 +9,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 enum class Period(val label: String) { TODAY("today"), YESTERDAY("yesterday"), WEEK("this week"), MONTH("this month"), LAST_MONTH("last month"), YEAR("this year") }
 
+enum class NewsScope { TOP, LOCAL, NATIONAL, WORLD, TOPIC }
+
 enum class DeviceAction { ON, OFF, TOGGLE, LEVEL, TEMPERATURE, LOCK, UNLOCK, OPEN, CLOSE, STATUS }
 
 /** What the person asked for. Every intent maps to one tool the phone runs on local data. */
@@ -28,6 +30,11 @@ sealed interface Intent {
     data class Device(val target: String, val action: DeviceAction, val value: Double? = null, val all: Boolean = false) : Intent
     data class Scene(val name: String) : Intent
     data object Brief : Intent
+    /** [days] 0 = now and today, 1 = tomorrow, 7 = the week ahead. [place] null means where the phone is. */
+    data class Weather(val days: Int = 0, val place: String? = null) : Intent
+    data class News(val scope: NewsScope, val topic: String? = null) : Intent
+    data class Directions(val destination: String) : Intent
+    data class Nearby(val what: String) : Intent
     data object Help : Intent
     /** Anything else: answered by the on-device model with a summary of local data. */
     data class Open(val text: String) : Intent
@@ -53,15 +60,52 @@ object RuleParser {
         return Math.round(v * 100)
     }
 
-    private fun clean(s: String) = s.lowercase()
-        .replace("₹", " ₹").replace(Regex("[?!.]+$"), "").replace(Regex("\\s+"), " ").trim()
-        .removePrefix("hey friday ").removePrefix("friday ").removePrefix("openfriday ").removePrefix("please ")
+    private fun clean(s: String, name: String): String {
+        var t = s.lowercase().replace("₹", " ₹").replace(Regex("[?!.]+$"), "").replace(Regex("\\s+"), " ").trim()
+        listOf("hey $name ", "ok $name ", "$name, ", "$name ", "hey friday ", "friday ", "openfriday ", "please ", "can you ", "could you ", "tell me ")
+            .forEach { t = t.removePrefix(it) }
+        return t.trim()
+    }
 
-    fun parse(input: String): Intent {
-        val t = clean(input)
+    /** [assistantName] is the wake word, stripped from the start of the request. */
+    fun parse(input: String, assistantName: String = "friday"): Intent {
+        val t = clean(input, assistantName.lowercase())
         if (t.isBlank()) return Intent.Help
         if (t in setOf("help", "what can you do", "commands")) return Intent.Help
         if ("brief" in t || t == "good morning" || "what's my day" in t || "how's my day" in t) return Intent.Brief
+
+        // Weather: "weather", "will it rain tomorrow", "weather in mumbai this week", "do i need an umbrella"
+        if (Regex("""\b(weather|forecast|rain|raining|umbrella|humid|humidity|sunny|hot outside|cold outside|temperature outside|aqi|air quality)\b""").containsMatchIn(t)) {
+            val days = when {
+                Regex("week|weekend|next few days|coming days|7 days").containsMatchIn(t) -> 7
+                "tomorrow" in t -> 1
+                else -> 0
+            }
+            val place = Regex("""\b(?:in|at|for)\s+([a-z][a-z .'-]+?)(?:\s+(?:today|tomorrow|this week|now|next week|this weekend))?$""").find(t)?.groupValues?.get(1)
+                ?.takeIf { it !in setOf("the week", "the weekend", "today", "tomorrow") }
+            return Intent.Weather(days, place)
+        }
+
+        // News: "news", "local news", "world headlines", "news about cricket", "tech news"
+        if (Regex("""\b(news|headlines?)\b""").containsMatchIn(t)) {
+            Regex("""(?:news|headlines?)\s+(?:about|on|regarding)\s+(.+)$""").find(t)?.let { return Intent.News(NewsScope.TOPIC, it.groupValues[1]) }
+            return when {
+                Regex("local|city|around me|nearby|my area").containsMatchIn(t) -> Intent.News(NewsScope.LOCAL)
+                Regex("world|international|global").containsMatchIn(t) -> Intent.News(NewsScope.WORLD)
+                Regex("national|india|indian|country").containsMatchIn(t) -> Intent.News(NewsScope.NATIONAL)
+                else -> Regex("""^(?:latest\s+|today's\s+|the\s+)?([a-z]+(?:\s[a-z]+)?)\s+(?:news|headlines)$""").find(t)?.groupValues?.get(1)
+                    ?.takeIf { it !in setOf("latest", "today's", "top", "the", "any", "some", "me the", "me") }
+                    ?.let { Intent.News(NewsScope.TOPIC, it) } ?: Intent.News(NewsScope.TOP)
+            }
+        }
+
+        // Maps: "navigate to the airport", "directions to office", "how far is marina beach", "nearest petrol pump"
+        Regex("""^(?:navigate|directions?|route|take me|drive|get me|how do i get|how to get|how far is|how long (?:does it take )?to (?:get|reach|go)?)\s*(?:to\s+)?(?:the\s+)?(.+)$""").find(t)?.let { m ->
+            val dest = m.groupValues[1].removePrefix("to ").removePrefix("the ").trim()
+            if (dest.isNotBlank()) return Intent.Directions(dest)
+        }
+        Regex("""(?:nearest|nearby|closest)\s+(.+)$""").find(t)?.let { return Intent.Nearby(it.groupValues[1].trim()) }
+        Regex("""^(?:find\s+|show\s+|any\s+)?(?:a\s+|an\s+)?(.+?)\s+(?:near me|nearby|around here|close by)$""").find(t)?.let { return Intent.Nearby(it.groupValues[1].trim()) }
 
         // Scenes: "run good night", "good night scene", "start leaving home"
         Regex("""^(?:run|start|activate|execute)\s+(?:the\s+)?(.+?)(?:\s+scene)?$""").find(t)?.let { return Intent.Scene(it.groupValues[1]) }
@@ -139,6 +183,8 @@ object RuleParser {
         {"intent":"sleep"} {"intent":"steps"} {"intent":"heart"}
         {"intent":"device","target":"device or room name","action":"on|off|level|temperature|lock|unlock|open|close|status","value":24}
         {"intent":"scene","name":"scene name"}
+        {"intent":"weather","days":0,"place":"city or null"} {"intent":"news","scope":"top|local|national|world|topic","topic":"cricket or null"}
+        {"intent":"directions","destination":"place"} {"intent":"nearby","what":"petrol pump"}
         {"intent":"chat"} for anything else.
         Devices: ${deviceNames.take(40).joinToString(", ").ifEmpty { "none" }}
         Scenes: ${sceneNames.take(20).joinToString(", ").ifEmpty { "none" }}
@@ -172,6 +218,10 @@ object RuleParser {
                 Intent.Device(target, action, d("value"))
             } ?: Intent.Open(input)
             "scene" -> s("name")?.let { Intent.Scene(it) } ?: Intent.Open(input)
+            "weather" -> Intent.Weather(d("days")?.toInt()?.coerceIn(0, 7) ?: 0, s("place"))
+            "news" -> Intent.News(runCatching { NewsScope.valueOf(s("scope")!!.uppercase()) }.getOrDefault(NewsScope.TOP), s("topic"))
+            "directions" -> s("destination")?.let { Intent.Directions(it) } ?: Intent.Open(input)
+            "nearby" -> s("what")?.let { Intent.Nearby(it) } ?: Intent.Open(input)
             else -> Intent.Open(input)
         }
     }.getOrDefault(Intent.Open(input))

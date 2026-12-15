@@ -51,9 +51,19 @@ class AssistantEngine @Inject constructor(
     private val home: HomeRepository,
     private val settings: SettingsRepository,
     private val brief: MorningBriefBuilder,
+    private val world: WorldRepository,
+    private val voice: Voice,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
-    data class Reply(val text: String, val confirm: PendingAction? = null, val route: String? = null, val usedModel: Boolean = false)
+    /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
+    data class Reply(
+        val text: String,
+        val confirm: PendingAction? = null,
+        val route: String? = null,
+        val usedModel: Boolean = false,
+        val launch: String? = null,
+        val links: List<Pair<String, String>> = emptyList(),
+    )
     data class PendingAction(val deviceId: String, val command: StCommand, val question: String)
 
     private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
@@ -61,8 +71,39 @@ class AssistantEngine @Inject constructor(
     @Volatile private var hidden = false
     private fun rs(paise: Long) = if (hidden) "₹•••" else Money.formatInr(paise, showPaise = false)
 
+    /** The conversation so far (person, assistant), so follow-ups like "and tomorrow?" work. */
+    private val history = ArrayDeque<Pair<String, String>>()
+    private var lastIntent: Intent? = null
+    private var lastAt = 0L
+
+    /** Starts a fresh conversation. */
+    fun reset() { history.clear(); lastIntent = null }
+
+    private fun followUpKeyword(i: Intent?): String? = when (i) {
+        is Intent.Weather -> "weather"
+        is Intent.News -> "news"
+        is Intent.Spend -> "spent" + (i.category?.let { " on $it" } ?: "")
+        is Intent.Sleep -> "sleep"
+        is Intent.Steps -> "steps"
+        is Intent.Heart -> "heart rate"
+        else -> null
+    }
+
     suspend fun handle(input: String, fromWatch: Boolean = false): Reply {
-        var intent = RuleParser.parse(input)
+        // Forget the thread after 10 quiet minutes.
+        if (System.currentTimeMillis() - lastAt > 10 * 60_000) reset()
+        lastAt = System.currentTimeMillis()
+        val name = voice.prefs.first().name
+        var intent = RuleParser.parse(input, name)
+        // Follow-ups: "what about tomorrow?", "and last month?", "in Mumbai?"
+        if (intent is Intent.Open) {
+            val t = input.lowercase().trim().removeSuffix("?")
+            val looksFollowUp = Regex("""^(and|what about|how about|also|then)\b|^(?:in|for)\s|^(tomorrow|yesterday|today|this week|last month|this month|next week)$""").containsMatchIn(t)
+            followUpKeyword(lastIntent)?.takeIf { looksFollowUp }?.let { kw ->
+                val stripped = t.replace(Regex("""^(and|what about|how about|also|then)\s+"""), "")
+                RuleParser.parse("$kw $stripped", name).takeIf { it !is Intent.Open }?.let { intent = it }
+            }
+        }
         var usedModel = false
         if (intent is Intent.Open) {
             val devices = runCatching { home.allDevices().map { it.name } }.getOrDefault(emptyList())
@@ -74,6 +115,9 @@ class AssistantEngine @Inject constructor(
         }
         hidden = settings.current().hideAmounts
         val reply = runCatching { run(intent, fromWatch) }.getOrElse { Reply("Sorry, that didn't work: ${it.message ?: "unknown error"}") }
+        lastIntent = intent
+        history.addLast(input to reply.text)
+        while (history.size > 6) history.removeFirst()
         return if (usedModel) reply.copy(usedModel = true) else reply
     }
 
@@ -98,7 +142,8 @@ class AssistantEngine @Inject constructor(
     private suspend fun run(intent: Intent, fromWatch: Boolean): Reply = when (intent) {
         is Intent.Help -> Reply(
             "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
-                "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\".",
+                "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\", \"will it rain tomorrow\", " +
+                "\"local news\", \"navigate to the airport\", \"nearest petrol pump\".",
         )
         is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
         is Intent.Spend -> spend(intent)
@@ -191,6 +236,29 @@ class AssistantEngine @Inject constructor(
                 else { home.runScene(m.first.id); Reply("Ran ${m.first.name}.") }
             }
         }
+        is Intent.Weather -> {
+            val w = world.weather(intent.place)
+            when {
+                w != null -> Reply(OpenMeteo.answer(w.forecast, w.place ?: intent.place, intent.days) { d ->
+                    LocalDate.parse(d).let { if (it == LocalDate.now()) "Today" else it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) }
+                })
+                intent.place == null && !world.hasLocationPermission() && voice.prefs.first().homeCity == null ->
+                    Reply("I need your location for the weather. Allow location, or set your city, in Settings > Assistant.", route = "settings")
+                else -> Reply("I couldn't get the weather right now. Check the internet connection.")
+            }
+        }
+        is Intent.News -> {
+            val (label, items) = world.news(intent.scope, intent.topic)
+            Reply(GoogleNews.answer(items, label), links = items.take(8).map { it.title to it.link })
+        }
+        is Intent.Directions -> Reply(
+            "Opening directions to ${intent.destination} in Google Maps.",
+            launch = "google.navigation:q=" + android.net.Uri.encode(intent.destination),
+        )
+        is Intent.Nearby -> Reply(
+            "Showing ${intent.what} near you in Google Maps.",
+            launch = "geo:0,0?q=" + android.net.Uri.encode(intent.what),
+        )
         is Intent.Open -> open(intent.text)
     }
 
@@ -297,10 +365,13 @@ class AssistantEngine @Inject constructor(
     private suspend fun open(text: String): Reply {
         val context = contextSummary()
         val owner = settings.current().userName.ifBlank { "the owner" }
+        val me = voice.prefs.first().name
+        val convo = history.joinToString("\n") { (q, a) -> "Person: $q\n$me: ${a.take(300)}" }
         val answer = nano.generate(
             """
-            You are Friday, a private assistant on $owner's phone. Answer in one to three short sentences using only the data below.
-            If the data doesn't answer the question, say so briefly. Amounts are in Indian rupees.
+            You are $me, a private assistant on $owner's phone.
+            ${if (convo.isNotBlank()) "Conversation so far:\n$convo\n" else ""} Answer in one to three short sentences.
+            For the person's money, health and home use only the data below; for general questions answer from your own knowledge, and say so if unsure. Amounts are in Indian rupees.
             Data:
             $context
             Question: $text

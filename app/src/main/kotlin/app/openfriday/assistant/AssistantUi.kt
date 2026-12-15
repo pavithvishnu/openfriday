@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AssistChip
@@ -65,13 +66,21 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 
-data class ChatLine(val fromMe: Boolean, val text: String, val route: String? = null, val confirm: AssistantEngine.PendingAction? = null, val model: Boolean = false)
+data class ChatLine(
+    val fromMe: Boolean,
+    val text: String,
+    val route: String? = null,
+    val confirm: AssistantEngine.PendingAction? = null,
+    val model: Boolean = false,
+    val links: List<Pair<String, String>> = emptyList(),
+)
 
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
@@ -81,16 +90,38 @@ class AssistantViewModel @Inject constructor(
     val nano: GeminiNano,
     private val settings: app.openfriday.core.settings.SettingsRepository,
 ) : ViewModel() {
-    val lines = MutableStateFlow(listOf(ChatLine(false, greeting(""))))
+    val lines = MutableStateFlow(listOf(ChatLine(false, greeting("", "Friday"))))
     val thinking = MutableStateFlow(false)
     val speak = voice.prefs.map { it.speakReplies }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val assistantName = voice.prefs.map { it.name }.stateIn(viewModelScope, SharingStarted.Eagerly, "Friday")
+    /** Intent URIs to open (Google Maps), for the screen to launch. */
+    val launches = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    private val historyFile = java.io.File(context.filesDir, "assistant_chat.txt")
 
     init {
         viewModelScope.launch {
             val name = settings.current().userName
-            if (lines.value.size == 1) lines.value = listOf(ChatLine(false, greeting(name)))
+            val me = voice.prefs.first().name
+            val saved = restore()
+            lines.value = listOf(ChatLine(false, greeting(name, me))) + saved
             nano.check(); nano.warmup()
         }
+    }
+
+    /** Keeps the last 40 lines between visits, so the conversation can continue. */
+    private fun persist() = runCatching {
+        historyFile.writeText(lines.value.drop(1).takeLast(40).joinToString("\u001e") { (if (it.fromMe) "Q" else "A") + it.text })
+    }
+
+    private fun restore(): List<ChatLine> = runCatching {
+        if (!historyFile.exists()) return emptyList()
+        historyFile.readText().split("\u001e").filter { it.length > 1 }.map { ChatLine(it[0] == 'Q', it.substring(1)) }
+    }.getOrDefault(emptyList())
+
+    fun newChat() = viewModelScope.launch {
+        engine.reset()
+        historyFile.delete()
+        lines.value = listOf(ChatLine(false, greeting(settings.current().userName, voice.prefs.first().name)))
     }
 
     fun send(text: String, spoken: Boolean = false) {
@@ -100,10 +131,22 @@ class AssistantViewModel @Inject constructor(
             thinking.value = true
             val r = engine.handle(text)
             thinking.value = false
-            lines.value = lines.value + ChatLine(false, r.text, r.route, r.confirm, r.usedModel)
-            if (spoken && speak.value) voice.speak(r.text.take(400))
+            lines.value = lines.value + ChatLine(false, r.text, r.route, r.confirm, r.usedModel, r.links)
+            persist()
+            r.launch?.let { launches.tryEmit(it) }
+            if (spoken) {
+                if (speak.value) voice.speakAndWait(r.text.take(400))
+                // Conversation mode: listen again for a follow-up, unless we just left the app for Maps.
+                if (voice.prefs.first().followUp && r.launch == null && r.confirm == null) {
+                    kotlinx.coroutines.delay(250)
+                    followUp()
+                }
+            }
         }
     }
+
+    /** One more turn; ends quietly when nothing is said. */
+    private fun followUp() = voice.listen { text -> if (!text.isNullOrBlank()) send(text, spoken = true) }
 
     fun confirm(a: AssistantEngine.PendingAction) = viewModelScope.launch {
         val r = engine.confirm(a)
@@ -115,8 +158,8 @@ class AssistantViewModel @Inject constructor(
     fun setSpeak(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.SPEAK] = on }; if (!on) voice.stopSpeaking() }
 }
 
-private fun greeting(name: String) =
-    "Hi${if (name.isBlank()) "" else " $name"}, I'm Friday. Ask about spending, investments, health or your devices, or tell me to do something."
+private fun greeting(name: String, me: String) =
+    "Hi${if (name.isBlank()) "" else " $name"}, I'm $me. Ask about spending, investments, health, your devices, the weather or the news, or tell me to do something."
 
 /** The assistant button: tap to type, hold to talk. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -130,7 +173,7 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
     }
 }
 
-private val suggestions = listOf("Budget left", "Spent this week", "Net worth", "How did I sleep", "Bills due", "Turn off all lights")
+private val suggestions = listOf("Weather", "Top news", "Local news", "Budget left", "Spent this week", "Net worth", "How did I sleep", "Bills due", "Turn off all lights")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,11 +199,17 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
         onDispose { WakeControl.holds.value -= 1 }
     }
     LaunchedEffect(lines.size) { listState.animateScrollToItem(maxOf(0, lines.size - 1)) }
+    val name by vm.assistantName.collectAsState()
+    LaunchedEffect(Unit) {
+        vm.launches.collect { uri ->
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = { vm.voice.stop(); onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Openfriday", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 Text(
                     when (nanoState) {
                         GeminiNano.State.READY -> "On-device AI ready"
@@ -172,6 +221,7 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 IconButton(onClick = { vm.setSpeak(!speak) }) { Icon(if (speak) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff, "Spoken replies") }
+                IconButton(onClick = { vm.voice.stop(); vm.voice.stopSpeaking(); vm.newChat() }) { Icon(Icons.Outlined.AddComment, "New conversation") }
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 420.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(lines) { l ->
@@ -182,6 +232,14 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                                 .background(if (l.fromMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         )
+                        l.links.take(8).forEach { (title, url) ->
+                            Text(
+                                "↗ $title", maxLines = 2, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 8.dp, top = 4.dp).clickable {
+                                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                                },
+                            )
+                        }
                         Row {
                             l.confirm?.let { a -> TextButton(onClick = { vm.confirm(a) }) { Text("Yes, do it") } }
                             l.route?.let { r -> TextButton(onClick = { onNavigate(r); onDismiss() }) { Text("Open") } }

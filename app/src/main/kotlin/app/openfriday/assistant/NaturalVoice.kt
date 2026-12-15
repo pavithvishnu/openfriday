@@ -137,9 +137,10 @@ class NaturalVoice @Inject constructor(@ApplicationContext private val context: 
             var written = 0
             runCatching {
                 // Sentence by sentence, so speech starts before the whole reply is generated.
-                e.generateWithCallback(clean(text), speaker.coerceIn(0, SPEAKERS.size - 1), speed) { chunk ->
+                val feed = Feed { chunk ->
                     if (stopRequested) 0 else { t.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING); written += chunk.size; 1 }
                 }
+                e.generateWithCallback(clean(text), speaker.coerceIn(0, SPEAKERS.size - 1), speed, feed)
             }
             if (!stopRequested) {
                 // Let the buffer drain before releasing.
@@ -163,6 +164,14 @@ class NaturalVoice @Inject constructor(@ApplicationContext private val context: 
         .replace(Regex("₹\\s?([0-9][0-9,]*(?:\\.[0-9]+)?)")) { m -> m.groupValues[1].replace(",", "") + " rupees" }
         .replace(Regex("(\\d+(?:\\.\\d+)?)\\s?L\\b")) { "${it.groupValues[1]} lakh" }
         .replace(Regex("(\\d+(?:\\.\\d+)?)\\s?Cr\\b")) { "${it.groupValues[1]} crore" }
+
+    /**
+     * The audio callback handed to native code. A named, kept class: native code calls
+     * invoke([F)Ljava/lang/Integer; by name, which R8 renamed when this was an inline lambda.
+     */
+    class Feed(private val onChunk: (FloatArray) -> Int) : (FloatArray) -> Int {
+        override fun invoke(samples: FloatArray): Int = onChunk(samples)
+    }
 
     companion object {
         const val NAME = "kokoro-int8-en-v0_19"

@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -72,6 +74,21 @@ class AssistantSettingsViewModel @Inject constructor(
 
     fun download() = viewModelScope.launch { nano.download() }
     fun setSpeak(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.SPEAK] = on } }
+    fun setFollowUp(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.FOLLOW_UP] = on } }
+    fun setCity(city: String) = viewModelScope.launch { voice.update { if (city.isBlank()) it.remove(VoicePrefs.HOME_CITY) else it[VoicePrefs.HOME_CITY] = city.trim() } }
+
+    /** Sets the assistant's name, which is also the wake word. Restarts listening so the new word is used. */
+    fun setName(name: String) = viewModelScope.launch {
+        val n = name.trim().replace(Regex("\\s+"), " ")
+        voice.update { if (n.isBlank() || n.equals("friday", true)) it.remove(VoicePrefs.NAME) else it[VoicePrefs.NAME] = n }
+        if (WakeControl.running.value) { WakeWordService.stop(context); kotlinx.coroutines.delay(600); WakeWordService.start(context) }
+    }
+
+    /** Words the offline wake-word model can't hear. Empty when all are known or it can't tell. */
+    fun unknownWords(name: String): List<String> = wakeModel.unknownWords(name)
+
+    fun hasLocation(): Boolean = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
     fun disconnectHome() = viewModelScope.launch { home.setToken(null); homeConnected.value = false }
 
     /** Call after the microphone permission is granted. Downloads the spotting model the first time. */
@@ -102,6 +119,69 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm
     val context = LocalContext.current
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r[Manifest.permission.RECORD_AUDIO] == true) vm.enableWake(context)
+    }
+    var locationOk by remember { mutableStateOf(vm.hasLocation()) }
+    val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locationOk = it }
+    var editName by remember { mutableStateOf(false) }
+    var editCity by remember { mutableStateOf(false) }
+
+    ListItem(
+        modifier = Modifier.clickable { editName = true },
+        headlineContent = { Text("Assistant name and wake word") },
+        supportingContent = { Text("“${prefs.name}”. Say “${prefs.name}”, “Hey ${prefs.name}” or “OK ${prefs.name}”.") },
+    )
+    app.openfriday.ui.settings.SwitchRow(
+        "Keep the conversation going",
+        "After answering, ${prefs.name} listens again for a follow-up like “and tomorrow?”",
+        prefs.followUp, vm::setFollowUp,
+    )
+    app.openfriday.ui.settings.SwitchRow(
+        "Use my location",
+        if (locationOk) "Approximate location for local weather and news. Only the city is used."
+        else "For local weather and news. Without it, ${prefs.name} uses your home city.",
+        locationOk,
+    ) { on ->
+        if (on) locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        else runCatching {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    ListItem(
+        modifier = Modifier.clickable { editCity = true },
+        headlineContent = { Text("Home city") },
+        supportingContent = { Text(prefs.homeCity ?: "Not set. Used for weather and local news when location is off.") },
+    )
+    if (editName) {
+        var text by remember { mutableStateOf(prefs.name) }
+        val unknown = remember(text) { vm.unknownWords(text) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editName = false },
+            title = { Text("Assistant name") },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(text, { text = it.take(24) }, singleLine = true, placeholder = { Text("Friday") })
+                    Text(
+                        if (unknown.isNotEmpty()) "The offline listener doesn't know “${unknown.joinToString()}”, so the wake word may not trigger. Try a common English word or name."
+                        else "This is also the wake word. Short, distinct names of two or three syllables work best (Friday, Jarvis, Nova, Max).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (unknown.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.setName(text); editName = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { vm.setName("Friday"); editName = false }) { Text("Reset to Friday") } },
+        )
+    }
+    if (editCity) {
+        var text by remember { mutableStateOf(prefs.homeCity.orEmpty()) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editCity = false },
+            title = { Text("Home city") },
+            text = { androidx.compose.material3.OutlinedTextField(text, { text = it.take(40) }, singleLine = true, placeholder = { Text("e.g. Chennai") }) },
+            confirmButton = { TextButton(onClick = { vm.setCity(text); editCity = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editCity = false }) { Text("Cancel") } },
+        )
     }
 
     ListItem(
@@ -135,12 +215,12 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, vm
             runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
         },
-        headlineContent = { Text("Open Friday without an always-on mic") },
+        headlineContent = { Text("Open ${prefs.name} without an always-on mic") },
         supportingContent = {
-            Text("Recommended. Tap, choose Digital assistant app, then Openfriday. Swipe up from a bottom corner (or hold Home) to talk to Friday. No background listening.")
+            Text("Recommended. Tap, choose Digital assistant app, then Openfriday. Swipe up from a bottom corner (or hold Home) to talk to ${prefs.name}. No background listening.")
         },
     )
-    app.openfriday.ui.settings.SwitchRow("Wake word “Friday”", wakeText, prefs.wakeWord) { on ->
+    app.openfriday.ui.settings.SwitchRow("Wake word “${prefs.name}”", wakeText, prefs.wakeWord) { on ->
         if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
     }
     if (prefs.wakeWord && vm.batteryOptimised()) {
@@ -218,7 +298,8 @@ class VoiceSettingsViewModel @Inject constructor(
     fun setPitch(v: Float) = viewModelScope.launch { voice.update { it[VoicePrefs.PITCH] = v } }
     fun test() = viewModelScope.launch {
         val name = settings.current().userName
-        voice.speak("Hi${if (name.isBlank()) "" else " $name"}, I'm Friday. You have twelve thousand rupees left in this month's budget.")
+        val me = voice.prefs.first().name
+        voice.speak("Hi${if (name.isBlank()) "" else " $name"}, I'm $me. You have twelve thousand rupees left in this month's budget.")
     }
 }
 

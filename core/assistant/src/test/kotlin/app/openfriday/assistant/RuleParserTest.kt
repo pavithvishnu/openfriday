@@ -48,4 +48,25 @@ class RuleParserTest {
         assertEquals(Intent.AddExpense(99_00, "coffee"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":99,\"what\":\"coffee\"}", "x"))
         assertEquals(Intent.Open("x"), RuleParser.fromLlm("sorry", "x"))
     }
+
+    @Test fun weatherNewsMaps() {
+        assertEquals(Intent.Weather(0), p("what's the weather"))
+        assertEquals(Intent.Weather(1), p("will it rain tomorrow?"))
+        assertEquals(Intent.Weather(7, "mumbai"), p("weather in mumbai this week"))
+        assertEquals(Intent.News(NewsScope.TOP), p("what's the latest news"))
+        assertEquals(Intent.News(NewsScope.LOCAL), p("local news"))
+        assertEquals(Intent.News(NewsScope.WORLD), p("international headlines"))
+        assertEquals(Intent.News(NewsScope.NATIONAL), p("national news"))
+        assertEquals(Intent.News(NewsScope.TOPIC, "cricket"), p("news about cricket"))
+        assertEquals(Intent.News(NewsScope.TOPIC, "tech"), p("tech news"))
+        assertEquals(Intent.Directions("airport"), p("navigate to the airport"))
+        assertEquals(Intent.Directions("marina beach"), p("how far is marina beach"))
+        assertEquals(Intent.Nearby("petrol pump"), p("nearest petrol pump"))
+        assertEquals(Intent.Nearby("atm"), p("find an atm near me"))
+    }
+
+    @Test fun customWakeName() {
+        assertEquals(Intent.BudgetLeft, RuleParser.parse("Jarvis, budget left", "jarvis"))
+        assertEquals(Intent.Weather(0), RuleParser.parse("hey jarvis what's the weather", "jarvis"))
+    }
 }

@@ -38,6 +38,12 @@ data class VoicePrefs(
     val rate: Float = 1f,
     val pitch: Float = 1f,
     val wakeWord: Boolean = false,
+    /** The assistant's name, also the wake word. */
+    val name: String = "Friday",
+    /** Keep listening for a follow-up after answering a spoken question. */
+    val followUp: Boolean = true,
+    /** Used for weather and local news when location is off. */
+    val homeCity: String? = null,
 ) {
     companion object {
         val SPEAK = booleanPreferencesKey("speak_replies")
@@ -46,6 +52,9 @@ data class VoicePrefs(
         val RATE = floatPreferencesKey("tts_rate")
         val PITCH = floatPreferencesKey("tts_pitch")
         val WAKE = booleanPreferencesKey("wake_word")
+        val NAME = stringPreferencesKey("assistant_name")
+        val FOLLOW_UP = booleanPreferencesKey("follow_up")
+        val HOME_CITY = stringPreferencesKey("home_city")
     }
 }
 
@@ -78,6 +87,9 @@ class Voice @Inject constructor(
             rate = it[VoicePrefs.RATE] ?: 1f,
             pitch = it[VoicePrefs.PITCH] ?: 1f,
             wakeWord = it[VoicePrefs.WAKE] ?: false,
+            name = it[VoicePrefs.NAME]?.takeIf { n -> n.isNotBlank() } ?: "Friday",
+            followUp = it[VoicePrefs.FOLLOW_UP] ?: true,
+            homeCity = it[VoicePrefs.HOME_CITY]?.takeIf { c -> c.isNotBlank() },
         )
     }
 

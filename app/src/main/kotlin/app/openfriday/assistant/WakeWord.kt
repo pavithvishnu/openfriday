@@ -27,6 +27,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -60,6 +61,16 @@ class WakeModel @Inject constructor(@ApplicationContext private val context: Con
     val state: StateFlow<State> = _state
 
     fun isReady() = File(dir, "am").isDirectory || File(dir, "conf").isDirectory
+
+    private val vocab: Set<String>? by lazy {
+        File(dir, "graph/words.txt").takeIf { it.isFile }?.useLines { l -> l.map { it.substringBefore(' ') }.toHashSet() }
+    }
+
+    /** Words of [phrase] missing from the model's vocabulary. Empty if the model isn't downloaded yet. */
+    fun unknownWords(phrase: String): List<String> {
+        val v = (if (isReady()) vocab else null) ?: return emptyList()
+        return phraseWords(phrase).filter { it !in v }
+    }
     val path: String get() = dir.absolutePath
 
     suspend fun download(): Boolean = withContext(Dispatchers.IO) {
@@ -103,6 +114,7 @@ class WakeModel @Inject constructor(@ApplicationContext private val context: Con
     }
 
     companion object {
+        fun phraseWords(phrase: String) = phrase.lowercase().split(Regex("[^a-z']+")).filter { it.isNotBlank() }
         const val NAME = "vosk-model-small-en-in-0.4"
         const val URL = "https://alphacephei.com/vosk/models/$NAME.zip"
     }
@@ -130,6 +142,8 @@ class WakeWordService : Service() {
     private var spotter: SpeechService? = null
     private var busy = false
     private var holdJob: Job? = null
+    private var wake: List<String> = listOf("friday")
+    private var wakeName = "Friday"
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -140,11 +154,14 @@ class WakeWordService : Service() {
         }
         if (WakeControl.running.value) return START_STICKY
         val ok = runCatching {
-            startForeground(NOTIFICATION_ID, notification("Say “Friday” to ask something"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            startForeground(NOTIFICATION_ID, notification("Listening for your wake word"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         }.isSuccess
         if (!ok || !model.isReady() || !hasMic(this)) { stopSelf(); return START_NOT_STICKY }
         WakeControl.running.value = true
         scope.launch {
+            wakeName = voice.prefs.first().name
+            wake = WakeModel.phraseWords(wakeName).ifEmpty { listOf("friday") }
+            update(idleText())
             vosk = withContext(Dispatchers.IO) { runCatching { Model(model.path) }.getOrNull() }
             if (vosk == null) { stopSelf(); return@launch }
             holdJob = launch {
@@ -158,7 +175,7 @@ class WakeWordService : Service() {
         val m = vosk ?: return
         if (spotter != null) return
         runCatching {
-            val r = Recognizer(m, SAMPLE_RATE, GRAMMAR)
+            val r = Recognizer(m, SAMPLE_RATE, grammar(wake.joinToString(" ")))
             val s = SpeechService(r, SAMPLE_RATE)
             recognizer = r
             spotter = s
@@ -174,7 +191,9 @@ class WakeWordService : Service() {
 
     private fun check(hypothesis: String?) {
         val text = hypothesis?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }.orEmpty()
-        if (text.split(' ').contains("friday") && !busy && WakeControl.holds.value == 0) scope.launch { converse() }
+        val words = text.split(' ')
+        val heard = words.size >= wake.size && words.windowed(wake.size).any { it == wake }
+        if (heard && !busy && WakeControl.holds.value == 0) scope.launch { converse() }
     }
 
     private fun stopSpotting() {
@@ -191,34 +210,48 @@ class WakeWordService : Service() {
             runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70).apply { startTone(ToneGenerator.TONE_PROP_ACK, 180) } }
             delay(250)
             update("Listening…")
-            val question = suspendCancellableCoroutine { c -> voice.listen { if (c.isActive) c.resume(it) } }
-            if (!question.isNullOrBlank()) {
+            // Keep talking while the person follows up (up to 5 turns), like a real conversation.
+            var turns = 0
+            while (turns++ < 5) {
+                val question = suspendCancellableCoroutine { c -> voice.listen { if (c.isActive) c.resume(it) } }
+                if (question.isNullOrBlank() || STOP.containsMatchIn(question.lowercase())) break
                 update("“$question”")
                 val reply = engine.handle(question)
+                reply.launch?.let { uri ->
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { update(reply.text + " Tap to open.", question, uri) }
+                }
                 val text = reply.text + if (reply.confirm != null) " Open Openfriday to confirm." else ""
-                update(text, question)
+                if (reply.launch == null) update(text, question)
                 voice.speakAndWait(text.take(500))
+                if (!voice.prefs.first().followUp || reply.launch != null || reply.confirm != null) break
+                update("Listening for a follow-up…", question)
+                delay(150)
             }
         }
         busy = false
         if (WakeControl.holds.value == 0) startSpotting()
         delay(8000)
-        if (!busy) update("Say “Friday” to ask something")
+        if (!busy) update(idleText())
     }
 
-    private fun update(text: String, question: String? = null) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text, question))
+    private fun idleText() = "Say “$wakeName” to ask something"
+
+    private fun update(text: String, question: String? = null, uri: String? = null) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text, question, uri))
     }
 
-    private fun notification(text: String, question: String? = null): Notification {
+    private fun notification(text: String, question: String? = null, uri: String? = null): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wake word", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while Openfriday listens for “Friday”"
+                description = "Shown while Openfriday listens for its wake word"
             })
         }
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "assistant"),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val target = uri?.let { Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)) }
+            ?: Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "assistant")
+        val open = PendingIntent.getActivity(this, 1, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_assistant)
@@ -248,7 +281,8 @@ class WakeWordService : Service() {
         private const val ACTION_STOP = "app.openfriday.wake.STOP"
         private const val SAMPLE_RATE = 16000f
         /** A tiny grammar so Vosk only decides between the wake word and anything else. */
-        private const val GRAMMAR = "[\"friday\", \"hey friday\", \"ok friday\", \"[unk]\"]"
+        private fun grammar(w: String) = org.json.JSONArray(listOf(w, "hey $w", "ok $w", "[unk]")).toString()
+        private val STOP = Regex("^(stop|cancel|that's all|thats all|no thanks|nothing|bye|thank you|thanks)\\b")
 
         fun hasMic(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
