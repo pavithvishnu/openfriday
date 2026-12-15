@@ -257,4 +257,22 @@ class PriceFeedsTest {
         assertEquals("BRK-B", PriceFeeds.parseYahooSearchUs("""{"quotes":[{"symbol":"BRK-B","quoteType":"EQUITY"}]}"""))
         assertNull(PriceFeeds.parseYahooSearchUs("""{"quotes":[]}"""))
     }
+
+    @Test fun indmoneyUsDollarReport() {
+        val csv = "Holdings Details\nAs Of Date,2026-12-15\n" +
+            "Symbol,Name,Quantity,($) Cost Price,($) Invested Value,($) Market Price,($) Market Value,($) Unrealized Returns,Broker\n" +
+            "AAPL,Apple,0.09113241,273.558,24.93,332.67,30.317,5.387,INDMONEY GLOBAL\n" +
+            "Disclaimer:-"
+        val r = HoldingsImport.parseCsv(csv).single()
+        assertEquals("USD", r.currency)
+        assertEquals("AAPL", r.symbol)
+        assertEquals(24_93L, r.investedPaise)
+        assertEquals(30_32L, r.currentValuePaise)
+        assertEquals(273.558, r.avgPrice!!, 1e-9)
+    }
+
+    @Test fun rupeeReportStaysInr() {
+        val csv = "Stock Name,ISIN,Quantity,Average buy price,Buy value\nReliance Industries,INE002A01018,10,1200.50,12005"
+        assertEquals("INR", HoldingsImport.parseCsv(csv).single().currency)
+    }
 }

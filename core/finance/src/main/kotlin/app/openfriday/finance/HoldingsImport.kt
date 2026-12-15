@@ -22,11 +22,13 @@ object HoldingsImport {
         val investedPaise: Long?,
         val currentValuePaise: Long?,
         val folio: String?,
+        /** "USD" for US-stock exports (INDmoney US, Vested…): amounts are in dollars and tickers have no exchange suffix. */
+        val currency: String = "INR",
     )
 
     private val nameCols = listOf("stock name", "scheme name", "fund name", "company name", "security name", "instrument", "name", "scheme", "stock", "company")
     private val qtyCols = listOf("quantity", "units", "qty", "balance units", "shares", "holding")
-    private val avgCols = listOf("average buy price", "avg. buy price", "avg buy price", "average price", "avg price", "avg. cost", "avg cost", "average cost", "buy avg")
+    private val avgCols = listOf("cost price", "average buy price", "avg. buy price", "avg buy price", "average price", "avg price", "avg. cost", "avg cost", "average cost", "buy avg")
     private val investedCols = listOf("invested value", "buy value", "invested amount", "investment", "invested", "cost value", "total cost")
     private val currentCols = listOf("current value", "closing value", "market value", "present value", "value")
     private val isinCols = listOf("isin")
@@ -43,7 +45,9 @@ object HoldingsImport {
             lower.any { c -> nameCols.any { c == it || c.startsWith(it) } } && lower.any { c -> qtyCols.any { c == it || c.startsWith(it) } }
         }
         if (headerIndex < 0) return emptyList()
-        val header = rows[headerIndex].map { it.trim().lowercase() }
+        val rawHeader = rows[headerIndex].map { it.trim().lowercase() }
+        // Drop currency marks so "($) Invested Value" matches "invested value".
+        val header = rawHeader.map { it.replace(Regex("\\((\\$|usd|₹|inr|rs\\.?)\\)"), "").replace("$", "").trim() }
         fun col(names: List<String>): Int? {
             names.forEach { n -> header.indexOfFirst { it == n }.takeIf { it >= 0 }?.let { return it } }
             names.forEach { n -> header.indexOfFirst { it.startsWith(n) }.takeIf { it >= 0 }?.let { return it } }
@@ -57,6 +61,9 @@ object HoldingsImport {
         val iIsin = col(isinCols)
         val iSym = col(symbolCols)
         val iFolio = col(folioCols)
+        // "($) Market Price", "Value (USD)", or a US broker column mark a dollar report.
+        val usd = rawHeader.any { it.contains("($)") || it.contains("(usd)") || it.contains("usd") || it.startsWith("$") } ||
+            rows.drop(headerIndex + 1).any { r -> r.any { c -> c.trim().uppercase().let { it == "INDMONEY GLOBAL" || it == "VESTED" || it.endsWith("USD") } } }
         val isMf = header.any { it.contains("scheme") || it.contains("folio") || it.contains("units") || it.contains("amc") }
 
         return rows.drop(headerIndex + 1).mapNotNull { r ->
@@ -75,11 +82,12 @@ object HoldingsImport {
                 investedPaise = cell(iInv)?.num()?.let { Math.round(it * 100) },
                 currentValuePaise = cell(iCur)?.num()?.let { Math.round(it * 100) },
                 folio = cell(iFolio),
+                currency = if (usd) "USD" else "INR",
             )
         }
     }
 
-    private fun String.num(): Double? = replace(",", "").replace("₹", "").replace("Rs.", "").trim().toDoubleOrNull()
+    private fun String.num(): Double? = replace(",", "").replace("₹", "").replace("Rs.", "").replace("$", "").trim().toDoubleOrNull()
 
     internal fun splitCsv(line: String): List<String> {
         val out = mutableListOf<String>()

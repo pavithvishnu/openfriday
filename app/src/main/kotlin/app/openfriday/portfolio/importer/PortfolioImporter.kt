@@ -127,11 +127,19 @@ class PortfolioImporter @Inject constructor(
         } else emptyList()
         var added = 0; var updated = 0
         val notes = mutableListOf<String>()
+        // Dollar reports: convert to rupees at today's rate. Live prices replace the file's price on the next refresh.
+        val usdInr = if (rows.any { it.currency == "USD" }) {
+            runCatching { PriceFeeds.parseYahooChart(fetch(PriceFeeds.yahooChartUrl(PriceFeeds.fxSymbol("USD"))))?.price }.getOrNull()
+                ?: FALLBACK_USD_INR.also { notes += "Couldn't get today's dollar rate, so ₹$it per $ was used until prices refresh." }
+        } else 1.0
         db.withTransaction {
             for (row in rows) {
                 val isMf = row.kind == HoldingsImport.Kind.MUTUAL_FUND
                 val isin = row.isin ?: if (isMf) matchScheme(row.name, navs) else null
+                val isUsd = row.currency == "USD"
+                val fx = if (isUsd) usdInr else 1.0
                 val cls = when {
+                    isUsd -> AssetClass.US_STOCK
                     isMf && isDebt(row.name) -> AssetClass.DEBT_FUND
                     isMf -> AssetClass.MUTUAL_FUND
                     isin?.startsWith("INF") == true -> AssetClass.ETF
@@ -139,14 +147,18 @@ class PortfolioImporter @Inject constructor(
                     isin != null && !isin.startsWith("IN") -> AssetClass.US_STOCK
                     else -> AssetClass.STOCK
                 }
-                val invested = row.investedPaise ?: row.avgPrice?.let { Math.round(it * row.quantity * 100) } ?: row.currentValuePaise ?: 0L
+                val invested = Math.round((row.investedPaise ?: row.avgPrice?.let { Math.round(it * row.quantity * 100) } ?: row.currentValuePaise ?: 0L) * fx)
+                // Earlier versions saved dollar rows as Indian stocks ("AAPL.NS"): pick those up and fix them.
                 val existing = isin?.let { dao.byIsin(it, row.folio) } ?: dao.byName(row.name, cls.name)
-                val cv = row.currentValuePaise
+                    ?: if (isUsd) dao.byName(row.name, AssetClass.STOCK.name) else null
+                val cv = row.currentValuePaise?.let { Math.round(it * fx) }
                 val manualPrice = if (isin == null && cv != null) Math.round(cv / 100.0 / row.quantity * PRICE_SCALE) else null
-                val h = (existing ?: HoldingEntity(assetClass = cls.name, name = row.name, platform = "Import"))
+                val fixUs = isUsd && existing != null && existing.assetClass != cls.name
+                val h = (existing ?: HoldingEntity(assetClass = cls.name, name = row.name, platform = if (isUsd) "INDmoney US" else "Import"))
                     .copy(
+                        assetClass = cls.name,
                         isin = isin ?: existing?.isin,
-                        symbol = existing?.symbol ?: row.symbol?.let { if (cls == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
+                        symbol = existing?.symbol?.takeUnless { fixUs } ?: row.symbol?.let { if (cls == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
                         units = row.quantity, investedPaise = invested,
                         avgCost1e4 = Math.round(invested / 100.0 / row.quantity * PRICE_SCALE),
                         folioOrDemat = row.folio ?: existing?.folioOrDemat,
@@ -177,6 +189,8 @@ class PortfolioImporter @Inject constructor(
         "liquid|overnight|money market|gilt|bond|debt|duration|corporate|banking (&|and) psu|credit risk|floater|treasury|income fund|ultra short|low duration|short term|medium term|dynamic bond",
         RegexOption.IGNORE_CASE,
     ).containsMatchIn(name)
+
+    private companion object { const val FALLBACK_USD_INR = 90.0 }
 
     private fun fetch(url: String): String = OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
 }
