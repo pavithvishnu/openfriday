@@ -1,5 +1,6 @@
 package app.openfriday.assistant
 
+import app.openfriday.portfolio.data.priceKey
 import app.openfriday.brief.MorningBriefBuilder
 import app.openfriday.core.TimeRange
 import app.openfriday.core.db.BudgetDao
@@ -60,6 +61,9 @@ class AssistantEngine @Inject constructor(
     private val tasks: app.openfriday.life.TaskReminders,
     private val renewals: app.openfriday.life.Renewals,
     private val reports: app.openfriday.report.MonthlyReports,
+    private val splits: app.openfriday.life.Splits,
+    private val goalTracker: app.openfriday.portfolio.data.GoalTracker,
+    private val portfolioDao: app.openfriday.core.db.PortfolioDao,
     private val lifeDao: app.openfriday.core.db.LifeDao,
     private val routines: app.openfriday.life.Routines,
 ) {
@@ -153,7 +157,7 @@ class AssistantEngine @Inject constructor(
             "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
                 "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\", \"will it rain tomorrow\", " +
                 "\"local news\", \"navigate to the airport\", \"nearest petrol pump\", \"play lofi on Spotify\", \"open WhatsApp\", " +
-                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\", \"any renewals coming up\", \"monthly report\".",
+                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\", \"any renewals coming up\", \"monthly report\", \"split 1200 with Ravi and Anu\", \"who owes me\", \"alert me when nifty drops 2%\", \"how are my goals\".",
         )
         is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
         is Intent.Spend -> spend(intent)
@@ -187,6 +191,46 @@ class AssistantEngine @Inject constructor(
             else Reply("Due soon: " + due.joinToString("; ") { b ->
                 b.name + (b.amountPaise?.let { " ${Money.formatInr(it, false)}" } ?: "") + " on " + java.time.Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).format(dayFmt)
             } + ".", route = "bills")
+        }
+        is Intent.Goals -> {
+            val list = goalTracker.progress()
+            if (list.isEmpty()) Reply("No goals yet. Add one in Invest → Goals and link holdings to it.", route = "goals")
+            else { val hide = settings.current().hideAmounts; Reply(list.joinToString(" ") { app.openfriday.portfolio.data.GoalTracker.describe(it, hide) }, route = "goals") }
+        }
+        is Intent.ListPriceAlerts -> {
+            val list = portfolioDao.allAlerts().filter { it.enabled }
+            if (list.isEmpty()) Reply("No price alerts. Try \"alert me when nifty drops 2%\".", route = "alerts")
+            else Reply(list.joinToString("; ") { alertText(it.label, it.kind, it.value) } + ".", route = "alerts")
+        }
+        is Intent.PriceAlert -> {
+            val a = intent.asset.lowercase()
+            val preset = when {
+                Regex("bank ?nifty|nifty bank").containsMatchIn(a) -> "^NSEBANK" to "Bank Nifty"
+                "nifty" in a -> "^NSEI" to "Nifty 50"
+                "sensex" in a -> "^BSESN" to "Sensex"
+                "gold" in a -> app.openfriday.finance.PriceFeeds.GOLD_SYMBOL to "Gold (₹/g)"
+                Regex("bitcoin|btc").containsMatchIn(a) -> "BTC-INR" to "Bitcoin"
+                else -> null
+            }
+            val target = preset ?: portfolioDao.allHoldings().filter { !it.closed }
+                .firstOrNull { it.name.lowercase().contains(a) || it.symbol?.lowercase()?.startsWith(a) == true }
+                ?.let { h -> h.priceKey()?.let { it to h.name } }
+            if (target == null) Reply("I couldn't find ${intent.asset}. I can watch Nifty, Sensex, Bank Nifty, gold, bitcoin or any of your holdings.", route = "alerts")
+            else {
+                portfolioDao.insertAlert(app.openfriday.core.db.PriceAlertEntity(symbol = target.first, label = target.second, kind = intent.kind, value = intent.value))
+                Reply("Okay, I'll tell you when " + alertText(target.second, intent.kind, intent.value) + ". I check at each price refresh.", route = "alerts")
+            }
+        }
+        is Intent.Split -> {
+            val share = splits.splitEqually(intent.amountPaise, intent.people, intent.what, null)
+            val names = intent.people.joinToString(" and ") { it.replaceFirstChar(Char::uppercase) }
+            Reply("Done. $names owe${if (intent.people.size == 1) "s" else ""} you ${Money.formatInr(share, false)}" +
+                (if (intent.people.size > 1) " each" else "") + ". Open Split expenses to send a UPI request.", route = "splits")
+        }
+        is Intent.WhoOwes -> {
+            val b = splits.balances()
+            if (b.isEmpty()) Reply("You're all settled up.", route = "splits")
+            else Reply(b.take(5).joinToString("; ") { if (it.paise > 0) "${it.person} owes you ${Money.formatInr(it.paise, false)}" else "you owe ${it.person} ${Money.formatInr(-it.paise, false)}" } + ".", route = "splits")
         }
         is Intent.MonthReport -> {
             val m = java.time.YearMonth.now(TimeRange.zone).let { if (intent.lastMonth) it.minusMonths(1) else it }
@@ -550,5 +594,15 @@ class AssistantEngine @Inject constructor(
             else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
             context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }.isSuccess
+    }
+}
+
+private fun alertText(label: String, kind: String, value: Double): String {
+    val v = if (value % 1.0 == 0.0) "%,.0f".format(value) else "%,.2f".format(value)
+    return when (kind) {
+        "DROP_PCT_DAY" -> "$label drops $v% in a day"
+        "RISE_PCT_DAY" -> "$label rises $v% in a day"
+        "ABOVE" -> "$label goes above $v"
+        else -> "$label goes below $v"
     }
 }

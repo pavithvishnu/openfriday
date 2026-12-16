@@ -86,6 +86,7 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
     var showDate by rememberSaveable { mutableStateOf(false) }
     var showTime by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var splitting by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(loaded) {
         val l = loaded ?: return@LaunchedEffect
@@ -113,7 +114,10 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
             TopAppBar(
                 title = { Text(if (isEdit) "Transaction" else "Add expense") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { if (isEdit) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") } },
+                actions = {
+                    if (isEdit && loaded?.tx?.direction == "DEBIT") TextButton(onClick = { splitting = true }) { Text("Split") }
+                    if (isEdit) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") }
+                },
             )
         },
     ) { padding ->
@@ -212,6 +216,11 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
             dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } },
             text = { TimePicker(state) },
         )
+    }
+    if (splitting) {
+        loaded?.let { l ->
+            app.openfriday.life.SplitDialog(onDismiss = { splitting = false }, totalPaise = l.tx.amountPaise, note = l.merchantName, transactionId = l.tx.id)
+        }
     }
     if (confirmDelete) {
         AlertDialog(

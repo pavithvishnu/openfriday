@@ -163,6 +163,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             }
             composable("budgets") { BudgetsScreen(onBack = { nav.popBackStack() }) }
             composable("bills") { BillsScreen(onBack = { nav.popBackStack() }, onRenewals = { nav.navigate("renewals") }) }
+            composable("splits") { app.openfriday.life.SplitsScreen(nav) }
             composable("month_report") { app.openfriday.report.MonthlyReportScreen(nav) }
             composable("renewals") { app.openfriday.life.RenewalsScreen(nav) }
             composable("accounts") { AccountsScreen(onBack = { nav.popBackStack() }) }

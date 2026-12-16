@@ -45,6 +45,7 @@ class TransactionIngestor @Inject constructor(
     private val notifier: Notifier,
     private val watch: app.openfriday.wear.WatchSync,
     private val renewals: app.openfriday.life.Renewals,
+    private val splits: app.openfriday.life.Splits,
 ) {
     private val mutex = Mutex()
 
@@ -223,6 +224,7 @@ class TransactionIngestor @Inject constructor(
                 route = "transaction/$id", actionLabel = "Change category", actionRoute = "transaction/$id",
             )
         }
+        if (tx.direction == "CREDIT") runCatching { splits.onCredit(merchantName ?: tx.upiId, tx.amountPaise) }
         if (tx.direction != "DEBIT" || tx.isTransfer || category?.isSpending == false) return
 
         checkBudgets(tx, category?.id, s.hideAmounts)

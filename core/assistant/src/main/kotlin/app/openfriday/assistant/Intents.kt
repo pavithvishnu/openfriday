@@ -23,6 +23,12 @@ sealed interface Intent {
     data class Holding(val name: String) : Intent
     data object BillsDue : Intent
     data object Renewals : Intent
+    data object WhoOwes : Intent
+    data object Goals : Intent
+    data object ListPriceAlerts : Intent
+    /** [kind] is DROP_PCT_DAY, RISE_PCT_DAY, ABOVE or BELOW. */
+    data class PriceAlert(val asset: String, val kind: String, val value: Double) : Intent
+    data class Split(val amountPaise: Long, val people: List<String>, val what: String?) : Intent
     data class MonthReport(val lastMonth: Boolean) : Intent
     data object Sleep : Intent
     data object Steps : Intent
@@ -92,6 +98,21 @@ object RuleParser {
             val what = (found?.rest ?: body).replace(Regex("""^(?:to|that|about|for)\s+"""), "").replace(Regex("""\s+(?:to|for)$"""), "")
                 .replace(Regex("""^(?:to|that|about)\s+"""), "").trim()
             return Intent.Remind(what.ifBlank { "Reminder" }, found?.at)
+        }
+
+        // Price alerts: "alert me when nifty drops 2%"
+        Regex("""^(?:(?:alert|notify|warn|ping) me )?(?:when|if) (.+?) (drops?|falls?|goes down|rises?|goes up|jumps?|goes above|crosses|goes over|goes below|falls below|drops below|dips below|is above|is below)(?: by| to| below| above)? (?:rs\.? ?|₹ ?)?([0-9][0-9,]*(?:\.[0-9]+)?) ?(%|percent)?""").find(t)?.let { m ->
+            val verb = m.groupValues[2]
+            val v = m.groupValues[3].replace(",", "").toDoubleOrNull() ?: return@let
+            val pct = m.groupValues[4].isNotEmpty()
+            val down = Regex("drop|fall|down|below|dip").containsMatchIn(verb)
+            val kind = when {
+                pct && down -> "DROP_PCT_DAY"
+                pct -> "RISE_PCT_DAY"
+                down -> "BELOW"
+                else -> "ABOVE"
+            }
+            return Intent.PriceAlert(m.groupValues[1].removePrefix("the ").trim(), kind, v)
         }
 
         // Calendar: "what's on tomorrow", "my schedule", "any meetings today", "next meeting", "am i free tomorrow"
@@ -214,6 +235,14 @@ object RuleParser {
         if (Regex("last (?:few |[0-9]+ )?(?:transactions|payments)|recent (?:transactions|payments)").containsMatchIn(t)) {
             return Intent.LastTransactions(Regex("[0-9]+").find(t)?.value?.toIntOrNull()?.coerceIn(1, 10) ?: 5)
         }
+        Regex("""^split (?:rs\.? ?|₹ ?)?([0-9][0-9,]*(?:\.[0-9]+)?)(?: rupees| rs)? (?:with|between) (.+?)(?: for (.+))?$""").find(t)?.let { m ->
+            val people = m.groupValues[2].split(Regex(",| and | & ")).map { it.trim().removePrefix("me ").trim() }.filter { it.isNotEmpty() && it != "me" }
+            val paise = (m.groupValues[1].replace(",", "").toDoubleOrNull() ?: 0.0) * 100
+            if (people.isNotEmpty() && paise > 0) return Intent.Split(Math.round(paise), people, m.groupValues[3].ifBlank { null })
+        }
+        if (Regex("^(?:my |show |list )?(?:my )?price alerts$|what alerts do i have").containsMatchIn(t)) return Intent.ListPriceAlerts
+        if (Regex("\\bgoals?\\b").containsMatchIn(t) && !Regex("^(?:set|add|create)").containsMatchIn(t)) return Intent.Goals
+        if (Regex("who owes me|owes me|whom? do i owe|do i owe anyone|my splits|split balance|settle up").containsMatchIn(t)) return Intent.WhoOwes
         if (Regex("(?:monthly|month'?s?) (?:money )?(?:report|summary|review)|how did i do (?:this|last) month|month in review").containsMatchIn(t)) {
             return Intent.MonthReport(lastMonth = "last month" in t || "previous month" in t)
         }

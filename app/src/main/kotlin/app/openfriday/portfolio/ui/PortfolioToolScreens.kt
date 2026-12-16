@@ -160,14 +160,19 @@ fun GoalsScreen(nav: NavController, vm: GoalsViewModel = hiltViewModel()) {
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(progress = { frac.toFloat() }, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(6.dp))
+                        val pace = app.openfriday.portfolio.data.GoalTracker.pace(g, have, LocalDate.now())
                         val sub = buildString {
                             append("${linked.size} holding${if (linked.size == 1) "" else "s"} linked")
-                            g.targetDate?.let { d ->
-                                val months = java.time.temporal.ChronoUnit.MONTHS.between(LocalDate.now(), LocalDate.parse(d)).coerceAtLeast(1)
-                                val gap = g.targetPaise - have
-                                if (gap > 0) append(" · about ${money(gap / months)} a month needed until $d (before returns)")
-                                else append(" · reached")
+                            if (have >= g.targetPaise) append(" · reached")
+                            else if (g.targetDate != null) {
+                                append(" · ${pace.monthsLeft} months left")
+                                pace.monthlyWithReturnPaise?.let { append("\nSIP about ${money(it)} a month at 10% returns (${money(pace.monthlyNoReturnPaise ?: 0)} without)") }
                             }
+                        }
+                        pace.aheadPaise?.takeIf { have < g.targetPaise }?.let { a ->
+                            Text(if (a >= 0) "On track, ${money(a)} ahead" else "${money(-a)} behind where you'd want to be",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (a >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                         }
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

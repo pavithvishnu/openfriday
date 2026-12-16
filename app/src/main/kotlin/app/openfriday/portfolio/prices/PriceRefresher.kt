@@ -170,7 +170,7 @@ class PriceRefresher @Inject constructor(
                     "DROP_PCT_DAY", "RISE_PCT_DAY" -> "${a.label} moved ${"%+.1f".format(change)}% today, now ${"%,.2f".format(last)}."
                     else -> "${a.label} is at ${"%,.2f".format(last)}."
                 }
-                notifier.post(Notifier.Channel.UNUSUAL, (8_000_000 + a.id).toInt(), "Price alert: ${a.label}", text, route = "invest")
+                notifier.post(Notifier.Channel.UNUSUAL, (8_000_000 + a.id).toInt(), "Price alert: ${a.label}", text, route = "alerts")
                 dao.updateAlert(a.copy(lastFiredDate = today))
             }
         }
