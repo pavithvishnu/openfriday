@@ -18,13 +18,21 @@ import javax.inject.Singleton
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
-enum class BriefCard(val label: String) {
-    YESTERDAY("Yesterday's spending"),
-    BUDGET("Budget status"),
-    BILLS("Bills due"),
-    HEALTH("Sleep and readiness"),
-    NET_WORTH("Net worth change"),
-    CALENDAR("Calendar and reminders"),
+enum class BriefCard(val label: String, val description: String) {
+    CALENDAR("Calendar and reminders", "Today's events and reminders"),
+    WEATHER("Weather", "Now, today's high and low, rain chance, air quality"),
+    YESTERDAY("Spending", "What you spent yesterday and on what"),
+    BUDGET("Budget", "This month so far and categories near their limit"),
+    BALANCE("Account balances", "Latest balance seen in bank messages"),
+    BILLS("Bills and renewals", "Anything due in the next few days"),
+    NET_WORTH("Investments", "Net worth and change since the last update"),
+    HEALTH("Health", "Sleep, resting heart rate and readiness"),
+    NEWS("News", "Three top headlines"),
+    ;
+    companion object {
+        /** Added in 0.13.3: switched on for people who had already chosen their cards. */
+        val ADDED_LATER = setOf(WEATHER, BALANCE, NEWS)
+    }
 }
 
 /** Cards on the Today page, in the order they show. */
@@ -77,6 +85,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val briefHour = intPreferencesKey("brief_hour")
         val briefMinute = intPreferencesKey("brief_minute")
         val briefCards = stringSetPreferencesKey("brief_cards")
+        val briefCardsV2 = androidx.datastore.preferences.core.booleanPreferencesKey("brief_cards_v2")
         val notifyNew = booleanPreferencesKey("notify_new_tx")
         val unusual = booleanPreferencesKey("unusual_alerts")
         val billDays = intPreferencesKey("bill_reminder_days")
@@ -108,6 +117,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         briefHour = this[K.briefHour] ?: 7,
         briefMinute = this[K.briefMinute] ?: 30,
         briefCards = this[K.briefCards]?.mapNotNull { n -> BriefCard.entries.firstOrNull { it.name == n } }?.toSet()
+            ?.let { if (this[K.briefCardsV2] == true) it else it + BriefCard.ADDED_LATER }
             ?: BriefCard.entries.toSet(),
         notifyNewTransactions = this[K.notifyNew] ?: true,
         unusualSpendAlerts = this[K.unusual] ?: true,
@@ -127,7 +137,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[K.briefHour] = hour
         it[K.briefMinute] = minute
     }
-    suspend fun setBriefCards(cards: Set<BriefCard>) = context.dataStore.edit { p -> p[K.briefCards] = cards.map { it.name }.toSet() }
+    suspend fun setBriefCards(cards: Set<BriefCard>) = context.dataStore.edit { p -> p[K.briefCards] = cards.map { it.name }.toSet(); p[K.briefCardsV2] = true }
     suspend fun setNotifyNewTransactions(v: Boolean) = context.dataStore.edit { it[K.notifyNew] = v }
     suspend fun setUnusualSpendAlerts(v: Boolean) = context.dataStore.edit { it[K.unusual] = v }
     suspend fun setBillReminderDays(v: Int) = context.dataStore.edit { it[K.billDays] = v }

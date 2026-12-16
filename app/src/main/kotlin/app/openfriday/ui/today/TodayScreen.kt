@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.Surface
@@ -366,6 +368,9 @@ private fun BriefWidget(vm: TodayViewModel) {
 private fun briefIcon(line: String, scheme: androidx.compose.material3.ColorScheme): Pair<ImageVector, Color> {
     val l = line.lowercase()
     return when {
+        l.startsWith("weather") -> Icons.Outlined.WbSunny to TileColors.Sky
+        l.startsWith("news:") -> Icons.Outlined.Newspaper to TileColors.Red
+        l.startsWith("balances") -> Icons.Outlined.AccountBalance to TileColors.Teal
         l.startsWith("calendar") || l.startsWith("today:") -> Icons.Outlined.Event to TileColors.Blue
         l.startsWith("yesterday") -> Icons.Outlined.AccountBalanceWallet to TileColors.Purple
         l.startsWith("this month") || "budget" in l -> Icons.Outlined.PieChart to TileColors.Gold

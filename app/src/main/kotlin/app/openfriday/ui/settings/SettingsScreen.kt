@@ -110,8 +110,10 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     headlineContent = { Text("Time") },
                     supportingContent = { Text(briefTimeLabel(s.briefHour, s.briefMinute)) },
                 )
-                FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BriefCard.entries.forEach { c -> FilterChip(c in s.briefCards, { vm.toggleBriefCard(c) }, label = { Text(c.label) }) }
+            }
+            app.openfriday.ui.common.Group("What's in my brief") {
+                BriefCard.entries.forEach { c ->
+                    SwitchRow(c.label, c.description, c in s.briefCards) { vm.toggleBriefCard(c) }
                 }
             }
             app.openfriday.ui.common.Group("Alerts") {
