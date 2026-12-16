@@ -22,6 +22,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var tasks: app.openfriday.life.TaskReminders
     @Inject lateinit var water: app.openfriday.health.reminders.WaterReminders
     @Inject lateinit var places: app.openfriday.life.Places
+    @Inject lateinit var cameras: app.openfriday.home.camera.Cameras
     @Inject lateinit var routines: app.openfriday.life.Routines
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -35,6 +36,7 @@ class BootReceiver : BroadcastReceiver() {
                 tasks.rescheduleAll()
                 water.schedule()
                 places.rearm()
+                runCatching { cameras.syncService() }
                 runCatching { routines.rearm() }
             } finally {
                 pending.finish()

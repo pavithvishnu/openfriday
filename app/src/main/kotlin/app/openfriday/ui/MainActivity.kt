@@ -27,6 +27,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var settingsRepo: SettingsRepository
     @Inject lateinit var voice: app.openfriday.assistant.Voice
     @Inject lateinit var wakeModel: app.openfriday.assistant.WakeModel
+    @Inject lateinit var cameras: app.openfriday.home.camera.Cameras
 
     /** A screen to open, from a notification, the widget or the quick settings tile. */
     private val pendingRoute = MutableStateFlow<String?>(null)
@@ -62,6 +63,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { cameras.syncService() }
         // The wake word can only start its microphone while the app is visible (also after a reboot).
         lifecycleScope.launch {
             if (voice.prefs.first().wakeWord && wakeModel.isReady() && app.openfriday.assistant.WakeWordService.hasMic(this@MainActivity)) {

@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- Health Connect (phase 4) -->
@@ -62,6 +64,7 @@
     </queries>
 
     <application
+        android:networkSecurityConfig="@xml/network_security_config"
         android:name=".OpenfridayApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -271,6 +274,10 @@
         <receiver
             android:name=".life.PlaceReceiver"
             android:exported="false" />
+        <service
+            android:name=".home.camera.CameraMotionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Listens for "Friday" offline while the wake word is on. -->
         <service

@@ -33,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
@@ -133,8 +135,11 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         if (!connected || changeToken) {
-            ConnectCard(Modifier.padding(pad), busy, lastError, onCancel = if (connected) ({ changeToken = false }) else null, onDisconnect = if (connected) ({ vm.disconnect(); changeToken = false }) else null) {
+            Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Box(Modifier.padding(16.dp)) { app.openfriday.home.camera.CamerasSection(nav) }
+            ConnectCard(Modifier, busy, lastError, onCancel = if (connected) ({ changeToken = false }) else null, onDisconnect = if (connected) ({ vm.disconnect(); changeToken = false }) else null) {
                 vm.connect(it); changeToken = false
+            }
             }
             return@Scaffold
         }
@@ -159,6 +164,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                item { app.openfriday.home.camera.CamerasSection(nav) }
                 if (scenes.isNotEmpty()) item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(scenes, key = { it.id }) { sc ->

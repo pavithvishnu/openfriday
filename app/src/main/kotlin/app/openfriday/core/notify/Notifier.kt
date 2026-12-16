@@ -29,6 +29,7 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
         BACKUP("backup", "Backup", NotificationManager.IMPORTANCE_LOW),
         REMINDERS("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH),
         ROUTINES("routines", "Home routines", NotificationManager.IMPORTANCE_LOW),
+        CAMERA("camera", "Camera motion", NotificationManager.IMPORTANCE_HIGH),
     }
 
     fun createChannels() {
