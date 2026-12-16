@@ -145,14 +145,16 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("connections") { app.openfriday.assistant.ConnectionsScreen(nav) }
             composable("gmail_alerts") { app.openfriday.ui.settings.GmailAlertsScreen(onBack = { nav.popBackStack() }) }
             composable("notification_sounds") { app.openfriday.ui.settings.NotificationSoundsScreen(onBack = { nav.popBackStack() }) }
+            composable("scan_receipt") { app.openfriday.expenses.ui.ReceiptScanScreen(nav) }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(
-                "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}",
+                "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}&merchant={merchant}",
                 arguments = listOf(
                     navArgument("amount") { type = NavType.LongType; defaultValue = 0L },
                     navArgument("note") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("at") { type = NavType.LongType; defaultValue = 0L },
                     navArgument("unparsedId") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("merchant") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { TransactionEditScreen(id = 0L, onDone = { nav.popBackStack() }) }
             composable("transaction/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {

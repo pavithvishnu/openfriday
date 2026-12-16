@@ -74,7 +74,7 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
 
     var amount by rememberSaveable { mutableStateOf(if (vm.prefillAmount > 0) (vm.prefillAmount / 100.0).toString().removeSuffix(".0") else "") }
     var direction by rememberSaveable { mutableStateOf("DEBIT") }
-    var merchant by rememberSaveable { mutableStateOf("") }
+    var merchant by rememberSaveable { mutableStateOf(vm.prefillMerchant ?: "") }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var at by rememberSaveable { mutableLongStateOf(if (vm.prefillAt > 0) vm.prefillAt else System.currentTimeMillis()) }
     var note by rememberSaveable { mutableStateOf(vm.prefillNote ?: "") }

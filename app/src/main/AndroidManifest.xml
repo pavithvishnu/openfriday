@@ -73,6 +73,14 @@
         android:theme="@style/Theme.Openfriday"
         tools:targetApi="36">
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="app.openfriday.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"

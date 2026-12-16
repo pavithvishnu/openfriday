@@ -87,6 +87,7 @@ wear-compose-navigation = { module = "androidx.wear.compose:compose-navigation",
 wear-complications-source = { module = "androidx.wear.watchface:watchface-complications-data-source-ktx", version.ref = "complications" }
 concurrent-futures = { module = "androidx.concurrent:concurrent-futures-ktx", version.ref = "concurrentFutures" }
 mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitGenai" }
+mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
 vosk-android = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
 sherpa-onnx = { module = "com.k2fsa:sherpa-onnx", version.ref = "sherpaOnnx" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }

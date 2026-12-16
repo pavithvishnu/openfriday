@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -86,6 +87,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
     val rows by vm.rows.collectAsState()
     val budget by vm.overallBudget.collectAsState()
     val unparsed by vm.unparsedCount.collectAsState()
+    val insights by vm.insights.collectAsState()
     var menu by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -97,6 +99,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     IconButton(onClick = vm::toggleHide) {
                         Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts")
                     }
+                    IconButton(onClick = { nav.navigate("scan_receipt") }) { Icon(Icons.Outlined.CameraAlt, "Scan a bill") }
                     IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
                     BadgedBox(badge = { if (unparsed > 0) Badge { Text("$unparsed") } }) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
@@ -151,6 +154,16 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                         DailyBars(month, byDay, Color.White, divider = false)
                     }
                     MoneyShortcuts(nav)
+                    if (insights.isNotEmpty()) app.openfriday.ui.common.Tile(Modifier.fillMaxWidth(), title = "Insights", color = app.openfriday.ui.common.TileColors.Teal,
+                        art = Icons.Outlined.Insights) {
+                        insights.forEach { i ->
+                            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                                Text(if (i.up) "▲" else "▼", Modifier.padding(end = 8.dp, top = 1.dp), style = MaterialTheme.typography.labelMedium)
+                                Text(if (app.openfriday.ui.common.LocalHideAmounts.current) i.text.replace(Regex("₹[\\d,]+"), "₹•••") else i.text,
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
                     if (byCategory.isNotEmpty()) SectionCard("By category", onClick = { nav.navigate("budgets") }) {
                         CategoryBreakdown(byCategory)
                     }

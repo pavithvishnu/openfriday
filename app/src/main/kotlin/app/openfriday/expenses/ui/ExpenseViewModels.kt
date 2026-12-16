@@ -54,6 +54,21 @@ class MoneyViewModel @Inject constructor(
     val overallBudget = budgets.observeAll().map { all -> all.firstOrNull { it.categoryId == null }?.limitPaise }.state(this, null)
     val unparsedCount = unparsed.observeCount().state(this, 0)
 
+    /** What changed versus last month: the same days of last month while the month is still running. */
+    val insights = byCategory.map { _ ->
+        val m = month.value
+        val cur = TimeRange.month(m)
+        val prev = TimeRange.month(m.minusMonths(1))
+        val now = System.currentTimeMillis()
+        val running = now < cur.last
+        val end = if (running) now else cur.last
+        val prevEnd = if (running) minOf(prev.last, prev.first + (now - cur.first)) else prev.last
+        fun toMap(l: List<app.openfriday.core.db.CategoryTotal>) = l.groupBy { it.name ?: "Other" }.mapValues { (_, v) -> v.sumOf { it.totalPaise } }
+        app.openfriday.finance.SpendInsights.compare(
+            toMap(transactions.byCategory(cur.first, end)), toMap(transactions.byCategory(prev.first, prevEnd)),
+        )
+    }.state(this, emptyList())
+
     fun previousMonth() { month.value = month.value.minusMonths(1) }
     fun nextMonth() { if (month.value < YearMonth.now(TimeRange.zone)) month.value = month.value.plusMonths(1) }
 }
@@ -72,6 +87,7 @@ class TransactionEditViewModel @Inject constructor(
     val prefillAmount: Long = savedState.get<Long>("amount") ?: 0L
     val prefillNote: String? = savedState.get<String>("note")
     val prefillAt: Long = savedState.get<Long>("at") ?: 0L
+    val prefillMerchant: String? = savedState.get<String>("merchant")
     private val unparsedId: Long = savedState.get<Long>("unparsedId") ?: 0L
 
     val categories = categories.observeAll().state(this, emptyList())

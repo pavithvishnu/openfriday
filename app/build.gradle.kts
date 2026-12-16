@@ -88,6 +88,7 @@ dependencies {
     implementation(project(":core:home"))
     implementation(project(":core:assistant"))
     implementation(libs.mlkit.genai.prompt)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.vosk.android)
     implementation(libs.sherpa.onnx) { artifact { type = "aar" } }
     implementation(libs.commons.compress)
