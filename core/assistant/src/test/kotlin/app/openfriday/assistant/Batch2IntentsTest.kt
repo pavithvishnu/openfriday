@@ -41,3 +41,14 @@ class Batch3IntentsTest {
         assertEquals(Intent.Goals, p("how are my goals doing"))
     }
 }
+
+class WebSearchIntentTest {
+    private fun p(s: String) = RuleParser.parse(s, "Friday")
+
+    @Test fun webSearch() {
+        assertEquals(Intent.WebSearch("ipl auction date"), p("search the web for IPL auction date"))
+        assertEquals(Intent.WebSearch("best biryani in koramangala"), p("google best biryani in Koramangala"))
+        assertEquals(Intent.WebSearch("petrol price in bangalore"), p("look up petrol price in Bangalore"))
+        assertEquals(Intent.WebSearch("the new iphone launch"), p("check the new iphone launch on the internet"))
+    }
+}

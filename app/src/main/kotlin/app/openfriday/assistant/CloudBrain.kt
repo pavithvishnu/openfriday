@@ -46,7 +46,7 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
         companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
     }
 
-    data class Result(val text: String, val toolsUsed: List<String>)
+    data class Result(val text: String, val toolsUsed: List<String>, val sources: List<Pair<String, String>> = emptyList())
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
@@ -84,12 +84,16 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
         history.forEach { (q, a) -> contents += content("user", q); contents += content("model", a) }
         contents += content("user", input)
         val used = mutableListOf<String>()
+        val sources = mutableListOf<Pair<String, String>>()
         repeat(MAX_STEPS) {
             val body = buildJsonObject {
                 put("systemInstruction", buildJsonObject { put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) }) })
                 put("contents", JsonArray(contents))
-                if (tools.isNotEmpty()) put("tools", buildJsonArray {
-                    add(buildJsonObject {
+                put("tools", buildJsonArray {
+                    if (tools.isEmpty()) {
+                        // Live answers from Google Search. Only the question and recent chat are sent.
+                        add(buildJsonObject { put("google_search", buildJsonObject { }) })
+                    } else add(buildJsonObject {
                         put("functionDeclarations", buildJsonArray {
                             tools.forEach { t ->
                                 add(buildJsonObject {
@@ -98,6 +102,13 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
                                     put("parametersJsonSchema", t.tool.inputSchema)
                                 })
                             }
+                            add(buildJsonObject {
+                                put("name", WEB_SEARCH)
+                                put("description", "Search the web with Google for current facts, news, prices, scores, opening hours and anything recent.")
+                                put("parametersJsonSchema", json.parseToJsonElement(
+                                    """{"type":"object","properties":{"query":{"type":"string","description":"What to search for"}},"required":["query"]}"""
+                                ))
+                            })
                         })
                     })
                 })
@@ -116,14 +127,26 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
             val parts = modelContent["parts"]?.jsonArray.orEmpty().map { it.jsonObject }
             val calls = parts.mapNotNull { it["functionCall"]?.jsonObject }
             if (calls.isEmpty()) {
-                return@withContext Result(parts.mapNotNull { p -> p["text"]?.jsonPrimitive?.contentOrNull.takeIf { p["thought"] == null } }.joinToString("").trim(), used)
+                sources += groundingSources(cand)
+                return@withContext Result(parts.mapNotNull { p -> p["text"]?.jsonPrimitive?.contentOrNull.takeIf { p["thought"] == null } }.joinToString("").trim(), used, sources.distinct())
             }
             contents += modelContent // keep it unchanged: Gemini needs its thought signatures back
             val responses = calls.map { fc ->
                 val name = fc["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val args = fc["args"] as? JsonObject ?: JsonObject(emptyMap())
                 val ref = byName[name]
-                val out = if (ref == null) "Unknown tool $name" else { used += ref.tool.name; call(ref, args) }
+                val out = when {
+                    name == WEB_SEARCH -> {
+                        used += "web search"
+                        runCatching {
+                            val r = webSearch(args["query"]?.jsonPrimitive?.contentOrNull ?: input, model)
+                            sources += r.sources
+                            r.text
+                        }.getOrElse { "Error: ${it.message}" }
+                    }
+                    ref == null -> "Unknown tool $name"
+                    else -> { used += ref.tool.name; call(ref, args) }
+                }
                 buildJsonObject {
                     put("functionResponse", buildJsonObject {
                         put("name", name)
@@ -136,6 +159,46 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
         }
         Result("I used several tools but couldn't finish. Try asking in a simpler way.", used)
     }
+
+    fun canSearchWeb() = hasKey(Provider.GEMINI)
+
+    /** One Google-grounded answer from Gemini, with the pages it used. Only [question] is sent. */
+    suspend fun webSearch(question: String, model: String? = null, history: List<Pair<String, String>> = emptyList()): Result = withContext(Dispatchers.IO) {
+        val key = secrets.secret(keyName(Provider.GEMINI)) ?: error("Add a free Gemini API key in Settings → Connections to search the web.")
+        val contents = buildJsonArray {
+            history.takeLast(4).forEach { (q, a) -> add(content("user", q)); add(content("model", a)) }
+            add(content("user", question))
+        }
+        val body = buildJsonObject {
+            put("systemInstruction", buildJsonObject { put("parts", buildJsonArray { add(buildJsonObject {
+                put("text", "Answer from a Google search in two to four short sentences that read well aloud, without markdown. The person is in India; " +
+                    "use rupees and Indian time where it matters. Today is ${java.time.LocalDate.now()}.")
+            }) }) })
+            put("contents", contents)
+            put("tools", buildJsonArray { add(buildJsonObject { put("google_search", buildJsonObject { }) }) })
+        }
+        val m = model?.takeIf { it.startsWith("gemini") } ?: DEFAULT_GEMINI
+        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent")
+            .header("x-goog-api-key", key)
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        val text = http.newCall(req).execute().use { r ->
+            val t = r.body?.string().orEmpty()
+            check(r.isSuccessful) { geminiError(r.code, t) }
+            t
+        }
+        val cand = json.parseToJsonElement(text).jsonObject["candidates"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("Gemini sent no answer")
+        val parts = cand["content"]?.jsonObject?.get("parts")?.jsonArray.orEmpty().map { it.jsonObject }
+        val answer = parts.mapNotNull { p -> p["text"]?.jsonPrimitive?.contentOrNull.takeIf { p["thought"] == null } }.joinToString("").trim()
+        Result(answer.ifBlank { "I couldn't find an answer to that." }, listOf("web search"), groundingSources(cand))
+    }
+
+    /** Titles and links of the pages Google Search grounding used. */
+    private fun groundingSources(cand: JsonObject): List<Pair<String, String>> =
+        cand["groundingMetadata"]?.jsonObject?.get("groundingChunks")?.jsonArray.orEmpty().mapNotNull { c ->
+            val web = c.jsonObject["web"]?.jsonObject ?: return@mapNotNull null
+            val uri = web["uri"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            (web["title"]?.jsonPrimitive?.contentOrNull ?: uri) to uri
+        }.distinctBy { it.second }.take(5)
 
     private fun content(role: String, text: String) = buildJsonObject {
         put("role", role); put("parts", buildJsonArray { add(buildJsonObject { put("text", text) }) })
@@ -230,6 +293,7 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     companion object {
         const val DEFAULT_GEMINI = "gemini-3.8-flash"
         const val DEFAULT_CLAUDE = "claude-opus-5-5"
+        const val WEB_SEARCH = "web_search"
         private const val MAX_STEPS = 6
         private const val MAX_RESULT = 8000
     }

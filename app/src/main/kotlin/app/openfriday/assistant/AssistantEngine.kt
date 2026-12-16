@@ -192,6 +192,12 @@ class AssistantEngine @Inject constructor(
                 b.name + (b.amountPaise?.let { " ${Money.formatInr(it, false)}" } ?: "") + " on " + java.time.Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).format(dayFmt)
             } + ".", route = "bills")
         }
+        is Intent.WebSearch -> {
+            if (!brain.canSearchWeb()) Reply("To search the web, add your free Gemini API key in Settings → Connections. Only your question is sent.", route = "connections")
+            else runCatching { brain.webSearch(intent.query, voice.prefs.first().brainModel, history.toList()) }
+                .map { Reply(it.text, usedModel = true, links = it.sources) }
+                .getOrElse { Reply("Web search failed: ${it.message ?: "unknown error"}") }
+        }
         is Intent.Goals -> {
             val list = goalTracker.progress()
             if (list.isEmpty()) Reply("No goals yet. Add one in Invest → Goals and link holdings to it.", route = "goals")
@@ -541,19 +547,28 @@ class AssistantEngine @Inject constructor(
         val owner = settings.current().userName.ifBlank { "the owner" }
         val tools = runCatching { mcp.allTools() }.getOrDefault(emptyList())
         val system = "You are $me, a voice assistant on $owner's Android phone in India. Reply in one to three short sentences " +
-            "that read well aloud, without markdown. Use the tools when they help; if a tool fails, say what went wrong in plain words. " +
+            "that read well aloud, without markdown. Use the tools when they help, and search the web for anything current; if a tool fails, say what went wrong in plain words. " +
             "Today is ${java.time.LocalDate.now()}."
         return runCatching {
             val r = brain.run(provider, p.brainModel, system, history.toList(), text, tools) { ref, args ->
                 runCatching { mcp.call(ref, args).let { (out, err) -> if (err) "Error: $out" else out } }
                     .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
             }
-            Reply(r.text.ifBlank { "Done." }, usedModel = true)
+            Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources)
         }.getOrElse { Reply("${provider.label} couldn't answer: ${it.message ?: "unknown error"}") }
     }
 
     private suspend fun open(text: String): Reply {
         cloud(text)?.let { return it }
+        // A general question and a Gemini key: answer it from a Google search (only the question is sent).
+        val q = text.lowercase()
+        val general = Regex("^(?:who|what|when|where|which|how|why|is|are|was|were|did|does|do|will|can|latest|current|today'?s)\\b").containsMatchIn(q) &&
+            !Regex("\\b(?:my|mine|me|i|i'm|spent|spend|budget|portfolio|net worth|sleep|steps|heart|bill|salary)\\b").containsMatchIn(q)
+        if (general && brain.canSearchWeb()) {
+            runCatching { brain.webSearch(text, voice.prefs.first().brainModel, history.toList()) }.getOrNull()?.let {
+                return Reply(it.text, usedModel = true, links = it.sources)
+            }
+        }
         val context = contextSummary()
         val owner = settings.current().userName.ifBlank { "the owner" }
         val me = voice.prefs.first().name

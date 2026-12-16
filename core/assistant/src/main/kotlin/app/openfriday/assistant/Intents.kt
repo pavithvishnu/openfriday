@@ -24,6 +24,7 @@ sealed interface Intent {
     data object BillsDue : Intent
     data object Renewals : Intent
     data object WhoOwes : Intent
+    data class WebSearch(val query: String) : Intent
     data object Goals : Intent
     data object ListPriceAlerts : Intent
     /** [kind] is DROP_PCT_DAY, RISE_PCT_DAY, ABOVE or BELOW. */
@@ -100,6 +101,11 @@ object RuleParser {
             return Intent.Remind(what.ifBlank { "Reminder" }, found?.at)
         }
 
+        // Web search: "search the web for …", "google …", "look up …", "… on the internet"
+        if (!Regex("^(?:search|find) (?:my |for my )?(?:transactions?|payments?|expenses?|spending)").containsMatchIn(t)) {
+            Regex("""^(?:search|google|look up|lookup|browse)(?: (?:the )?(?:web|internet|online|google))?(?: for| about)? (.+)$""").find(t)?.let { return Intent.WebSearch(it.groupValues[1].trim()) }
+            Regex("""^(.+?) (?:on|from) (?:the )?(?:internet|web|google)$""").find(t)?.let { return Intent.WebSearch(it.groupValues[1].removePrefix("find ").removePrefix("check ").trim()) }
+        }
         // Price alerts: "alert me when nifty drops 2%"
         Regex("""^(?:(?:alert|notify|warn|ping) me )?(?:when|if) (.+?) (drops?|falls?|goes down|rises?|goes up|jumps?|goes above|crosses|goes over|goes below|falls below|drops below|dips below|is above|is below)(?: by| to| below| above)? (?:rs\.? ?|₹ ?)?([0-9][0-9,]*(?:\.[0-9]+)?) ?(%|percent)?""").find(t)?.let { m ->
             val verb = m.groupValues[2]
