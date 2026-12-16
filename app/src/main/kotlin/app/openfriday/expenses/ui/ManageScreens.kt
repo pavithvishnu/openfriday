@@ -156,7 +156,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BillsScreen(onBack: () -> Unit, vm: BillsViewModel = hiltViewModel()) {
+fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewModel = hiltViewModel()) {
     val bills by vm.bills.collectAsState()
     var adding by remember { mutableStateOf(false) }
 
@@ -168,6 +168,13 @@ fun BillsScreen(onBack: () -> Unit, vm: BillsViewModel = hiltViewModel()) {
                 Text(
                     "Openfriday finds repeating payments by itself and reads credit card due dates from SMS. You get a reminder before each due date.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item {
+                ListItem(
+                    modifier = Modifier.clickable(onClick = onRenewals),
+                    headlineContent = { Text("Renewals") },
+                    supportingContent = { Text("Insurance, PUC, licence and service dates") },
                 )
             }
             if (bills.isEmpty()) item { EmptyState("No bills yet.") }

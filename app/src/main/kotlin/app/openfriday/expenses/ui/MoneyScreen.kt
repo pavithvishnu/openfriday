@@ -89,7 +89,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         listOf(
-                            "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Accounts" to "accounts",
+                            "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Accounts" to "accounts",
                             "Categories and rules" to "categories",
                             (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
                             "Settings" to "settings",

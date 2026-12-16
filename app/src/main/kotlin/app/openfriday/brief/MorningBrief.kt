@@ -60,6 +60,7 @@ class MorningBriefBuilder @Inject constructor(
     private val portfolio: app.openfriday.core.db.PortfolioDao,
     private val calendar: app.openfriday.life.CalendarRepository,
     private val life: app.openfriday.core.db.LifeDao,
+    private val renewals: app.openfriday.life.Renewals,
 ) {
     suspend fun build(settings: AppSettings): BriefComposer.Brief {
         val today = LocalDate.now(TimeRange.zone)
@@ -87,7 +88,11 @@ class MorningBriefBuilder @Inject constructor(
                     over80.map { (b, s) -> BriefComposer.BudgetLine(catNames[b.categoryId] ?: "A category", s, b.limitPaise) }
                 } else emptyList(),
                 billsDueSoon = if (BriefCard.BILLS in settings.briefCards) {
-                    due.map { BriefComposer.BillDue(it.name, it.amountPaise, it.nextDue) }
+                    due.map { BriefComposer.BillDue(it.name, it.amountPaise, it.nextDue) } +
+                        renewals.dueWithin(settings.billReminderDays.coerceAtLeast(3).toLong()).map {
+                            BriefComposer.BillDue(it.title + " renewal", it.amountPaise,
+                                java.time.LocalDate.parse(it.dueDate).atStartOfDay(TimeRange.zone).toInstant().toEpochMilli())
+                        }
                 } else emptyList(),
                 hideAmounts = settings.hideAmounts,
                 zone = TimeRange.zone,

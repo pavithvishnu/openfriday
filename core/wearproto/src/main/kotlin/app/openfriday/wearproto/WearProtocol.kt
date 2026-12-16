@@ -53,6 +53,8 @@ data class WatchSummary(
     val categories: List<WatchCategory> = emptyList(),
     val devices: List<WatchDevice> = emptyList(),
     val scenes: List<WatchScene> = emptyList(),
+    /** Short lines for the next day: events, reminders and renewals, soonest first. */
+    val upNext: List<String> = emptyList(),
 ) {
     val budgetLeftPaise: Long? get() = monthBudgetPaise?.let { it - monthSpentPaise }
 }

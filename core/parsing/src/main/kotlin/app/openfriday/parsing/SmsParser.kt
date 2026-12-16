@@ -5,6 +5,11 @@ package app.openfriday.parsing
  * Only the extracted fields leave this class; the message body is not stored.
  */
 object SmsParser {
+    private val autopayRegex = Regex(
+        "mandate|\\bN?ACH\\b|autopay|auto[- ]?debit|standing instruction|\\bSI\\b|\\bUMRN\\b|e-?NACH|recurring payment",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val opt = setOf(RegexOption.IGNORE_CASE)
 
     private val otpRegex = Regex("\\bOTP\\b|one[- ]time password|verification code|\\bcode is\\b", opt)
@@ -140,6 +145,7 @@ object SmsParser {
                 source = CaptureSource.SMS,
                 origin = sender,
                 selfTransferHint = selfTransferRegex.containsMatchIn(text),
+                autopay = autopayRegex.containsMatchIn(text),
             ),
         )
     }

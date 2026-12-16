@@ -153,6 +153,11 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                 supportingContent = { Text("One-off reminders you set with Friday") },
             )
             ListItem(
+                modifier = Modifier.clickable { nav.navigate("renewals") },
+                headlineContent = { Text("Renewals") },
+                supportingContent = { Text("Insurance, PUC, licence and service dates, read from SMS") },
+            )
+            ListItem(
                 modifier = Modifier.clickable { nav.navigate("gmail_alerts") },
                 headlineContent = { Text("Bank email alerts (Gmail)") },
                 supportingContent = { Text("Catches payments of ₹500 or less, which banks no longer send SMS for") },

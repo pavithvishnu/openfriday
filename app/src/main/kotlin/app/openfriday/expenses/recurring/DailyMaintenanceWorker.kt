@@ -30,12 +30,16 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val notifier: Notifier,
+    private val renewals: app.openfriday.life.Renewals,
+    private val reports: app.openfriday.report.MonthlyReports,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         detectRecurring()
         rollForward()
         remind()
+        runCatching { renewals.scanOnce(); renewals.remind() }
+        runCatching { reports.notifyIfDue() }
         return Result.success()
     }
 

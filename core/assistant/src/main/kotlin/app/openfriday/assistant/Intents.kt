@@ -22,6 +22,8 @@ sealed interface Intent {
     data object NetWorth : Intent
     data class Holding(val name: String) : Intent
     data object BillsDue : Intent
+    data object Renewals : Intent
+    data class MonthReport(val lastMonth: Boolean) : Intent
     data object Sleep : Intent
     data object Steps : Intent
     data object Heart : Intent
@@ -212,6 +214,10 @@ object RuleParser {
         if (Regex("last (?:few |[0-9]+ )?(?:transactions|payments)|recent (?:transactions|payments)").containsMatchIn(t)) {
             return Intent.LastTransactions(Regex("[0-9]+").find(t)?.value?.toIntOrNull()?.coerceIn(1, 10) ?: 5)
         }
+        if (Regex("(?:monthly|month'?s?) (?:money )?(?:report|summary|review)|how did i do (?:this|last) month|month in review").containsMatchIn(t)) {
+            return Intent.MonthReport(lastMonth = "last month" in t || "previous month" in t)
+        }
+        if (Regex("renewals?|expir|\\bpuc\\b|insurance (?:due|renewal)|when (?:does|is) my .{0,30}insurance").containsMatchIn(t)) return Intent.Renewals
         if (Regex("bills?|dues?|emi|subscriptions? due").containsMatchIn(t)) return Intent.BillsDue
         if (Regex("net ?worth|portfolio|investments?|how (?:are|is) my (?:stocks|funds|investments)").containsMatchIn(t)) return Intent.NetWorth
         Regex("""^(?:how is|how's|price of|what's)\s+(.+?)\s+(?:doing|today|price|now)?$""").find(t)?.let { m ->

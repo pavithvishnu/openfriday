@@ -32,6 +32,8 @@ data class ParsedTransaction(
     val origin: String,
     /** True when the message itself says this is a self transfer. */
     val selfTransferHint: Boolean = false,
+    /** True for UPI AutoPay, NACH/ACH, e-mandate and standing instruction debits. */
+    val autopay: Boolean = false,
 )
 
 /** A credit card statement or bill reminder SMS. */

@@ -44,6 +44,7 @@ class TransactionIngestor @Inject constructor(
     private val settings: SettingsRepository,
     private val notifier: Notifier,
     private val watch: app.openfriday.wear.WatchSync,
+    private val renewals: app.openfriday.life.Renewals,
 ) {
     private val mutex = Mutex()
 
@@ -56,8 +57,9 @@ class TransactionIngestor @Inject constructor(
     }
 
     /** [quiet] skips notifications, used when scanning old SMS. */
-    suspend fun onSms(sender: String, body: String, receivedAt: Long, quiet: Boolean = false): Outcome =
-        when (val r = SmsParser.parse(sender, body, receivedAt)) {
+    suspend fun onSms(sender: String, body: String, receivedAt: Long, quiet: Boolean = false): Outcome {
+        runCatching { renewals.onMessage(sender, body, receivedAt, quiet) }
+        return when (val r = SmsParser.parse(sender, body, receivedAt)) {
             is SmsParseResult.Transaction -> ingest(r.tx, quiet)
             is SmsParseResult.Statement -> { onStatement(r.statement); Outcome.Statement }
             SmsParseResult.Unrecognized -> {
@@ -70,6 +72,7 @@ class TransactionIngestor @Inject constructor(
             }
             is SmsParseResult.Ignored -> Outcome.Skipped
         }
+    }
 
     /**
      * Reads every "Not parsed" message again with the current parser: ones that now parse are added, ones that
@@ -157,6 +160,7 @@ class TransactionIngestor @Inject constructor(
                 upiId = p.upiId,
                 isTransfer = decision.isTransfer,
                 origin = p.origin,
+                note = if (p.autopay) "Autopay" else null,
             ),
         )
         return Outcome.Added(id)

@@ -162,7 +162,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
                 TransactionEditScreen(id = it.arguments?.getLong("id") ?: 0L, onDone = { nav.popBackStack() })
             }
             composable("budgets") { BudgetsScreen(onBack = { nav.popBackStack() }) }
-            composable("bills") { BillsScreen(onBack = { nav.popBackStack() }) }
+            composable("bills") { BillsScreen(onBack = { nav.popBackStack() }, onRenewals = { nav.navigate("renewals") }) }
+            composable("month_report") { app.openfriday.report.MonthlyReportScreen(nav) }
+            composable("renewals") { app.openfriday.life.RenewalsScreen(nav) }
             composable("accounts") { AccountsScreen(onBack = { nav.popBackStack() }) }
             composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable("unparsed") { UnparsedScreen(nav) }

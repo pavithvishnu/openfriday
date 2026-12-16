@@ -58,6 +58,8 @@ class AssistantEngine @Inject constructor(
     private val brain: CloudBrain,
     private val calendar: app.openfriday.life.CalendarRepository,
     private val tasks: app.openfriday.life.TaskReminders,
+    private val renewals: app.openfriday.life.Renewals,
+    private val reports: app.openfriday.report.MonthlyReports,
     private val lifeDao: app.openfriday.core.db.LifeDao,
     private val routines: app.openfriday.life.Routines,
 ) {
@@ -151,7 +153,7 @@ class AssistantEngine @Inject constructor(
             "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
                 "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\", \"will it rain tomorrow\", " +
                 "\"local news\", \"navigate to the airport\", \"nearest petrol pump\", \"play lofi on Spotify\", \"open WhatsApp\", " +
-                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\".",
+                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\", \"any renewals coming up\", \"monthly report\".",
         )
         is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
         is Intent.Spend -> spend(intent)
@@ -185,6 +187,19 @@ class AssistantEngine @Inject constructor(
             else Reply("Due soon: " + due.joinToString("; ") { b ->
                 b.name + (b.amountPaise?.let { " ${Money.formatInr(it, false)}" } ?: "") + " on " + java.time.Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).format(dayFmt)
             } + ".", route = "bills")
+        }
+        is Intent.MonthReport -> {
+            val m = java.time.YearMonth.now(TimeRange.zone).let { if (intent.lastMonth) it.minusMonths(1) else it }
+            val r = reports.build(m)
+            Reply(app.openfriday.report.MonthlyReports.monthName(m) + ": " + app.openfriday.report.MonthlyReports.summary(r, settings.current().hideAmounts), route = "month_report")
+        }
+        is Intent.Renewals -> {
+            val due = renewals.dueWithin(60)
+            if (due.isEmpty()) Reply("Nothing expires in the next two months.", route = "renewals")
+            else Reply("Coming up: " + due.joinToString("; ") { r ->
+                val d = java.time.LocalDate.parse(r.dueDate)
+                r.title + (if (d.isBefore(java.time.LocalDate.now())) " expired " else " on ") + app.openfriday.life.Renewals.describe(d)
+            } + ".", route = "renewals")
         }
         is Intent.NetWorth -> {
             val s = portfolio.state()

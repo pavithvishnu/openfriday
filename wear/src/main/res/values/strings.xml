@@ -4,6 +4,9 @@
     <string name="tile_today">Openfriday: Today</string>
     <string name="tile_portfolio">Openfriday: Net worth</string>
     <string name="tile_home">Openfriday: Home</string>
+    <string name="tile_friday">Openfriday: Ask Friday</string>
+    <string name="tile_health">Openfriday: Health</string>
+    <string name="tile_upnext">Openfriday: Up next</string>
     <string name="comp_budget">Budget left</string>
     <string name="comp_networth">Net worth today</string>
     <string name="comp_spent">Spent today</string>
