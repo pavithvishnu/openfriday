@@ -27,6 +27,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -359,13 +361,34 @@ private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore:
 
         // Goal tiles
         val steps = d?.steps ?: 0
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GoalTile(steps.toFloat() / goals.steps, Color(0xFF42A5F5), Icons.AutoMirrored.Outlined.DirectionsWalk,
-                "%,d".format(steps), "of %,d".format(goals.steps), Modifier.weight(1f))
-            GoalTile((d?.sleepMin ?: 0).toFloat() / goals.sleepMin, Color(0xFF7E57C2), Icons.Outlined.Bedtime,
-                d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "${SleepScore.label(it)} · $it" } ?: "sleep", Modifier.weight(1f))
-            GoalTile((water / goals.waterMl).toFloat(), Color(0xFF26C6DA), Icons.Outlined.WaterDrop,
-                "${"%.1f".format(water / 1000)} L", "of ${"%.1f".format(goals.waterMl / 1000.0)} L", Modifier.weight(1f))
+        val T = app.openfriday.ui.common.TileColors
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            app.openfriday.ui.common.TileRow {
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = T.Green, art = Icons.AutoMirrored.Outlined.DirectionsWalk) {
+                    Spacer(Modifier.height(14.dp))
+                    app.openfriday.ui.common.TileValue("%,d".format(steps), "of %,d".format(goals.steps), big = false)
+                    Spacer(Modifier.height(10.dp))
+                    app.openfriday.ui.common.TileBar(steps.toFloat() / goals.steps, Color.White)
+                }
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Sleep", color = T.Indigo, art = Icons.Outlined.Bedtime) {
+                    Spacer(Modifier.height(14.dp))
+                    app.openfriday.ui.common.TileValue(d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "${SleepScore.label(it)} · $it" } ?: "last night", big = false)
+                    Spacer(Modifier.height(10.dp))
+                    app.openfriday.ui.common.TileBar((d?.sleepMin ?: 0).toFloat() / goals.sleepMin, Color.White)
+                }
+            }
+            app.openfriday.ui.common.TileRow {
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Water", color = T.Sky, art = Icons.Outlined.WaterDrop) {
+                    Spacer(Modifier.height(14.dp))
+                    app.openfriday.ui.common.TileValue("${"%.1f".format(water / 1000)} L", "of ${"%.1f".format(goals.waterMl / 1000.0)} L", big = false)
+                    Spacer(Modifier.height(10.dp))
+                    app.openfriday.ui.common.TileBar((water / goals.waterMl).toFloat(), Color.White)
+                }
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Heart", color = T.Pink, art = Icons.Outlined.FavoriteBorder) {
+                    Spacer(Modifier.height(14.dp))
+                    app.openfriday.ui.common.TileValue(d?.restingHr?.let { "$it bpm" } ?: "–", "resting", big = false)
+                }
+            }
         }
 
         // Vitals: only what we actually have.

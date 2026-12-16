@@ -11,8 +11,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val Light = lightColorScheme(primary = Color(0xFF1B5E7A), secondary = Color(0xFFB8860B), tertiary = Color(0xFF2E7D32))
-private val Dark = darkColorScheme(primary = Color(0xFF8FD0EC), secondary = Color(0xFFF2C14E), tertiary = Color(0xFF81C784))
+private val Light = lightColorScheme(
+    primary = Color(0xFF3D6FF2), secondary = Color(0xFFB8860B), tertiary = Color(0xFF8E4FD0),
+    background = Color(0xFFF3F4F8), surface = Color(0xFFF3F4F8),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFAFAFD), surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFECEEF4), surfaceContainerHighest = Color(0xFFE3E6EE),
+)
+
+/** Deep, near-black navy with lifted cards, so the colour tiles stand out (Samsung Health-like). */
+private val Dark = darkColorScheme(
+    primary = Color(0xFF8AB0FF), onPrimary = Color(0xFF0A1A44), primaryContainer = Color(0xFF2A4BB8), onPrimaryContainer = Color(0xFFE3EAFF),
+    secondary = Color(0xFFFFC857), tertiary = Color(0xFFC59BFF), tertiaryContainer = Color(0xFF5B3A9A), onTertiaryContainer = Color(0xFFF1E6FF),
+    secondaryContainer = Color(0xFF2D3446), onSecondaryContainer = Color(0xFFE6EAF5),
+    background = Color(0xFF0B0E14), surface = Color(0xFF0B0E14),
+    surfaceContainerLowest = Color(0xFF07090D), surfaceContainerLow = Color(0xFF12151C), surfaceContainer = Color(0xFF181C24),
+    surfaceContainerHigh = Color(0xFF20252F), surfaceContainerHighest = Color(0xFF2A303C),
+    onSurface = Color(0xFFF1F3F8), onSurfaceVariant = Color(0xFFA9B1C2), outline = Color(0xFF5A6273), outlineVariant = Color(0xFF2E3441),
+)
 
 /** Material 3 with the wallpaper colours (One UI supports dynamic colour). */
 @Composable
@@ -27,11 +42,12 @@ fun OpenfridayTheme(
         app.openfriday.core.settings.ThemeMode.LIGHT -> false
     }
     val context = LocalContext.current
-    val scheme = when {
-        dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> Dark
-        else -> Light
-    }
+    val base = if (dark) Dark else Light
+    // Wallpaper colours tint the accents only; backgrounds and cards keep the deep neutral look.
+    val scheme = if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val d = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        base.copy(primary = d.primary, onPrimary = d.onPrimary, primaryContainer = d.primaryContainer, onPrimaryContainer = d.onPrimaryContainer)
+    } else base
     MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
 }
 

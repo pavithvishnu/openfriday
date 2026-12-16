@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -164,14 +165,14 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                     items(scenes, key = { it.id }) { sc ->
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                            colors = CardDefaults.cardColors(containerColor = app.openfriday.ui.common.TileColors.Gold, contentColor = Color.White),
                             modifier = Modifier.combinedClickable(onClick = { vm.runScene(sc.id, sc.name) }, onLongClick = { vm.toggleSceneFavourite(sc.id, sc.favourite) }),
                         ) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.PlayArrow, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
                                 Spacer(Modifier.width(8.dp))
-                                Text(sc.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                                if (sc.favourite) Icon(Icons.Filled.Star, "Pinned", Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                Text(sc.name, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                if (sc.favourite) Icon(Icons.Filled.Star, "Pinned", Modifier.padding(start = 6.dp).size(16.dp), tint = Color.White)
                             }
                         }
                     }
@@ -299,29 +300,30 @@ private fun DeviceTile(d: DeviceEntity, vm: HomeViewModel, modifier: Modifier, o
     val offline = d.online == false
     val on = Capabilities.isOn(s).takeUnless { offline }
     val scheme = MaterialTheme.colorScheme
-    val bg = when { offline -> scheme.surfaceContainerLow; on == true -> scheme.primaryContainer; else -> scheme.surfaceContainer }
+    val bg = when { offline -> scheme.surfaceContainerLow; on == true -> app.openfriday.ui.common.TileColors.Sky; else -> scheme.surfaceContainer }
+    val fg = if (on == true) Color.White else scheme.onSurface
     Card(
         modifier = modifier.height(116.dp).combinedClickable(onClick = onOpen, onLongClick = { vm.toggleFavourite(d) }),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = bg),
+        colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp).alpha(if (offline) 0.55f else 1f)) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape)
-                        .background(if (on == true) scheme.primary else scheme.surfaceContainerHighest)
+                        .background(if (on == true) Color.White.copy(alpha = 0.25f) else scheme.surfaceContainerHighest)
                         .clickable(enabled = on != null && kind != DeviceKind.LOCK) { vm.send(d, if (on == true) Capabilities.off() else Capabilities.on()) },
                     contentAlignment = Alignment.Center,
-                ) { Icon(kindIcon(kind), if (on == true) "Turn off" else "Turn on", tint = if (on == true) scheme.onPrimary else scheme.onSurfaceVariant) }
+                ) { Icon(kindIcon(kind), if (on == true) "Turn off" else "Turn on", tint = if (on == true) Color.White else scheme.onSurfaceVariant) }
                 Spacer(Modifier.weight(1f))
-                if (d.favourite) Icon(Icons.Filled.Star, "Favourite", Modifier.size(16.dp), tint = scheme.primary)
+                if (d.favourite) Icon(Icons.Filled.Star, "Favourite", Modifier.size(16.dp), tint = if (on == true) Color.White else app.openfriday.ui.common.TileColors.Gold)
             }
             Spacer(Modifier.weight(1f))
             Text(d.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (offline) "Offline" else Capabilities.summary(kind, s).ifBlank { "–" },
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (offline) scheme.error else scheme.onSurfaceVariant,
+                color = if (offline) scheme.error else fg.copy(alpha = 0.75f),
             )
         }
     }

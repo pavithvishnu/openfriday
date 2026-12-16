@@ -45,6 +45,18 @@ import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxHeight
+import app.openfriday.ui.common.Tile
+import app.openfriday.ui.common.TileRow
+import app.openfriday.ui.common.TileColors
+import app.openfriday.ui.common.TileValue
+import app.openfriday.ui.common.TileBar
+import app.openfriday.ui.common.Ring
+import app.openfriday.ui.common.CategoryRail
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
@@ -221,19 +233,32 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
             IconButton(onClick = { customise = true }) { Icon(Icons.Outlined.Tune, "Customise this page") }
             IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
         }
-        if (widgets.isEmpty()) EmptyState("All cards are hidden. Tap the sliders icon to add some back.")
-        widgets.forEach { w ->
-            when (w) {
-                TodayWidget.QUICK_ACTIONS -> QuickActions(nav, vm)
-                TodayWidget.BRIEF -> BriefWidget(vm)
-                TodayWidget.SPENDING -> SpendingWidget(nav, vm)
-                TodayWidget.BILLS -> BillsWidget(nav, vm)
-                TodayWidget.UPCOMING -> UpcomingWidget(nav, vm)
-                TodayWidget.HOME -> HomeWidget(nav, vm)
-                TodayWidget.NET_WORTH -> NetWorthWidget(nav, vm)
-                TodayWidget.HEALTH -> HealthWidget(nav, vm)
-                TodayWidget.RECENT -> RecentWidget(nav, vm)
+        CategoryRail(
+            listOf(
+                Icons.Outlined.GridView to "Overview", Icons.Outlined.AccountBalanceWallet to "Money",
+                Icons.Outlined.ShowChart to "Invest", Icons.Outlined.Home to "Home",
+                Icons.Outlined.FavoriteBorder to "Health", Icons.Outlined.EventNote to "Reminders",
+            ),
+            selected = 0,
+            onSelect = { i -> when (i) { 1 -> nav.switchTab("money"); 2 -> nav.switchTab("invest"); 3 -> nav.switchTab("home"); 4 -> nav.switchTab("health"); 5 -> nav.navigate("my_reminders") } },
+        )
+        val bills by vm.billsDue.collectAsState()
+        val netWorth by vm.netWorth.collectAsState()
+        val visible = widgets.filter { w ->
+            when (w) { TodayWidget.BILLS -> bills.isNotEmpty(); TodayWidget.NET_WORTH -> netWorth != null; else -> true }
+        }
+        if (visible.isEmpty()) EmptyState("All cards are hidden. Tap the sliders icon to add some back.")
+        val half = setOf(TodayWidget.BILLS, TodayWidget.UPCOMING, TodayWidget.NET_WORTH)
+        val rows = buildList {
+            var i = 0
+            while (i < visible.size) {
+                if (visible[i] in half && i + 1 < visible.size && visible[i + 1] in half) { add(listOf(visible[i], visible[i + 1])); i += 2 }
+                else { add(listOf(visible[i])); i++ }
             }
+        }
+        rows.forEach { row ->
+            if (row.size == 2) TileRow { row.forEach { TodayCard(it, nav, vm, Modifier.weight(1f).fillMaxHeight()) } }
+            else TodayCard(row[0], nav, vm, Modifier.fillMaxWidth())
         }
     }
 
@@ -247,31 +272,17 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
 // ---------- widgets ----------
 
 @Composable
-private fun Widget(
-    title: String,
-    icon: ImageVector,
-    onClick: (() -> Unit)? = null,
-    action: (@Composable () -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize().let { if (onClick != null) it.clickable(onClick = onClick) else it },
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
-                Spacer(Modifier.width(10.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                action?.invoke()
-            }
-            Spacer(Modifier.height(12.dp))
-            content()
-        }
+private fun TodayCard(w: TodayWidget, nav: NavController, vm: TodayViewModel, modifier: Modifier) {
+    when (w) {
+        TodayWidget.QUICK_ACTIONS -> QuickActions(nav, vm)
+        TodayWidget.BRIEF -> BriefWidget(vm)
+        TodayWidget.SPENDING -> SpendingWidget(nav, vm)
+        TodayWidget.BILLS -> BillsWidget(nav, vm, modifier)
+        TodayWidget.UPCOMING -> UpcomingWidget(nav, vm, modifier)
+        TodayWidget.HOME -> HomeWidget(nav, vm)
+        TodayWidget.NET_WORTH -> NetWorthWidget(nav, vm, modifier)
+        TodayWidget.HEALTH -> HealthWidget(nav, vm)
+        TodayWidget.RECENT -> RecentWidget(nav, vm)
     }
 }
 
@@ -281,27 +292,30 @@ private fun QuickActions(nav: NavController, vm: TodayViewModel) {
     val scenes by vm.scenes.collectAsState()
     val message by vm.homeMessage.collectAsState()
     Column {
-        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Action("Add expense", Icons.Outlined.Add) { nav.navigate("add") } }
-            item { Action("Ask Friday", Icons.Filled.AutoAwesome) { openAssistant(true) } }
-            item { Action("Reminder", Icons.Outlined.Alarm) { nav.navigate("add_reminder") } }
-            item { Action("Bills", Icons.Outlined.Receipt) { nav.navigate("bills") } }
-            item { Action("Renewals", Icons.Outlined.Shield) { nav.navigate("renewals") } }
-            scenes.firstOrNull { it.favourite }?.let { sc -> item { Action(sc.name, Icons.Outlined.PlayArrow) { vm.runScene(sc.id, sc.name) } } }
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Action("Expense", Icons.Outlined.Add, TileColors.Blue) { nav.navigate("add") } }
+            item { Action("Ask Friday", Icons.Filled.AutoAwesome, TileColors.Purple) { openAssistant(true) } }
+            item { Action("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") } }
+            item { Action("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") } }
+            item { Action("Renewals", Icons.Outlined.Shield, TileColors.Teal) { nav.navigate("renewals") } }
+            scenes.firstOrNull { it.favourite }?.let { sc -> item { Action(sc.name, Icons.Outlined.PlayArrow, TileColors.Gold) { vm.runScene(sc.id, sc.name) } } }
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp)) }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
     }
 }
 
 @Composable
-private fun Action(label: String, icon: ImageVector, onClick: () -> Unit) {
-    AssistChip(
-        onClick = onClick,
-        label = { Text(label, maxLines = 1) },
-        leadingIcon = { Icon(icon, null, Modifier.size(AssistChipDefaults.IconSize)) },
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.height(44.dp),
-    )
+private fun Action(label: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
+    Column(
+        Modifier.width(72.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(20.dp)).background(color), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(26.dp), tint = Color.White)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -311,35 +325,29 @@ private fun BriefWidget(vm: TodayViewModel) {
     if (b.lines.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val hour = LocalTime.now().hour
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(scheme.tertiary, scheme.primary))),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(if (hour in 4..16) Icons.Outlined.WbSunny else Icons.Outlined.Bedtime, null, Modifier.size(20.dp), tint = scheme.onPrimary) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (hour < 12) "Morning brief" else "Your day so far", style = MaterialTheme.typography.titleMedium)
-                    Text("${b.lines.size} things to know", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                }
+    Tile(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(TileColors.Purple, TileColors.Blue))),
+                contentAlignment = Alignment.Center,
+            ) { Icon(if (hour in 4..16) Icons.Outlined.WbSunny else Icons.Outlined.Bedtime, null, Modifier.size(22.dp), tint = Color.White) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (hour < 12) "Morning brief" else "Your day so far", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("${b.lines.size} things to know", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(10.dp))
-            b.lines.forEachIndexed { i, line ->
-                val (icon, tint) = briefIcon(line, scheme)
-                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
-                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                        Icon(icon, null, Modifier.size(16.dp), tint = tint)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 4.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        b.lines.forEach { line ->
+            val (icon, tint) = briefIcon(line, scheme)
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(11.dp)).background(tint), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
                 }
-                if (i < b.lines.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 40.dp), color = scheme.outlineVariant.copy(alpha = 0.4f))
+                Spacer(Modifier.width(12.dp))
+                Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -348,34 +356,39 @@ private fun BriefWidget(vm: TodayViewModel) {
 private fun briefIcon(line: String, scheme: androidx.compose.material3.ColorScheme): Pair<ImageVector, Color> {
     val l = line.lowercase()
     return when {
-        l.startsWith("calendar") || l.startsWith("today:") -> Icons.Outlined.Event to scheme.primary
-        l.startsWith("yesterday") -> Icons.Outlined.AccountBalanceWallet to scheme.tertiary
-        l.startsWith("this month") || "budget" in l -> Icons.Outlined.PieChart to Color(0xFFE0A84F)
-        l.startsWith("slept") || "sleep" in l -> Icons.Outlined.Bedtime to Color(0xFF8C9EFF)
-        l.startsWith("net worth") -> Icons.Outlined.TrendingUp to (if ("down" in l) scheme.error else Color(0xFF66BB6A))
-        "due" in l || "bill" in l || "renewal" in l -> Icons.Outlined.Receipt to Color(0xFFFF8A65)
-        else -> Icons.Outlined.Lightbulb to scheme.secondary
+        l.startsWith("calendar") || l.startsWith("today:") -> Icons.Outlined.Event to TileColors.Blue
+        l.startsWith("yesterday") -> Icons.Outlined.AccountBalanceWallet to TileColors.Purple
+        l.startsWith("this month") || "budget" in l -> Icons.Outlined.PieChart to TileColors.Gold
+        l.startsWith("slept") || "sleep" in l -> Icons.Outlined.Bedtime to TileColors.Indigo
+        l.startsWith("net worth") -> Icons.Outlined.TrendingUp to (if ("down" in l) TileColors.Red else TileColors.Green)
+        "due" in l || "bill" in l || "renewal" in l -> Icons.Outlined.Receipt to TileColors.Orange
+        "weather" in l || "°" in l || "rain" in l -> Icons.Outlined.WbSunny to TileColors.Sky
+        else -> Icons.Outlined.Lightbulb to TileColors.Teal
     }
 }
 
 @Composable
-private fun UpcomingWidget(nav: NavController, vm: TodayViewModel) {
+private fun UpcomingWidget(nav: NavController, vm: TodayViewModel, modifier: Modifier) {
     val items by vm.upcoming.collectAsState()
-    Widget("Coming up", Icons.Outlined.EventNote, action = {
-        TextButton(onClick = { nav.navigate("add_reminder") }) { Text("+ Reminder") }
-    }) {
+    Tile(modifier, title = "Coming up", color = TileColors.Green, art = Icons.Outlined.EventNote, onClick = { nav.navigate("my_reminders") }) {
         if (items.isEmpty()) {
-            Text("No reminders or renewals coming up.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Nothing in the next week.", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
         }
-        items.forEach { u ->
-            Row(Modifier.fillMaxWidth().clickable { nav.navigate(u.route) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (u.renewal) Icons.Outlined.Shield else Icons.Outlined.Alarm, null, Modifier.size(18.dp),
-                    tint = if (u.renewal) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(10.dp))
-                Text(u.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(upcomingWhen(u), style = MaterialTheme.typography.bodySmall,
-                    color = if (u.at < System.currentTimeMillis()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        items.take(4).forEach { u ->
+            Row(Modifier.fillMaxWidth().clickable { nav.navigate(u.route) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (u.renewal) Icons.Outlined.Shield else Icons.Outlined.Alarm, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(u.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(upcomingWhen(u), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                }
             }
+        }
+        Spacer(Modifier.weight(1f, fill = false))
+        Surface(onClick = { nav.navigate("add_reminder") }, shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f), contentColor = Color.White,
+            modifier = Modifier.padding(top = 8.dp)) {
+            Text("+ Reminder", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
 }
@@ -401,84 +414,74 @@ private fun SpendingWidget(nav: NavController, vm: TodayViewModel) {
     val monthSpent by vm.monthSpent.collectAsState()
     val todaySpent by vm.todaySpent.collectAsState()
     val budget by vm.budget.collectAsState()
-    val scheme = MaterialTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { nav.switchTab("money") },
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-    ) {
-        Column(
-            Modifier.background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer))).padding(20.dp),
-        ) {
-            Text("Spent this month", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
-            Text(money(monthSpent), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer)
-            Text("Today ${money(todaySpent)}", style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer)
+    Tile(Modifier.fillMaxWidth(), title = "Spent this month", color = TileColors.Blue, onClick = { nav.switchTab("money") }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                TileValue(money(monthSpent), "Today ${money(todaySpent)}")
+                val limit = budget
+                if (limit != null) {
+                    val left = limit - monthSpent
+                    val days = LocalDate.now().lengthOfMonth() - LocalDate.now().dayOfMonth + 1
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (left >= 0) "${money(left)} left\nabout ${money(left / days)} a day" else "${money(-left)} over budget",
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    )
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(onClick = { nav.navigate("budgets") }, shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f), contentColor = Color.White) {
+                        Text("Set a budget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+            }
             budget?.let { limit ->
-                val left = limit - monthSpent
-                val days = LocalDate.now().lengthOfMonth() - LocalDate.now().dayOfMonth + 1
-                Spacer(Modifier.height(14.dp))
-                LinearProgressIndicator(
-                    progress = { (monthSpent.toFloat() / limit).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-                    color = if (left < 0) scheme.error else scheme.primary,
-                    trackColor = scheme.surface.copy(alpha = 0.5f),
-                    strokeCap = StrokeCap.Round,
-                    drawStopIndicator = {},
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (left >= 0) "${money(left)} left · about ${money(left / days)} a day" else "${money(-left)} over budget",
-                    style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer,
-                )
-            } ?: TextButton(onClick = { nav.navigate("budgets") }) { Text("Set a monthly budget") }
-        }
-    }
-}
-
-@Composable
-private fun BillsWidget(nav: NavController, vm: TodayViewModel) {
-    val bills by vm.billsDue.collectAsState()
-    if (bills.isEmpty()) return
-    Widget("Bills this week", Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
-        bills.forEach { b ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(b.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                b.amountPaise?.let { Text(money(it), fontWeight = FontWeight.Medium) }
-                Spacer(Modifier.width(10.dp))
-                Text(b.nextDue.format(dayFormat), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                val f = monthSpent.toFloat() / limit
+                Ring(f, if (f > 1f) Color(0xFFFFB4A9) else Color.White, Modifier.size(104.dp)) {
+                    Text("${(f * 100).toInt()}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BillsWidget(nav: NavController, vm: TodayViewModel, modifier: Modifier) {
+    val bills by vm.billsDue.collectAsState()
+    if (bills.isEmpty()) return
+    Tile(modifier, title = "Bills this week", color = TileColors.Orange, art = Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
+        bills.take(3).forEach { b ->
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Text(b.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(listOfNotNull(b.amountPaise?.let { money(it) }, b.nextDue.format(dayFormat)).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+            }
+        }
+        if (bills.size > 3) Text("+${bills.size - 3} more", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @Composable
 private fun HomeWidget(nav: NavController, vm: TodayViewModel) {
     val devices by vm.devices.collectAsState()
     val scenes by vm.scenes.collectAsState()
-    Widget("Home", Icons.Outlined.Home, action = { TextButton(onClick = { nav.switchTab("home") }) { Text("All") } }) {
+    Tile(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Home", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { nav.switchTab("home") }) { Text("All") }
+        }
+        Spacer(Modifier.height(6.dp))
         when {
             !vm.homeConnected -> Text("Connect SmartThings on the Home tab to control your devices here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             devices.isEmpty() && scenes.isEmpty() -> Text("Star devices on the Home tab to pin them here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                devices.forEach { d ->
-                    val on = vm.isOn(d)
-                    FilterChip(
-                        selected = on == true,
-                        onClick = { vm.toggle(d) },
-                        enabled = on != null,
-                        label = {
-                            Column(Modifier.padding(vertical = 6.dp)) {
-                                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                Text(vm.summary(d), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                    )
-                }
-                scenes.forEach { sc ->
-                    AssistChip(onClick = { vm.runScene(sc.id, sc.name) }, label = { Text(sc.name) },
-                        leadingIcon = { Icon(Icons.Outlined.PlayArrow, null, Modifier.size(AssistChipDefaults.IconSize)) }, shape = RoundedCornerShape(16.dp))
+            else -> {
+                val cells: List<Any> = devices + scenes
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    cells.chunked(2).forEach { pair ->
+                        TileRow {
+                            pair.forEach { HomeCell(it, vm, Modifier.weight(1f).fillMaxHeight()) }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
@@ -486,15 +489,47 @@ private fun HomeWidget(nav: NavController, vm: TodayViewModel) {
 }
 
 @Composable
-private fun NetWorthWidget(nav: NavController, vm: TodayViewModel) {
+private fun HomeCell(item: Any, vm: TodayViewModel, m: Modifier) {
+    if (item is DeviceEntity) {
+        val d = item
+        val on = vm.isOn(d)
+        Surface(
+            onClick = { vm.toggle(d) }, enabled = on != null, modifier = m,
+            shape = RoundedCornerShape(20.dp),
+            color = if (on == true) TileColors.Sky else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (on == true) Color.White else MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Icon(Icons.Outlined.PowerSettingsNew, null, Modifier.size(20.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                Text(vm.summary(d), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    } else if (item is app.openfriday.core.db.SceneEntity) {
+        val sc = item
+        Surface(onClick = { vm.runScene(sc.id, sc.name) }, modifier = m, shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(14.dp)) {
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp), tint = TileColors.Gold)
+                Spacer(Modifier.height(8.dp))
+                Text(sc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                Text("Scene", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetWorthWidget(nav: NavController, vm: TodayViewModel, modifier: Modifier) {
     val netWorth by vm.netWorth.collectAsState()
     val s = netWorth ?: return
-    Widget("Net worth", Icons.Outlined.ArrowUpward, onClick = { nav.switchTab("invest") }) {
-        Text(money(s.netWorthPaise), style = MaterialTheme.typography.headlineMedium)
+    Tile(modifier, title = "Net worth", color = TileColors.Purple, art = Icons.Outlined.ShowChart, onClick = { nav.switchTab("invest") }) {
+        Spacer(Modifier.height(18.dp))
+        Text(money(s.netWorthPaise), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (s.dayChangePaise != 0L) Text(
             (if (s.dayChangePaise > 0) "▲ " else "▼ ") + money(kotlin.math.abs(s.dayChangePaise)) + " today",
-            color = if (s.dayChangePaise > 0) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -502,40 +537,49 @@ private fun NetWorthWidget(nav: NavController, vm: TodayViewModel) {
 @Composable
 private fun HealthWidget(nav: NavController, vm: TodayViewModel) {
     val health by vm.health.collectAsState()
-    Widget("Health", Icons.Outlined.FavoriteBorder, onClick = { nav.switchTab("health") }) {
-        val h = health
-        if (h == null) {
-            Text("Connect Health Connect on the Health tab to see sleep, steps and heart rate here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Row(Modifier.fillMaxWidth()) {
-            Stat(Icons.Outlined.DirectionsWalk, "Steps", "%,d".format(h.steps ?: 0), Modifier.weight(1f))
-            Stat(Icons.Outlined.Bedtime, "Sleep", h.sleepMin?.let { app.openfriday.health.formatMinutes(it) } ?: "–", Modifier.weight(1f))
-            Stat(Icons.Outlined.FavoriteBorder, "Resting HR", h.restingHr?.let { "$it" } ?: "–", Modifier.weight(1f))
+    val h = health
+    if (h == null) {
+        Tile(Modifier.fillMaxWidth(), title = "Health", color = TileColors.Pink, art = Icons.Outlined.FavoriteBorder, onClick = { nav.switchTab("health") }) {
+            Text("Connect Health Connect on the Health tab to see sleep, steps and heart rate here.")
         }
+        return
     }
-}
-
-@Composable
-private fun Stat(icon: ImageVector, label: String, value: String, modifier: Modifier) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(4.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    TileRow {
+        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", onClick = { nav.switchTab("health") }) {
+            val steps = h.steps ?: 0
+            Text("%,d".format(steps), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text("/ 8,000", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            TileBar(steps / 8000f, TileColors.Green, MaterialTheme.colorScheme.surfaceContainerHighest)
+            h.restingHr?.let {
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(16.dp), tint = TileColors.Pink)
+                    Spacer(Modifier.width(6.dp))
+                    Text("$it bpm resting", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
-        Text(value, style = MaterialTheme.typography.titleLarge)
+        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Sleep", color = TileColors.Indigo, art = Icons.Outlined.Bedtime, onClick = { nav.switchTab("health") }) {
+            Spacer(Modifier.height(18.dp))
+            Text(h.sleepMin?.let { app.openfriday.health.formatMinutes(it) } ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text("last night", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 @Composable
 private fun RecentWidget(nav: NavController, vm: TodayViewModel) {
     val recent by vm.recent.collectAsState()
-    Widget("Latest transactions", Icons.Outlined.Receipt, action = { TextButton(onClick = { nav.switchTab("money") }) { Text("All") } }) {
+    Tile(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Latest transactions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { nav.switchTab("money") }) { Text("All") }
+        }
         if (recent.isEmpty()) EmptyState("Transactions from your bank SMS and UPI apps will appear here.")
-        Column(Modifier.padding(horizontal = 0.dp)) {
-            recent.forEachIndexed { i, t ->
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                TransactionItem(t) { nav.navigate("transaction/${t.id}") }
-            }
+        recent.forEachIndexed { i, t ->
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            TransactionItem(t) { nav.navigate("transaction/${t.id}") }
         }
     }
 }

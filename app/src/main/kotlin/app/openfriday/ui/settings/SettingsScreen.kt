@@ -77,105 +77,105 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             status?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) }
 
-            Header("You")
-            ListItem(
-                modifier = Modifier.clickable { editName = true },
-                headlineContent = { Text("Your name") },
-                supportingContent = { Text(s.userName.ifBlank { "Not set. Friday will greet you by this name." }) },
-            )
-            ListItem(
-                headlineContent = { Text("Theme") },
-                supportingContent = {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        app.openfriday.core.settings.ThemeMode.entries.forEach { m -> FilterChip(s.themeMode == m, { vm.setThemeMode(m) }, label = { Text(m.label) }) }
-                    }
-                },
-            )
-            SwitchRow("Wallpaper colours", "Match the app's colours to your wallpaper", s.dynamicColour, vm::setDynamicColour)
-
-            Header("Privacy and security")
-            SwitchRow("App lock", "Fingerprint, face or phone PIN", s.appLockEnabled, vm::setAppLock)
-            ListItem(
-                modifier = Modifier.clickable { pickTimeout = true },
-                headlineContent = { Text("Lock again after") },
-                supportingContent = { Text(timeoutLabel(s.lockTimeoutSeconds)) },
-            )
-            SwitchRow("Hide amounts", "Show ₹••• everywhere, for use in public", s.hideAmounts, vm::setHideAmounts)
-            SwitchRow("Block screenshots", "Also hides the app in the recent apps view", s.blockScreenshots, vm::setBlockScreenshots)
-
-            Header("Morning brief")
-            SwitchRow("Morning brief", "A daily summary notification", s.briefEnabled, vm::setBriefEnabled)
-            ListItem(
-                modifier = Modifier.clickable(enabled = s.briefEnabled) { pickTime = true },
-                headlineContent = { Text("Time") },
-                supportingContent = { Text(briefTimeLabel(s.briefHour, s.briefMinute)) },
-            )
-            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BriefCard.entries.forEach { c -> FilterChip(c in s.briefCards, { vm.toggleBriefCard(c) }, label = { Text(c.label) }) }
+            app.openfriday.ui.common.Group("You") {
+                ListItem(
+                    modifier = Modifier.clickable { editName = true },
+                    headlineContent = { Text("Your name") },
+                    supportingContent = { Text(s.userName.ifBlank { "Not set. Friday will greet you by this name." }) },
+                )
+                ListItem(
+                    headlineContent = { Text("Theme") },
+                    supportingContent = {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            app.openfriday.core.settings.ThemeMode.entries.forEach { m -> FilterChip(s.themeMode == m, { vm.setThemeMode(m) }, label = { Text(m.label) }) }
+                        }
+                    },
+                )
+                SwitchRow("Wallpaper colours", "Match the app's colours to your wallpaper", s.dynamicColour, vm::setDynamicColour)
             }
-
-            Header("Alerts")
-            SwitchRow("New transaction notifications", "With a button to change the category", s.notifyNewTransactions, vm::setNotifyNew)
-            SwitchRow("Unusual spending", "When a charge is 3× your usual at that merchant", s.unusualSpendAlerts, vm::setUnusual)
-            ListItem(
-                headlineContent = { Text("Bill reminders") },
-                supportingContent = {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2, 3, 5).forEach { d -> FilterChip(s.billReminderDays == d, { vm.setBillDays(d) }, label = { Text("$d day" + if (d > 1) "s before" else " before") }) }
-                    }
-                },
-            )
-
-            Header("Sources")
-            ListItem(
-                modifier = Modifier.clickable(enabled = !scanning) {
-                    smsPermission.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
-                },
-                headlineContent = { Text("Read past bank SMS") },
-                supportingContent = { Text(if (s.smsScanDone) "Done. Tap to scan the last 6 months again; duplicates are skipped." else "Scan the last 6 months") },
-            )
-            ListItem(
-                modifier = Modifier.clickable { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                headlineContent = { Text("UPI app notifications") },
-                supportingContent = {
-                    Text(if (vm.notificationAccessGranted()) "On: Google Pay, Amazon Pay, PhonePe, Samsung Wallet and bank apps"
-                    else "Off. Tap to allow Openfriday to read payment notifications")
-                },
-            )
-            ListItem(
-                modifier = Modifier.clickable { if (!calendarGranted) calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) },
-                headlineContent = { Text("Calendar") },
-                supportingContent = { Text(if (calendarGranted) "On: Friday and the morning brief can read your events" else "Off. Tap to let Friday read your calendar") },
-            )
-            ListItem(
-                modifier = Modifier.clickable { nav.navigate("my_reminders") },
-                headlineContent = { Text("Reminders") },
-                supportingContent = { Text("One-off reminders you set with Friday") },
-            )
-            ListItem(
-                modifier = Modifier.clickable { nav.navigate("renewals") },
-                headlineContent = { Text("Renewals") },
-                supportingContent = { Text("Insurance, PUC, licence and service dates, read from SMS") },
-            )
-            ListItem(
-                modifier = Modifier.clickable { nav.navigate("gmail_alerts") },
-                headlineContent = { Text("Bank email alerts (Gmail)") },
-                supportingContent = { Text("Catches payments of ₹500 or less, which banks no longer send SMS for") },
-            )
-            ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
-
-            Header("Assistant and connected accounts")
-            app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") }, onOpenConnections = { nav.navigate("connections") })
-
-            Header("Data")
-            ListItem(
-                modifier = Modifier.clickable { nav.navigate("backup") },
-                headlineContent = { Text("Backup and restore") },
-                supportingContent = { Text(s.lastBackupAt?.let { "Last backup ${it.format(dateTimeFormat)}" } ?: "Not set up") },
-            )
-            ListItem(modifier = Modifier.clickable { export.launch("openfriday-transactions.csv") }, headlineContent = { Text("Export transactions to CSV") })
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            app.openfriday.ui.common.Group("Privacy and security") {
+                SwitchRow("App lock", "Fingerprint, face or phone PIN", s.appLockEnabled, vm::setAppLock)
+                ListItem(
+                    modifier = Modifier.clickable { pickTimeout = true },
+                    headlineContent = { Text("Lock again after") },
+                    supportingContent = { Text(timeoutLabel(s.lockTimeoutSeconds)) },
+                )
+                SwitchRow("Hide amounts", "Show ₹••• everywhere, for use in public", s.hideAmounts, vm::setHideAmounts)
+                SwitchRow("Block screenshots", "Also hides the app in the recent apps view", s.blockScreenshots, vm::setBlockScreenshots)
+            }
+            app.openfriday.ui.common.Group("Morning brief") {
+                SwitchRow("Morning brief", "A daily summary notification", s.briefEnabled, vm::setBriefEnabled)
+                ListItem(
+                    modifier = Modifier.clickable(enabled = s.briefEnabled) { pickTime = true },
+                    headlineContent = { Text("Time") },
+                    supportingContent = { Text(briefTimeLabel(s.briefHour, s.briefMinute)) },
+                )
+                FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BriefCard.entries.forEach { c -> FilterChip(c in s.briefCards, { vm.toggleBriefCard(c) }, label = { Text(c.label) }) }
+                }
+            }
+            app.openfriday.ui.common.Group("Alerts") {
+                SwitchRow("New transaction notifications", "With a button to change the category", s.notifyNewTransactions, vm::setNotifyNew)
+                SwitchRow("Unusual spending", "When a charge is 3× your usual at that merchant", s.unusualSpendAlerts, vm::setUnusual)
+                ListItem(
+                    headlineContent = { Text("Bill reminders") },
+                    supportingContent = {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 2, 3, 5).forEach { d -> FilterChip(s.billReminderDays == d, { vm.setBillDays(d) }, label = { Text("$d day" + if (d > 1) "s before" else " before") }) }
+                        }
+                    },
+                )
+            }
+            app.openfriday.ui.common.Group("Sources") {
+                ListItem(
+                    modifier = Modifier.clickable(enabled = !scanning) {
+                        smsPermission.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
+                    },
+                    headlineContent = { Text("Read past bank SMS") },
+                    supportingContent = { Text(if (s.smsScanDone) "Done. Tap to scan the last 6 months again; duplicates are skipped." else "Scan the last 6 months") },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                    headlineContent = { Text("UPI app notifications") },
+                    supportingContent = {
+                        Text(if (vm.notificationAccessGranted()) "On: Google Pay, Amazon Pay, PhonePe, Samsung Wallet and bank apps"
+                        else "Off. Tap to allow Openfriday to read payment notifications")
+                    },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { if (!calendarGranted) calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) },
+                    headlineContent = { Text("Calendar") },
+                    supportingContent = { Text(if (calendarGranted) "On: Friday and the morning brief can read your events" else "Off. Tap to let Friday read your calendar") },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("my_reminders") },
+                    headlineContent = { Text("Reminders") },
+                    supportingContent = { Text("One-off reminders you set with Friday") },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("renewals") },
+                    headlineContent = { Text("Renewals") },
+                    supportingContent = { Text("Insurance, PUC, licence and service dates, read from SMS") },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("gmail_alerts") },
+                    headlineContent = { Text("Bank email alerts (Gmail)") },
+                    supportingContent = { Text("Catches payments of ₹500 or less, which banks no longer send SMS for") },
+                )
+                ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
+            }
+            app.openfriday.ui.common.Group("Assistant and connected accounts") {
+                app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") }, onOpenConnections = { nav.navigate("connections") })
+            }
+            app.openfriday.ui.common.Group("Data") {
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("backup") },
+                    headlineContent = { Text("Backup and restore") },
+                    supportingContent = { Text(s.lastBackupAt?.let { "Last backup ${it.format(dateTimeFormat)}" } ?: "Not set up") },
+                )
+                ListItem(modifier = Modifier.clickable { export.launch("openfriday-transactions.csv") }, headlineContent = { Text("Export transactions to CSV") })
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
             Text("Openfriday ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

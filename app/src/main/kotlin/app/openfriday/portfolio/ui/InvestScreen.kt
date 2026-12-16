@@ -62,6 +62,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.Card
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.draw.clip
@@ -133,9 +137,9 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                 val gain = state.assetsPaise - state.investedPaise
                 val scheme = MaterialTheme.colorScheme
                 Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.secondaryContainer))).padding(20.dp)) {
-                        Text("Net worth", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
-                        Text(money(state.netWorthPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer)
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(app.openfriday.ui.common.TileColors.Purple, app.openfriday.ui.common.TileColors.Indigo))).padding(20.dp)) {
+                        Text("Net worth", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        Text(money(state.netWorthPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = Color.White)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GainPill("Today", state.dayChangePaise, null)
@@ -144,14 +148,15 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                         }
                         Spacer(Modifier.height(8.dp))
                         Text("Invested ${money(state.investedPaise)}" + if (state.liabilitiesPaise > 0) " · Loans ${money(state.liabilitiesPaise)}" else "",
-                            style = MaterialTheme.typography.bodySmall, color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
+                            style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
                         if (history.size >= 2) {
                             Spacer(Modifier.height(12.dp))
-                            NetWorthChart(history)
+                            NetWorthChart(history, Color.White)
                         }
                     }
                 }
             }
+            item { InvestShortcuts(nav) }
             if (state.holdings.isEmpty() && state.liabilities.isEmpty()) {
                 item {
                     SectionCard {
@@ -279,14 +284,14 @@ fun HoldingRow(v: ValuedHolding, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Pill(text: String, colour: Color = MaterialTheme.colorScheme.onPrimaryContainer) {
+private fun Pill(text: String, colour: Color = Color.White) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = colour,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 5.dp))
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 5.dp))
 }
 
 @Composable
 private fun GainPill(label: String, paise: Long, pctValue: Double?) {
-    Pill("$label ${signedMoney(paise)}" + (pctValue?.let { " (${"%+.1f".format(it)}%)" } ?: ""), gainColour(paise))
+    Pill((if (paise > 0) "▲ " else if (paise < 0) "▼ " else "") + "$label ${signedMoney(paise)}" + (pctValue?.let { " (${"%+.1f".format(it)}%)" } ?: ""))
 }
 
 @Composable
@@ -320,9 +325,8 @@ fun Donut(lines: List<Allocation.Line>, modifier: Modifier) {
 }
 
 @Composable
-fun NetWorthChart(points: List<NetWorthSnapshotEntity>) {
+fun NetWorthChart(points: List<NetWorthSnapshotEntity>, line: Color = MaterialTheme.colorScheme.primary) {
     val values = points.takeLast(365).map { (it.assetsPaise - it.liabilitiesPaise).toFloat() }
-    val line = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().height(90.dp)) {
         val min = values.min()
         val max = values.max().let { if (it == min) min + 1 else it }
@@ -357,4 +361,29 @@ private fun TargetDialog(target: Map<Bucket, Double>, onDismiss: () -> Unit, onS
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun InvestShortcuts(nav: NavController) {
+    val items = listOf(
+        Triple("Goals", Icons.Outlined.Flag, app.openfriday.ui.common.TileColors.Green) to "goals",
+        Triple("Tax", Icons.Outlined.Receipt, app.openfriday.ui.common.TileColors.Orange) to "tax",
+        Triple("Loans", Icons.Outlined.AccountBalance, app.openfriday.ui.common.TileColors.Red) to "loans",
+        Triple("Alerts", Icons.Outlined.NotificationsActive, app.openfriday.ui.common.TileColors.Sky) to "alerts",
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEach { (t, route) ->
+            val (label, icon, c) = t
+            androidx.compose.material3.Surface(onClick = { nav.navigate(route) }, modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(22.dp), tint = Color.White)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(label, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
 }
