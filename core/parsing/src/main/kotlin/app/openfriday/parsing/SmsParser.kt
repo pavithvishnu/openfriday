@@ -11,6 +11,10 @@ object SmsParser {
     private val failedRegex = Regex("\\b(failed|declined|unsuccessful|rejected|could not be processed)\\b", opt)
     private val requestRegex = Regex("\\b(has requested|collect request|requested money|request of)\\b", opt)
     private val futureRegex = Regex("\\b(will be debited|will be deducted|is scheduled|due for debit|upcoming)\\b", opt)
+    /** Bank notices with an amount that aren't payments: mandate set up or cancelled, call-backs. */
+    private val noticeRegex = Regex(
+        "\\b(cancel+ed|revoked|paused|tried reaching|tried to reach|activated|registered|has been set up|standing instruction|mandate (?:created|set))\\b", opt,
+    )
     private val promoRegex = Regex("\\b(pre-?approved|offer|eligible|apply now|click here|win|cashback up to|loan of up to)\\b", opt)
 
     /** Words that make an unknown sender's message worth a human look: it talks about an account, card or transfer. */
@@ -22,7 +26,7 @@ object SmsParser {
     private val statementRegex = Regex("(statement|total (amount )?due|amt due|payment due|bill (is )?generated)", opt)
 
     private val debitWords = Regex(
-        "\\b(debited|spent|paid|sent|withdrawn|withdrawal|purchase|debit(ed)? for|txn of|used at|transferred)\\b", opt,
+        "\\b(debited|deducted|spent|paid|sent|withdrawn|withdrawal|purchase|debit(ed)? for|txn of|used at|transferred)\\b|\\bDr\\.\\s", opt,
     )
     private val creditWords = Regex(
         "\\b(credited|received|deposited|refund(ed)?|reversed|reversal|added to)\\b", opt,
@@ -32,6 +36,7 @@ object SmsParser {
         Regex("(?:a/c|acct|account|ac)\\.?\\s*(?:no\\.?)?\\s*(?:ending\\s*(?:with)?)?\\s*[:\\-]?\\s*[xX*]*\\s*(\\d{3,4})\\b", opt),
         Regex("card\\s*(?:no\\.?)?\\s*(?:ending\\s*(?:with)?)?\\s*[:\\-]?\\s*[xX*]*\\s*(\\d{4})\\b", opt),
         Regex("\\b[xX*]{2,}(\\d{3,4})\\b"),
+        Regex("\\d[xX*]{2,}(\\d{4})\\b"),
     )
 
     private val refPatterns = listOf(
@@ -47,22 +52,28 @@ object SmsParser {
         Regex("towards\\s+UPI/\\d+/([^.\\n]+?)(?:\\.\\s|\\.$|\\s+Total|$)", opt),
         // Info: UPI-SWIGGY-..., Info: ACH*NETFLIX, Info NEFT-ACME CORP.
         Regex("Info\\s*:?\\s*([^\\n]+?)(?:\\.\\s|\\. *Avl|\\.$|$)", opt),
+        // HDFC salary: for NEFT Cr-CITI0000001-ACME LTD-NAME-REF.Avl
+        Regex("for\\s+(?:NEFT|IMPS|RTGS)\\s*Cr-[A-Z]{4}0[A-Z0-9]{6}-([^-.]+)", opt),
+        // HDFC auto-debit: towards BAJAJ FINANCE UMRN: ...
+        Regex("towards\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\s+(?:UMRN|UMN)\\b", opt),
         // HDFC deposit: for NEFT Cr-XXXX-JOHN DOE.Avl
         Regex("for\\s+(?:NEFT|IMPS|RTGS)[^.]*-([A-Za-z][A-Za-z .&']+?)\\.", opt),
         // ICICI: ; SWIGGY credited.
         Regex(";\\s*([A-Za-z0-9][A-Za-z0-9 .&'_*-]*?)\\s+credited", opt),
         // HDFC: To SWIGGY \n On 14/12/26 ; Canara: to SWIGGY, UPI Ref
-        Regex("\\bTo\\s*:?\\s+([A-Za-z0-9][A-Za-z0-9 .&'@_*-]*?)\\s*(?:\\n|\\bOn\\b|\\bRef\\b|,|\\.\\s|$)", opt),
+        Regex("\\bTo\\s*:?\\s+([A-Za-z0-9][A-Za-z0-9 .&'@_*-]*?)\\s*(?:\\n|\\bOn\\b|\\bRef\\b|,|;|\\.\\s|\\s\\d{1,2}/\\d{1,2}/\\d{2,4}|$)", opt),
         // Card spends: At AMAZON PAY INDIA On ...
         Regex("\\bat\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\s*(?:\\bon\\b|\\bvia\\b|\\.\\s|\\.?\\s*Avl|\\bBal|\\bRef|$)", opt),
         // ICICI card: on 14-Dec-26 on AMAZON. Avl Limit
         Regex("\\bon\\s+\\d{1,2}[-/ ][A-Za-z0-9]{2,3}[-/ ]\\d{2,4}\\s+on\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\.", opt),
         // Credits: from JOHN DOE.
         Regex("\\bfrom\\s+([A-Za-z][A-Za-z0-9 .&'_-]*?)\\s*(?:\\.|\\bUPI\\b|\\(|\\bon\\b|\\bvia\\b|$)", opt),
+        // ICICI: debited from ICICI Bank Acc XX123 on 15-Dec-26 MIN*RAZ Wixco. Bal
+        Regex("\\bon\\s+\\d{1,2}-[A-Za-z]{3}-\\d{2,4}\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\.(?:\\s|[A-Z]|$)", opt),
     )
 
     private val selfTransferRegex =
-        Regex("\\b(self|own account|towards your (?:hdfc bank |icici bank |canara bank )?credit card|card payment received|payment (?:of .{1,25} )?(?:has been )?received (?:towards|on) your)", opt)
+        Regex("\\b(self|own account|towards your (?:hdfc bank |icici bank |canara bank )?credit card|credited to your (?:credit )?card|card payment received|payment (?:of .{1,25} )?(?:has been )?received (?:towards|on) your)", opt)
 
     fun parse(sender: String, body: String, receivedAt: Long): SmsParseResult {
         val text = body.trim()
@@ -94,6 +105,7 @@ object SmsParser {
         val amount = AmountExtractor.transactionAmount(text)
         if (direction == null || amount == null) {
             if (promoRegex.containsMatchIn(text)) return SmsParseResult.Ignored("promotion")
+            if (noticeRegex.containsMatchIn(text)) return SmsParseResult.Ignored("notice")
             // Only banking messages we couldn't read go to "Not parsed"; shop, telecom and delivery texts are ignored.
             return if (bank != null || (BankDetector.looksLikeBusinessSender(sender) && bankishRegex.containsMatchIn(text))) {
                 SmsParseResult.Unrecognized
@@ -129,6 +141,7 @@ object SmsParser {
         val lower = text.lowercase()
         return when {
             "debit card" in lower -> InstrumentType.DEBIT_CARD
+            Regex("\\bcard\\b").containsMatchIn(lower) && Regex("\\b(withdrawn|atm)\\b").containsMatchIn(lower) -> InstrumentType.DEBIT_CARD
             "credit card" in lower -> InstrumentType.CREDIT_CARD
             Regex("\\bcard\\b").containsMatchIn(lower) -> InstrumentType.CREDIT_CARD
             else -> InstrumentType.BANK_ACCOUNT
@@ -165,7 +178,8 @@ object SmsParser {
                 if (value.length < 2 || value.all { it.isDigit() || it == ' ' }) continue
                 if (badCounterparty.containsMatchIn(value)) continue
                 if (ownBankRegex.containsMatchIn(value)) continue
-                if (Regex("^(on|at)\\s", opt).containsMatchIn(value)) continue
+                if (Regex("^(on|at|from|to|towards|for|is|was)\\s", opt).containsMatchIn(value)) continue
+                if (value.contains('*') && !value.contains('@')) value = value.substringAfterLast('*').trim().ifEmpty { continue }
                 return value
             }
         }
