@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "18").toInt()
-        versionName = "0.9.3"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "19").toInt()
+        versionName = "0.9.4"
     }
 
     signingConfigs {

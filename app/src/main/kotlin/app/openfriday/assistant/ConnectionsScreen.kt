@@ -73,11 +73,29 @@ class ConnectionsViewModel @Inject constructor(
     fun setKey(p: CloudBrain.Provider, key: String?) { brain.setKey(p, key); keys.value = CloudBrain.Provider.entries.associateWith { brain.hasKey(it) } }
     fun setModel(m: String) = viewModelScope.launch { voice.update { if (m.isBlank()) it.remove(VoicePrefs.BRAIN_MODEL) else it[VoicePrefs.BRAIN_MODEL] = m.trim() } }
 
+    val signInStatus = mcp.signInStatus
+    /** A sign-in page to open in the browser. */
+    val openBrowser = MutableStateFlow<String?>(null)
+
     fun add(name: String, url: String, token: String, header: String) = viewModelScope.launch {
         busy.value = "Connecting to $name…"
+        if (token.isBlank()) {
+            // No key given: if the server wants a sign-in, do it in the browser.
+            val r = runCatching { mcp.beginSignIn(name, url) }
+            r.getOrNull()?.let { openBrowser.value = it; busy.value = null; return@launch }
+            r.exceptionOrNull()?.let { mcp.signInStatus.value = it.message; busy.value = null; return@launch }
+        }
         runCatching { mcp.add(name, url, token, header) }
         busy.value = null
     }
+    fun signInAgain(s: McpRepository.Server) = viewModelScope.launch {
+        busy.value = "Opening sign-in for ${s.name}…"
+        runCatching { mcp.beginSignIn(s.name, s.url, s.id) }
+            .onSuccess { u -> if (u != null) openBrowser.value = u else mcp.test(s.id) }
+            .onFailure { mcp.signInStatus.value = it.message }
+        busy.value = null
+    }
+    fun browserOpened() { openBrowser.value = null }
     fun refresh(id: String) = viewModelScope.launch { busy.value = "Connecting…"; runCatching { mcp.test(id) }; busy.value = null }
     fun remove(id: String) = viewModelScope.launch { mcp.remove(id) }
     fun setEnabled(id: String, on: Boolean) = viewModelScope.launch { mcp.setEnabled(id, on) }
@@ -94,7 +112,15 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
     val busy by vm.busy.collectAsState()
     val keys by vm.keys.collectAsState()
     val toolList by vm.tools.collectAsState()
+    val signIn by vm.signInStatus.collectAsState()
+    val browserUrl by vm.openBrowser.collectAsState()
     val context = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(browserUrl) {
+        browserUrl?.let { u ->
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            vm.browserOpened()
+        }
+    }
     var adding by remember { mutableStateOf(false) }
     var keyFor by remember { mutableStateOf<CloudBrain.Provider?>(null) }
     var editModel by remember { mutableStateOf(false) }
@@ -163,13 +189,14 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
             item {
                 Text(
                     "Connect remote MCP servers (Streamable HTTP, usually an address ending in /mcp) to give ${prefs.name} new abilities. " +
-                        "If the server needs a key or token, paste it when adding. Servers that need a browser sign-in aren't supported yet." +
+                        "If the server needs a key, paste it when adding. Leave the key empty to sign in through the browser instead." +
                         if (provider == null) "\nTurn on a cloud AI above so ${prefs.name} can use them." else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
             busy?.let { b -> item { Text(b, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) } }
+            signIn?.let { m -> item { Text(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary) } }
             if (servers.isEmpty()) item { Text("No servers yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(servers, key = { it.id }) { s ->
                 ListItem(
@@ -177,7 +204,8 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                     headlineContent = { Text(s.name) },
                     supportingContent = {
                         Column {
-                            Text(s.url, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            Text(s.url + if (s.oauth) " · signed in with browser" else "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            if (s.oauth && s.lastError != null) TextButton(onClick = { vm.signInAgain(s) }) { Text("Sign in again") }
                             Text(
                                 s.lastError ?: s.toolCount?.let { "$it tools. Tap to see them." } ?: "Not checked yet",
                                 color = if (s.lastError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

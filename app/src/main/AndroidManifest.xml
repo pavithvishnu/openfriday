@@ -178,6 +178,22 @@
                 tools:node="remove" />
         </provider>
         <!-- Health Connect shows this when Got taps the privacy policy link on the permission screen. -->
+        <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
+        <activity
+            android:name=".assistant.OAuthRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="app.openfriday" android:host="oauth" android:path="/callback" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".health.ui.HealthPrivacyActivity"
             android:exported="true"
