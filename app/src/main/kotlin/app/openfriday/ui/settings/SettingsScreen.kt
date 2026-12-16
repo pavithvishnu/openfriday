@@ -111,6 +111,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     supportingContent = { Text(briefTimeLabel(s.briefHour, s.briefMinute)) },
                 )
             }
+            app.openfriday.ui.common.Group("Evening") { EveningSettings() }
             app.openfriday.ui.common.Group("What's in my brief") {
                 BriefCard.entries.forEach { c ->
                     SwitchRow(c.label, c.description, c in s.briefCards) { vm.toggleBriefCard(c) }
@@ -243,4 +244,18 @@ fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boo
         supportingContent = subtitle?.let { { Text(it) } },
         trailingContent = { Switch(checked, onChange) },
     )
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun EveningSettings() {
+    val context = LocalContext.current
+    val sched = remember { dagger.hilt.android.EntryPointAccessors.fromApplication(context, NotifierEntryPoint::class.java).evening() }
+    var c by remember { mutableStateOf(sched.config()) }
+    fun save(n: app.openfriday.brief.EveningScheduler.Config) { c = n; sched.save(n) }
+    SwitchRow("Evening wrap-up", "Today's spending and steps, and what's on tomorrow", c.wrapUp) { save(c.copy(wrapUp = it)) }
+    SwitchRow("Weekly health summary", "Sunday evenings: steps, sleep and heart rate vs last week", c.weeklyHealth) { save(c.copy(weeklyHealth = it)) }
+    FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(19, 20, 21, 22).forEach { h -> FilterChip(c.hour == h, { save(c.copy(hour = h)) }, label = { Text("${h - 12} PM") }) }
+    }
 }

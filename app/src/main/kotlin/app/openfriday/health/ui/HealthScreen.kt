@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -157,6 +158,7 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                         val water = maxOf(today?.hydrationMl ?: 0.0, logs.filter { it.type == "WATER" }.sumOf { it.value })
                         item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) }
                         item { QuickLog(onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
+                        item { WeeklyTile(vm) }
                         if (!background) item {
                             SectionCard("Keep the watch and brief up to date") {
                                 Text("Allow background access so Openfriday can read new data every few hours without opening the app.")
@@ -500,4 +502,22 @@ private fun vitals(days: List<HealthDailyEntity>): List<Pair<String, String>>? {
         last { it.bodyFatPct }?.let { (d, v) -> "Body fat" to "%.1f%% (${when_(d)})".format(v) },
     )
     return out.ifEmpty { null }
+}
+
+@Composable
+private fun WeeklyTile(vm: HealthViewModel) {
+    val lines by vm.weekly.collectAsState()
+    val days by vm.days.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(days.size) { vm.loadWeekly() }
+    if (lines.isEmpty()) return
+    app.openfriday.ui.common.Tile(Modifier.fillMaxWidth(), title = "Last 7 days", color = app.openfriday.ui.common.TileColors.Purple,
+        art = Icons.Outlined.Insights) {
+        lines.forEach { l ->
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Text(l.label, style = MaterialTheme.typography.labelMedium)
+                Text(l.value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                l.change?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
 }

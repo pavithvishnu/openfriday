@@ -44,7 +44,7 @@ import dagger.hilt.components.SingletonComponent
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
-interface NotifierEntryPoint { fun notifier(): Notifier }
+interface NotifierEntryPoint { fun notifier(): Notifier; fun evening(): app.openfriday.brief.EveningScheduler }
 
 /** Pick a sound for each kind of notification; vibration and pop-up style live in the system screen. */
 @OptIn(ExperimentalMaterial3Api::class)

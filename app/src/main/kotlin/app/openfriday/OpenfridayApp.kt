@@ -23,6 +23,8 @@ class OpenfridayApp : Application(), Configuration.Provider {
     @Inject lateinit var lock: AppLockManager
     @Inject lateinit var jobs: BackgroundJobs
     @Inject lateinit var brief: MorningBriefScheduler
+    @Inject lateinit var evening: app.openfriday.brief.EveningScheduler
+    @Inject lateinit var water: app.openfriday.health.reminders.WaterReminders
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var ingestor: TransactionIngestor
     @Inject lateinit var routines: app.openfriday.life.Routines
@@ -40,6 +42,8 @@ class OpenfridayApp : Application(), Configuration.Provider {
         scope.launch {
             jobs.ensureScheduled()
             brief.reschedule(settings.current(), replace = false)
+            evening.reschedule()
+            water.schedule()
             // Re-check "Not parsed" SMS with the current parser: drops promos, picks up bank formats added since.
             runCatching { ingestor.reparseUnparsed() }
             runCatching { tasks.rescheduleAll() }
