@@ -10,10 +10,16 @@ object SmsParser {
     private val otpRegex = Regex("\\bOTP\\b|one[- ]time password|verification code|\\bcode is\\b", opt)
     private val failedRegex = Regex("\\b(failed|declined|unsuccessful|rejected|could not be processed)\\b", opt)
     private val requestRegex = Regex("\\b(has requested|collect request|requested money|request of)\\b", opt)
-    private val futureRegex = Regex("\\b(will be debited|will be deducted|is scheduled|due for debit|upcoming)\\b", opt)
+    private val futureRegex = Regex("\\b(will be debited|will be deducted|will be credited|is scheduled|due for debit|upcoming|is expected|expected to|cashback processing)\\b", opt)
     /** Bank notices with an amount that aren't payments: mandate set up or cancelled, call-backs. */
     private val noticeRegex = Regex(
         "\\b(cancel+ed|revoked|paused|tried reaching|tried to reach|activated|registered|has been set up|standing instruction|mandate (?:created|set))\\b", opt,
+    )
+    /** Receipts from billers (Jio, Airtel, insurers) and bill reminders: the bank's own SMS is the real record. */
+    private val billerRegex = Regex(
+        "received payment|payment of .{0,140}?(?:has been )?received|receipt of|receipt no|is updated against|" +
+            "credit card has been (?:successfully )?processed|\\byour bill\\b|\\bpay by\\b|\\bis due\\b|\\bdue by\\b|\\bdue on\\b",
+        opt,
     )
     private val promoRegex = Regex("\\b(pre-?approved|offer|eligible|apply now|click here|win|cashback up to|loan of up to)\\b", opt)
 
@@ -26,10 +32,10 @@ object SmsParser {
     private val statementRegex = Regex("(statement|total (amount )?due|amt due|payment due|bill (is )?generated)", opt)
 
     private val debitWords = Regex(
-        "\\b(debited|deducted|spent|paid|sent|withdrawn|withdrawal|purchase|debit(ed)? for|txn of|used at|transferred)\\b|\\bDr\\.\\s", opt,
+        "\\b(debited|deducted|spent|paid|sent|withdrawn|withdrawal|purchase|debit(ed)? for|txn of|used at|transferred)\\b|\\bDr\\.?\\s+(?:INR|Rs)|\\btxn\\s+(?:Rs|INR)|UPI-?Mandate:\\s*For\\b|\\bthrough auto debit\\b", opt,
     )
     private val creditWords = Regex(
-        "\\b(credited|received|deposited|refund(ed)?|reversed|reversal|added to)\\b", opt,
+        "\\b(credited|received|deposited|refund(ed)?|reversed|reversal|added to|reloaded with)\\b", opt,
     )
 
     private val last4Patterns = listOf(
@@ -55,7 +61,7 @@ object SmsParser {
         // HDFC salary: for NEFT Cr-CITI0000001-ACME LTD-NAME-REF.Avl
         Regex("for\\s+(?:NEFT|IMPS|RTGS)\\s*Cr-[A-Z]{4}0[A-Z0-9]{6}-([^-.]+)", opt),
         // HDFC auto-debit: towards BAJAJ FINANCE UMRN: ...
-        Regex("towards\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\s+(?:UMRN|UMN)\\b", opt),
+        Regex("towards\\s+([A-Za-z][A-Za-z0-9 &'*_-]*?)\\s*(?:\\s(?:UMRN|UMN|Ref|RRN)\\b|\\.\\s|\\.$|$)", opt),
         // HDFC deposit: for NEFT Cr-XXXX-JOHN DOE.Avl
         Regex("for\\s+(?:NEFT|IMPS|RTGS)[^.]*-([A-Za-z][A-Za-z .&']+?)\\.", opt),
         // ICICI: ; SWIGGY credited.
@@ -63,7 +69,7 @@ object SmsParser {
         // HDFC: To SWIGGY \n On 14/12/26 ; Canara: to SWIGGY, UPI Ref
         Regex("\\bTo\\s*:?\\s+([A-Za-z0-9][A-Za-z0-9 .&'@_*-]*?)\\s*(?:\\n|\\bOn\\b|\\bRef\\b|,|;|\\.\\s|\\s\\d{1,2}/\\d{1,2}/\\d{2,4}|$)", opt),
         // Card spends: At AMAZON PAY INDIA On ...
-        Regex("\\bat\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\s*(?:\\bon\\b|\\bvia\\b|\\.\\s|\\.?\\s*Avl|\\bBal|\\bRef|$)", opt),
+        Regex("\\bat:?\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\s*(?:\\bon\\b|\\bvia\\b|\\.\\s|\\.?\\s*Avl|\\bBal|\\bRef|$)", opt),
         // ICICI card: on 14-Dec-26 on AMAZON. Avl Limit
         Regex("\\bon\\s+\\d{1,2}[-/ ][A-Za-z0-9]{2,3}[-/ ]\\d{2,4}\\s+on\\s+([A-Za-z][A-Za-z0-9 .&'*_-]*?)\\.", opt),
         // Credits: from JOHN DOE.
@@ -73,7 +79,7 @@ object SmsParser {
     )
 
     private val selfTransferRegex =
-        Regex("\\b(self|own account|towards your (?:hdfc bank |icici bank |canara bank )?credit card|credited to your (?:credit )?card|card payment received|payment (?:of .{1,25} )?(?:has been )?received (?:towards|on) your)", opt)
+        Regex("\\b(self|own account|towards your (?:hdfc bank |icici bank |canara bank )?credit card|credited to your (?:credit )?card|towards (?:\\w+ ){0,3}credit card account|card payment received|payment (?:of .{1,25} )?(?:has been )?received (?:towards|on) your)", opt)
 
     fun parse(sender: String, body: String, receivedAt: Long): SmsParseResult {
         val text = body.trim()
@@ -83,6 +89,7 @@ object SmsParser {
 
         if (isPromotionalSender(sender)) return SmsParseResult.Ignored("promotional sender")
         val bank = BankDetector.detect(sender, text)
+        if (bank == null && billerRegex.containsMatchIn(text) && !statementRegex.containsMatchIn(text)) return SmsParseResult.Ignored("biller receipt")
         val amounts = AmountExtractor.findAll(text)
         if (amounts.isEmpty()) return SmsParseResult.Ignored("no amount")
 
@@ -140,7 +147,9 @@ object SmsParser {
     private fun instrumentOf(text: String): InstrumentType {
         val lower = text.lowercase()
         return when {
-            "debit card" in lower -> InstrumentType.DEBIT_CARD
+            "wallet" in lower || "prepaid card" in lower || "food" in lower && "card" in lower -> InstrumentType.WALLET
+            "debit card" in lower || "block dc" in lower -> InstrumentType.DEBIT_CARD
+            "block cc" in lower -> InstrumentType.CREDIT_CARD
             Regex("\\bcard\\b").containsMatchIn(lower) && Regex("\\b(withdrawn|atm)\\b").containsMatchIn(lower) -> InstrumentType.DEBIT_CARD
             "credit card" in lower -> InstrumentType.CREDIT_CARD
             Regex("\\bcard\\b").containsMatchIn(lower) -> InstrumentType.CREDIT_CARD
@@ -165,7 +174,7 @@ object SmsParser {
     }
 
     private val badCounterparty = Regex(
-        "^(your|you|a/c|ac|acct|account|the|bank|beneficiary|self|vpa|card|xx|rs|inr)\\b", opt,
+        "^(your|you|a/c|ac|acct|account|the|bank|beneficiary|self|vpa|card|xx|rs|inr|convert|call|emi)\\b", opt,
     )
 
     private val ownBankRegex = Regex("(HDFC|ICICI|Canara)\\s*Bank\\s*(A/c|Acct|XX|\\*|Card)|\\bXX\\d{3,4}\\b", opt)
@@ -191,7 +200,7 @@ object SmsParser {
         if (info.contains('*')) return info.substringAfterLast('*').trim()
         val parts = info.split('-', '/').map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.size <= 1) return info
-        val skip = Regex("^(UPI|NEFT|IMPS|RTGS|Cr|Dr|POS|ECOM|ATM|X+\\d*|[A-Z]{4}0[A-Z0-9]{6}|\\d+|PAYMENT|.+@.+)$", opt)
+        val skip = Regex("^(ACH\\s*D?|NACH|UPI|NEFT|IMPS|RTGS|Cr|Dr|POS|ECOM|ATM|X+\\d*|[A-Z]{4}0[A-Z0-9]{6}|\\d+|PAYMENT|.+@.+)$", opt)
         return parts.firstOrNull { !skip.matches(it) } ?: info
     }
 
