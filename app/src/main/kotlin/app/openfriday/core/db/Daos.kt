@@ -100,6 +100,12 @@ interface TransactionDao {
 
     @Query(
         """SELECT COALESCE(SUM($SIGNED_AMOUNT), 0) FROM `transaction` t LEFT JOIN category c ON c.id = t.categoryId
+           WHERE $SPEND_FILTER AND t.accountId = :accountId AND t.occurredAt BETWEEN :from AND :to"""
+    )
+    suspend fun spentOnAccount(accountId: Long, from: Long, to: Long): Long
+
+    @Query(
+        """SELECT COALESCE(SUM($SIGNED_AMOUNT), 0) FROM `transaction` t LEFT JOIN category c ON c.id = t.categoryId
            WHERE $SPEND_FILTER AND t.categoryId = :categoryId AND t.occurredAt BETWEEN :from AND :to"""
     )
     suspend fun spentInCategory(categoryId: Long, from: Long, to: Long): Long

@@ -116,7 +116,7 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                     IconButton(onClick = { nav.navigate("import") }) { Icon(Icons.Outlined.FileUpload, "Import") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
-                        listOf("Goals" to "goals", "Tax view" to "tax", "Loans" to "loans", "Price alerts" to "alerts").forEach { (l, r) ->
+                        listOf("Net worth history" to "networth_history", "Goals" to "goals", "Tax view" to "tax", "Loans" to "loans", "Price alerts" to "alerts").forEach { (l, r) ->
                             DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; nav.navigate(r) })
                         }
                         DropdownMenuItem(text = { Text("Target mix") }, onClick = { menu = false; editTarget = true })
@@ -135,7 +135,7 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                 item {
                     val gain = state.assetsPaise - state.investedPaise
                     val scheme = MaterialTheme.colorScheme
-                    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+                    Card(onClick = { nav.navigate("networth_history") }, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
                         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(app.openfriday.ui.common.TileColors.Purple, app.openfriday.ui.common.TileColors.Indigo))).padding(20.dp)) {
                             Text("Net worth", style = MaterialTheme.typography.labelLarge, color = Color.White)
                             Text(money(state.netWorthPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = Color.White)

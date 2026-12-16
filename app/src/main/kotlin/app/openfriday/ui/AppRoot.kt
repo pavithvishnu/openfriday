@@ -146,6 +146,8 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("gmail_alerts") { app.openfriday.ui.settings.GmailAlertsScreen(onBack = { nav.popBackStack() }) }
             composable("notification_sounds") { app.openfriday.ui.settings.NotificationSoundsScreen(onBack = { nav.popBackStack() }) }
             composable("scan_receipt") { app.openfriday.expenses.ui.ReceiptScanScreen(nav) }
+            composable("cards") { app.openfriday.expenses.ui.CardsScreen(nav) }
+            composable("networth_history") { app.openfriday.portfolio.ui.NetWorthHistoryScreen(nav) }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(
                 "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}&merchant={merchant}",
