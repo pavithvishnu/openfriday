@@ -142,6 +142,8 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("home") { HomeScreen(nav) }
             composable("health") { HealthScreen(nav) }
             composable("reminders") { RemindersScreen(nav) }
+            composable("my_reminders") { app.openfriday.life.RemindersListScreen(nav) }
+            composable("routines") { app.openfriday.life.RoutinesScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
             composable("voice") { app.openfriday.assistant.VoiceSettingsScreen(nav) }
             composable("connections") { app.openfriday.assistant.ConnectionsScreen(nav) }

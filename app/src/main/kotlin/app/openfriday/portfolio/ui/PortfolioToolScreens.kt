@@ -105,7 +105,7 @@ fun ImportScreen(nav: NavController, vm: ImportViewModel = hiltViewModel()) {
                 )
             }
             SectionCard("Groww, INDmoney or any broker: holdings file") {
-                Text("Download the holdings report as Excel or CSV from the app or website, then pick it here. Columns are matched by name (name, ISIN or symbol, quantity, average price).")
+                Text("Download the holdings report as Excel or CSV from the app or website, then pick it here. Columns are matched by name (name, ISIN or symbol, quantity, average price).\n\nFor tax: pick the realised P&L / capital gains report too (Groww: Reports → Stocks/Mutual funds → Capital gains; INDmoney: Reports → P&L). Its buy and sell dates fill in the Tax screen.")
             }
             Button(
                 onClick = { pick.launch(arrayOf("application/pdf", "text/csv", "text/comma-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*")) },

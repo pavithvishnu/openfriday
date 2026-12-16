@@ -49,4 +49,5 @@ object DatabaseModule {
     @Provides fun portfolio(db: AppDatabase) = db.portfolio()
     @Provides fun health(db: AppDatabase) = db.health()
     @Provides fun home(db: AppDatabase) = db.home()
+    @Provides fun life(db: AppDatabase) = db.life()
 }

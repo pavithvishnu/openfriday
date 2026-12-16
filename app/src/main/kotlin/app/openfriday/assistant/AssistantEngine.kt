@@ -56,6 +56,10 @@ class AssistantEngine @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val mcp: McpRepository,
     private val brain: CloudBrain,
+    private val calendar: app.openfriday.life.CalendarRepository,
+    private val tasks: app.openfriday.life.TaskReminders,
+    private val lifeDao: app.openfriday.core.db.LifeDao,
+    private val routines: app.openfriday.life.Routines,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -146,7 +150,8 @@ class AssistantEngine @Inject constructor(
         is Intent.Help -> Reply(
             "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
                 "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\", \"will it rain tomorrow\", " +
-                "\"local news\", \"navigate to the airport\", \"nearest petrol pump\", \"play lofi on Spotify\", \"open WhatsApp\".",
+                "\"local news\", \"navigate to the airport\", \"nearest petrol pump\", \"play lofi on Spotify\", \"open WhatsApp\", " +
+                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\".",
         )
         is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
         is Intent.Spend -> spend(intent)
@@ -230,15 +235,15 @@ class AssistantEngine @Inject constructor(
             ).joinToString(", ").ifEmpty { "No health data yet. Connect Health Connect on the Health tab." } + ".", route = "health")
         }
         is Intent.Device -> device(intent, fromWatch)
-        is Intent.Scene -> {
-            if (!home.hasToken()) Reply("SmartThings isn't connected. Add your token on the Home tab.", route = "home")
+        is Intent.Scene -> lifeDao.routines().firstOrNull { it.name.equals(intent.name.trim(), true) || it.name.lowercase().removeSuffix(" routine") == intent.name.lowercase().removeSuffix(" routine") }
+            ?.let { r -> routines.runNow(r.id); Reply("Running your ${r.name} routine.", route = "routines") }
+            ?: if (!home.hasToken()) Reply("SmartThings isn't connected. Add your token on the Home tab.", route = "home")
             else {
                 val scenes = home.allScenes()
                 val m = DeviceMatcher.best(intent.name, scenes.map { DeviceMatcher.Candidate(it.id, it.name, null) })
                 if (m == null || m.second < 0.5) Reply("I couldn't find a scene called \"${intent.name}\". You have: ${scenes.joinToString { it.name }.ifEmpty { "none" }}.")
                 else { home.runScene(m.first.id); Reply("Ran ${m.first.name}.") }
             }
-        }
         is Intent.Weather -> {
             val w = world.weather(intent.place)
             when {
@@ -264,7 +269,53 @@ class AssistantEngine @Inject constructor(
             "Showing ${intent.what} near you in Google Maps.",
             launch = "geo:0,0?q=" + android.net.Uri.encode(intent.what),
         )
+        is Intent.Agenda -> agenda(intent)
+        is Intent.Remind -> remind(intent)
+        is Intent.ListReminders -> {
+            val open = lifeDao.openReminders()
+            if (open.isEmpty()) Reply("You have no reminders set.", route = "my_reminders")
+            else Reply(open.take(8).joinToString("\n") { "${whenLabel(it.at)}: ${it.text}" }, route = "my_reminders")
+        }
         is Intent.Open -> open(intent.text)
+    }
+
+    private fun whenLabel(ms: Long): String {
+        val dt = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val today = java.time.LocalDate.now()
+        val day = when (dt.toLocalDate()) {
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            else -> dt.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        }
+        return "$day at ${app.openfriday.life.CalendarRepository.time(ms)}"
+    }
+
+    private suspend fun remind(i: Intent.Remind): Reply {
+        val zone = java.time.ZoneId.systemDefault()
+        val at = (i.at ?: java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
+        val r = tasks.add(i.what, at)
+        val note = if (i.at == null) " You didn't say when, so I picked an hour from now. Say \"remind me … at 6 pm\" to choose." else ""
+        return Reply("OK, I'll remind you to ${i.what} ${whenLabel(r.at)}.$note", route = "my_reminders")
+    }
+
+    private suspend fun agenda(i: Intent.Agenda): Reply {
+        if (!calendar.hasPermission()) return Reply("I need access to your calendar. Allow it in Settings → Sources → Calendar.", route = "settings")
+        val now = System.currentTimeMillis()
+        if (i.next) {
+            val e = calendar.events(now, now + 14 * 86_400_000L).firstOrNull { !it.allDay && it.begin >= now }
+                ?: return Reply("Nothing coming up in the next two weeks.")
+            return Reply("Next: ${e.title}, ${whenLabel(e.begin)}" + (e.location?.let { " at $it" } ?: "") + ".")
+        }
+        val date = java.time.LocalDate.now().plusDays(i.dayOffset.toLong())
+        val day = when (i.dayOffset) { 0 -> "today"; 1 -> "tomorrow"; else -> date.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.ENGLISH)) }
+        val events = calendar.eventsOn(date).filter { i.dayOffset != 0 || it.allDay || it.end > now }
+        val rem = lifeDao.openReminders().filter {
+            java.time.Instant.ofEpochMilli(it.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == date
+        }
+        if (events.isEmpty() && rem.isEmpty()) return Reply("Your calendar is free $day.")
+        val lines = events.map { app.openfriday.life.CalendarRepository.describe(it) } +
+            rem.map { "${app.openfriday.life.CalendarRepository.time(it.at)} reminder: ${it.text}" }
+        return Reply("${lines.size} on $day:\n" + lines.joinToString("\n"))
     }
 
     private fun installed(pkg: String) = runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess

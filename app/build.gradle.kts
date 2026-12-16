@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "19").toInt()
-        versionName = "0.9.4"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "20").toInt()
+        versionName = "0.10.0"
     }
 
     signingConfigs {
@@ -134,6 +134,7 @@ dependencies {
     implementation(libs.play.services.auth)
     implementation(libs.bouncycastle)
     implementation(libs.okhttp)
+    implementation(libs.play.services.location)
 
     testImplementation(libs.junit)
 }

@@ -19,6 +19,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class PaymentNotificationListener : NotificationListenerService() {
     @Inject lateinit var ingestor: TransactionIngestor
+    @Inject lateinit var routines: app.openfriday.life.Routines
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val seen = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 200
@@ -37,6 +38,11 @@ class PaymentNotificationListener : NotificationListenerService() {
             seen[fingerprint] = Unit
         }
         scope.launch { runCatching { ingestor.onNotification(pkg, title, text, sbn.postTime) } }
+    }
+
+    /** Sleep mode / Do Not Disturb changes drive the "going to sleep" and "waking up" home routines. */
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        scope.launch { runCatching { routines.onInterruptionFilter(interruptionFilter) } }
     }
 
     override fun onDestroy() {

@@ -65,6 +65,8 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) vm.scanSms()
     }
+    var calendarGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendarGranted = it }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(vm::exportCsv) }
 
     Scaffold(topBar = {
@@ -139,6 +141,16 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     Text(if (vm.notificationAccessGranted()) "On: Google Pay, Amazon Pay, PhonePe, Samsung Wallet and bank apps"
                     else "Off. Tap to allow Openfriday to read payment notifications")
                 },
+            )
+            ListItem(
+                modifier = Modifier.clickable { if (!calendarGranted) calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) },
+                headlineContent = { Text("Calendar") },
+                supportingContent = { Text(if (calendarGranted) "On: Friday and the morning brief can read your events" else "Off. Tap to let Friday read your calendar") },
+            )
+            ListItem(
+                modifier = Modifier.clickable { nav.navigate("my_reminders") },
+                headlineContent = { Text("Reminders") },
+                supportingContent = { Text("One-off reminders you set with Friday") },
             )
             ListItem(
                 modifier = Modifier.clickable { nav.navigate("gmail_alerts") },

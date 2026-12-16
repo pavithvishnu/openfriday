@@ -52,8 +52,11 @@ class PortfolioImporter @Inject constructor(
         val isZip = bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
         when {
             isPdf -> importCas(pdfText(bytes, password))
-            isZip -> importRows(HoldingsImport.parseXlsx(bytes))
-            else -> importRows(HoldingsImport.parseCsv(bytes.decodeToString()))
+            // A realised P&L / capital gains report has buy and sell dates; anything else is a holdings report.
+            isZip -> app.openfriday.finance.GainsImport.parseSheets(app.openfriday.finance.Xlsx.allSheets(bytes)).takeIf { it.isNotEmpty() }?.let { importGains(it) }
+                ?: importRows(HoldingsImport.parseXlsx(bytes))
+            else -> app.openfriday.finance.GainsImport.parseCsv(bytes.decodeToString()).takeIf { it.isNotEmpty() }?.let { importGains(it) }
+                ?: importRows(HoldingsImport.parseCsv(bytes.decodeToString()))
         }
     }
 
@@ -118,6 +121,44 @@ class PortfolioImporter @Inject constructor(
         }
         if (r.demat.isNotEmpty()) notes += "Demat statements don't include purchase cost; edit each stock's invested amount for correct returns."
         Summary(added, updated, txCount, notes)
+    }
+
+    /**
+     * Imports a broker's realised gains report as matched buy and sell trades, so the Tax screen can count them.
+     * Holdings' current units are not touched. Funds that already have CAS history are skipped to avoid counting twice.
+     */
+    suspend fun importGains(rows: List<app.openfriday.finance.GainsImport.Row>): Summary = db.withTransaction {
+        val existingTxns = dao.allTxns()
+        val casHoldings = existingTxns.filter { it.source == "CAS" }.map { it.holdingId }.toSet()
+        val seen = existingTxns.filter { it.source == "PNL" }.map { "${it.holdingId}|${it.type}|${it.date}|${kotlin.math.abs(it.units)}" }.toMutableSet()
+        var added = 0; var trades = 0; var skipped = 0
+        for (r in rows) {
+            val cls = when {
+                r.isFund && isDebt(r.name) -> AssetClass.DEBT_FUND
+                r.isFund -> AssetClass.MUTUAL_FUND
+                r.isin?.startsWith("IN") == false -> AssetClass.US_STOCK
+                else -> AssetClass.STOCK
+            }
+            var h = r.isin?.let { dao.byIsin(it, null) } ?: dao.byName(r.name, cls.name)
+            if (h != null && h.id in casHoldings) { skipped++; continue }
+            if (h == null) {
+                val id = dao.insertHolding(HoldingEntity(assetClass = cls.name, name = r.name, isin = r.isin, units = 0.0, platform = "Import", closed = true))
+                h = HoldingEntity(id = id, assetClass = cls.name, name = r.name)
+                added++
+            }
+            val buyKey = "${h.id}|BUY|${r.buyDate}|${r.quantity}"
+            val sellKey = "${h.id}|SELL|${r.sellDate}|${r.quantity}"
+            if (buyKey in seen && sellKey in seen) continue
+            seen += buyKey; seen += sellKey
+            dao.insertTxn(InvestmentTxnEntity(holdingId = h.id, type = "BUY", units = r.quantity, price1e4 = Math.round(r.buyPrice * PRICE_SCALE),
+                amountPaise = Math.round(r.quantity * r.buyPrice * 100), date = r.buyDate.toString(), source = "PNL"))
+            dao.insertTxn(InvestmentTxnEntity(holdingId = h.id, type = "SELL", units = -r.quantity, price1e4 = Math.round(r.sellPrice * PRICE_SCALE),
+                amountPaise = Math.round(r.quantity * r.sellPrice * 100), date = r.sellDate.toString(), source = "PNL"))
+            trades++
+        }
+        val notes = mutableListOf("Read as a capital gains report: $trades sales added. See Invest → Tax.")
+        if (skipped > 0) notes += "$skipped rows skipped: those funds already have full history from your CAS."
+        Summary(added, 0, trades * 2, notes)
     }
 
     suspend fun importRows(rows: List<HoldingsImport.Row>): Summary {

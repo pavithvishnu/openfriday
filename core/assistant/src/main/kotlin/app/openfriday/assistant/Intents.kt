@@ -40,6 +40,12 @@ sealed interface Intent {
     /** Open an installed app by its name. */
     data class OpenApp(val name: String) : Intent
     data object Help : Intent
+
+    /** Calendar: [dayOffset] 0 = today, 1 = tomorrow; [next] = just the next event. */
+    data class Agenda(val dayOffset: Int = 0, val next: Boolean = false) : Intent
+    /** "Remind me to pay rent on the 1st at 9". [at] is null when no time was said. */
+    data class Remind(val what: String, val at: java.time.LocalDateTime?) : Intent
+    data object ListReminders : Intent
     /** Anything else: answered by the on-device model with a summary of local data. */
     data class Open(val text: String) : Intent
 }
@@ -72,9 +78,32 @@ object RuleParser {
     }
 
     /** [assistantName] is the wake word, stripped from the start of the request. */
-    fun parse(input: String, assistantName: String = "friday"): Intent {
+    fun parse(input: String, assistantName: String = "friday", now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Intent {
         val t = clean(input, assistantName.lowercase())
         if (t.isBlank()) return Intent.Help
+
+        // Reminders: "remind me to call mom at 7", "set a reminder for 6 pm to take medicine", "remind me in 20 minutes"
+        if (Regex("""^(?:what are|show|list)\s+(?:my\s+)?reminders$|^my reminders$|^any reminders""").containsMatchIn(t)) return Intent.ListReminders
+        Regex("""^(?:remind me|set (?:a |an )?reminder|add (?:a )?reminder|create (?:a )?reminder|reminder)\b\s*(.*)$""").find(t)?.let { m ->
+            val body = m.groupValues[1]
+            val found = WhenParser.find(body, now)
+            val what = (found?.rest ?: body).replace(Regex("""^(?:to|that|about|for)\s+"""), "").replace(Regex("""\s+(?:to|for)$"""), "")
+                .replace(Regex("""^(?:to|that|about)\s+"""), "").trim()
+            return Intent.Remind(what.ifBlank { "Reminder" }, found?.at)
+        }
+
+        // Calendar: "what's on tomorrow", "my schedule", "any meetings today", "next meeting", "am i free tomorrow"
+        if (Regex("""\b(calendar|schedule|agenda|meetings?|appointments?|events?)\b|^what'?s on\b|^am i free|^do i have anything""").containsMatchIn(t) &&
+            !Regex("scene|news").containsMatchIn(t)
+        ) {
+            val next = Regex("""\bnext\b""").containsMatchIn(t)
+            val offset = when {
+                "day after tomorrow" in t -> 2
+                "tomorrow" in t -> 1
+                else -> 0
+            }
+            return Intent.Agenda(offset, next && offset == 0)
+        }
         if (t in setOf("help", "what can you do", "commands")) return Intent.Help
         if ("brief" in t || t == "good morning" || "what's my day" in t || "how's my day" in t) return Intent.Brief
 

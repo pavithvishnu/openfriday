@@ -18,6 +18,8 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var brief: MorningBriefScheduler
     @Inject lateinit var jobs: BackgroundJobs
     @Inject lateinit var reminders: app.openfriday.health.reminders.ReminderScheduler
+    @Inject lateinit var tasks: app.openfriday.life.TaskReminders
+    @Inject lateinit var routines: app.openfriday.life.Routines
 
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
@@ -26,6 +28,8 @@ class BootReceiver : BroadcastReceiver() {
                 jobs.ensureScheduled()
                 brief.reschedule(settings.current(), replace = true)
                 reminders.rescheduleAll()
+                tasks.rescheduleAll()
+                runCatching { routines.rearm() }
             } finally {
                 pending.finish()
             }

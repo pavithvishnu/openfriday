@@ -111,7 +111,18 @@ object HoldingsImport {
 
 /** Just enough XLSX reading for broker exports: the first worksheet as rows of strings. */
 object Xlsx {
-    fun firstSheet(bytes: ByteArray): List<List<String>> {
+    /** Every worksheet, in workbook order (sheet1, sheet2, …). */
+    fun allSheets(bytes: ByteArray): List<List<List<String>>> {
+        val names = mutableListOf<String>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+            while (true) { val e = z.nextEntry ?: break; if (e.name.startsWith("xl/worksheets/sheet") && e.name.endsWith(".xml")) names += e.name }
+        }
+        return names.sortedWith(compareBy({ it.length }, { it })).map { sheet(bytes, it) }
+    }
+
+    fun firstSheet(bytes: ByteArray): List<List<String>> = sheet(bytes, null)
+
+    private fun sheet(bytes: ByteArray, wanted: String?): List<List<String>> {
         val files = mutableMapOf<String, ByteArray>()
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
@@ -127,7 +138,7 @@ object Xlsx {
                 (0 until ts.length).joinToString("") { ts.item(it).textContent }
             }
         } ?: emptyList()
-        val sheetName = files.keys.filter { it.startsWith("xl/worksheets/sheet") }
+        val sheetName = wanted ?: files.keys.filter { it.startsWith("xl/worksheets/sheet") }
             .minWithOrNull(compareBy({ it.length }, { it })) ?: return emptyList()
         val doc = dom(files.getValue(sheetName))
         val rows = doc.getElementsByTagName("row")

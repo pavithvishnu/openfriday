@@ -123,6 +123,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                 title = { Text("Home") },
                 actions = {
                     if (connected) {
+                        androidx.compose.material3.TextButton(onClick = { nav.navigate("routines") }) { Text("Routines") }
                         IconButton(onClick = { changeToken = true }) { Icon(Icons.Outlined.Key, "SmartThings token") }
                         IconButton(onClick = { vm.sync() }) { Icon(Icons.Outlined.Refresh, "Refresh") }
                     }

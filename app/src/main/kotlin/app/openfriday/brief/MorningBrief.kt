@@ -58,6 +58,8 @@ class MorningBriefBuilder @Inject constructor(
     private val bills: RecurringBillDao,
     private val health: app.openfriday.health.data.HealthRepository,
     private val portfolio: app.openfriday.core.db.PortfolioDao,
+    private val calendar: app.openfriday.life.CalendarRepository,
+    private val life: app.openfriday.core.db.LifeDao,
 ) {
     suspend fun build(settings: AppSettings): BriefComposer.Brief {
         val today = LocalDate.now(TimeRange.zone)
@@ -94,9 +96,19 @@ class MorningBriefBuilder @Inject constructor(
         val lines = brief.lines.toMutableList()
         if (BriefCard.YESTERDAY !in settings.briefCards) lines.removeAt(0)
         if (BriefCard.BUDGET !in settings.briefCards && lines.isNotEmpty() && lines[0].startsWith("This month")) lines.removeAt(0)
+        if (BriefCard.CALENDAR in settings.briefCards) calendarLine(today)?.let { lines.add(0, it) }
         if (BriefCard.HEALTH in settings.briefCards) healthLine()?.let { lines += it }
         if (BriefCard.NET_WORTH in settings.briefCards && !settings.hideAmounts) netWorthLine()?.let { lines += it }
         return brief.copy(lines = lines.ifEmpty { listOf("Have a good day.") })
+    }
+
+    private suspend fun calendarLine(today: LocalDate): String? {
+        val events = calendar.eventsOn(today)
+        val zone = java.time.ZoneId.systemDefault()
+        val rem = life.openReminders().filter { java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == today }
+        val items = events.map { app.openfriday.life.CalendarRepository.describe(it) } + rem.map { "${app.openfriday.life.CalendarRepository.time(it.at)} ${it.text}" }
+        if (items.isEmpty()) return if (calendar.hasPermission()) "Calendar is free today." else null
+        return "Today: " + items.take(4).joinToString("; ") + if (items.size > 4) " and ${items.size - 4} more." else "."
     }
 
     private suspend fun healthLine(): String? {

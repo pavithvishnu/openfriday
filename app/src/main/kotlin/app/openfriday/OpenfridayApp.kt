@@ -25,6 +25,8 @@ class OpenfridayApp : Application(), Configuration.Provider {
     @Inject lateinit var brief: MorningBriefScheduler
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var ingestor: TransactionIngestor
+    @Inject lateinit var routines: app.openfriday.life.Routines
+    @Inject lateinit var tasks: app.openfriday.life.TaskReminders
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -40,6 +42,8 @@ class OpenfridayApp : Application(), Configuration.Provider {
             brief.reschedule(settings.current(), replace = false)
             // Re-check "Not parsed" SMS with the current parser: drops promos, picks up bank formats added since.
             runCatching { ingestor.reparseUnparsed() }
+            runCatching { tasks.rescheduleAll() }
+            runCatching { routines.rearm() }
         }
     }
 }

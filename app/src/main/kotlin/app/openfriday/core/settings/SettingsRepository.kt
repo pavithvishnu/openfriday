@@ -24,6 +24,7 @@ enum class BriefCard(val label: String) {
     BILLS("Bills due"),
     HEALTH("Sleep and readiness"),
     NET_WORTH("Net worth change"),
+    CALENDAR("Calendar and reminders"),
 }
 
 /** Cards on the Today page, in the order they show. */
