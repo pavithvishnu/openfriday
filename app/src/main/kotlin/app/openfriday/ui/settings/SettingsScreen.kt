@@ -117,6 +117,11 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                 }
             }
             app.openfriday.ui.common.Group("Alerts") {
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("notification_sounds") },
+                    headlineContent = { Text("Notification sounds") },
+                    supportingContent = { Text("Pick a sound for transactions, bills, reminders, the brief and more") },
+                )
                 SwitchRow("New transaction notifications", "With a button to change the category", s.notifyNewTransactions, vm::setNotifyNew)
                 SwitchRow("Unusual spending", "When a charge is 3× your usual at that merchant", s.unusualSpendAlerts, vm::setUnusual)
                 ListItem(

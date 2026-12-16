@@ -110,7 +110,7 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "health").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(context, Notifier.Channel.REMINDERS.id)
+        val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
             .setSmallIcon(R.drawable.ic_add_expense)
             .setContentTitle(r.title)
             .setContentText(if (r.kind == "MEDICINE") "Time to take it" else "Reminder")
