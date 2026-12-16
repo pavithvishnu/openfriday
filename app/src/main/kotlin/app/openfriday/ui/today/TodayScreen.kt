@@ -35,6 +35,16 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
@@ -113,6 +123,8 @@ class TodayViewModel @Inject constructor(
     portfolio: app.openfriday.portfolio.data.PortfolioRepository,
     health: app.openfriday.core.db.HealthDao,
     private val home: HomeRepository,
+    life: app.openfriday.core.db.LifeDao,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
     private val month = TimeRange.month()
     private val today = TimeRange.day()
@@ -125,8 +137,37 @@ class TodayViewModel @Inject constructor(
     val recent = transactions.observeRecent(5).st(emptyList())
     val billsDue = bills.observeActive().map { list ->
         val limit = System.currentTimeMillis() + 7 * 86_400_000L
-        list.filter { it.nextDue <= limit }
+        // Card dues stay put until the next statement SMS, so hide ones more than 3 days past.
+        list.filter { it.nextDue <= limit && it.nextDue >= System.currentTimeMillis() - 3 * 86_400_000L }
     }.st(emptyList())
+    /** Open reminders in the next 7 days and renewals due within 45 days. */
+    val upcoming = combine(life.observeOpenReminders(), life.observeRenewals()) { rem, ren ->
+        val now = System.currentTimeMillis()
+        val r1 = rem.filter { it.at <= now + 7 * 86_400_000L }.map { Upcoming(it.text, it.at, false, "my_reminders") }
+        val today = LocalDate.now()
+        val r2 = ren.filter { !it.done }.mapNotNull { r ->
+            val d = runCatching { LocalDate.parse(r.dueDate) }.getOrNull() ?: return@mapNotNull null
+            if (d.isAfter(today.plusDays(45))) null
+            else Upcoming(r.title, d.atStartOfDay(TimeRange.zone).toInstant().toEpochMilli(), true, "renewals")
+        }
+        (r1 + r2).sortedBy { it.at }.take(5)
+    }.st(emptyList())
+
+    fun toggleHide() = viewModelScope.launch { settings.setHideAmounts(!(appSettings.value?.hideAmounts ?: false)) }
+
+    init {
+        // Add the new "Coming up" card once for people who had customised their cards before it existed.
+        viewModelScope.launch {
+            val prefs = appContext.getSharedPreferences("today_cards", android.content.Context.MODE_PRIVATE)
+            if (prefs.getBoolean("upcoming_added", false)) return@launch
+            val cur = settings.current().todayWidgets
+            if (TodayWidget.UPCOMING !in cur) {
+                val i = cur.indexOf(TodayWidget.BILLS).let { if (it < 0) cur.size else it + 1 }
+                settings.setTodayWidgets(cur.toMutableList().apply { add(i, TodayWidget.UPCOMING) })
+            }
+            prefs.edit().putBoolean("upcoming_added", true).apply()
+        }
+    }
     val netWorth = portfolio.observeState().map { it.takeIf { s -> s.holdings.isNotEmpty() || s.liabilities.isNotEmpty() } }.st(null)
     val health = health.observeDailySince(LocalDate.now().toString()).map { it.lastOrNull() }.st(null)
     val brief = combine(settings.settings, monthSpent) { s, _ -> s }.mapLatest { briefBuilder.build(it) }.st(null)
@@ -175,6 +216,8 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 Text(LocalDate.now().format(dayFormat).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(if (name.isBlank()) greeting else "$greeting, $name", style = MaterialTheme.typography.headlineMedium)
             }
+            val hidden = s?.hideAmounts == true
+            IconButton(onClick = vm::toggleHide) { Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts") }
             IconButton(onClick = { customise = true }) { Icon(Icons.Outlined.Tune, "Customise this page") }
             IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
         }
@@ -185,6 +228,7 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 TodayWidget.BRIEF -> BriefWidget(vm)
                 TodayWidget.SPENDING -> SpendingWidget(nav, vm)
                 TodayWidget.BILLS -> BillsWidget(nav, vm)
+                TodayWidget.UPCOMING -> UpcomingWidget(nav, vm)
                 TodayWidget.HOME -> HomeWidget(nav, vm)
                 TodayWidget.NET_WORTH -> NetWorthWidget(nav, vm)
                 TodayWidget.HEALTH -> HealthWidget(nav, vm)
@@ -240,7 +284,9 @@ private fun QuickActions(nav: NavController, vm: TodayViewModel) {
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Action("Add expense", Icons.Outlined.Add) { nav.navigate("add") } }
             item { Action("Ask Friday", Icons.Filled.AutoAwesome) { openAssistant(true) } }
+            item { Action("Reminder", Icons.Outlined.Alarm) { nav.navigate("add_reminder") } }
             item { Action("Bills", Icons.Outlined.Receipt) { nav.navigate("bills") } }
+            item { Action("Renewals", Icons.Outlined.Shield) { nav.navigate("renewals") } }
             scenes.firstOrNull { it.favourite }?.let { sc -> item { Action(sc.name, Icons.Outlined.PlayArrow) { vm.runScene(sc.id, sc.name) } } }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp)) }
@@ -263,10 +309,92 @@ private fun BriefWidget(vm: TodayViewModel) {
     val brief by vm.brief.collectAsState()
     val b = brief ?: return
     if (b.lines.isEmpty()) return
-    Widget("Morning brief", Icons.Outlined.Lightbulb) {
-        b.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 3.dp)) }
+    val scheme = MaterialTheme.colorScheme
+    val hour = LocalTime.now().hour
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(scheme.tertiary, scheme.primary))),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (hour in 4..16) Icons.Outlined.WbSunny else Icons.Outlined.Bedtime, null, Modifier.size(20.dp), tint = scheme.onPrimary) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (hour < 12) "Morning brief" else "Your day so far", style = MaterialTheme.typography.titleMedium)
+                    Text("${b.lines.size} things to know", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            b.lines.forEachIndexed { i, line ->
+                val (icon, tint) = briefIcon(line, scheme)
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 4.dp))
+                }
+                if (i < b.lines.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 40.dp), color = scheme.outlineVariant.copy(alpha = 0.4f))
+            }
+        }
     }
 }
+
+private fun briefIcon(line: String, scheme: androidx.compose.material3.ColorScheme): Pair<ImageVector, Color> {
+    val l = line.lowercase()
+    return when {
+        l.startsWith("calendar") || l.startsWith("today:") -> Icons.Outlined.Event to scheme.primary
+        l.startsWith("yesterday") -> Icons.Outlined.AccountBalanceWallet to scheme.tertiary
+        l.startsWith("this month") || "budget" in l -> Icons.Outlined.PieChart to Color(0xFFE0A84F)
+        l.startsWith("slept") || "sleep" in l -> Icons.Outlined.Bedtime to Color(0xFF8C9EFF)
+        l.startsWith("net worth") -> Icons.Outlined.TrendingUp to (if ("down" in l) scheme.error else Color(0xFF66BB6A))
+        "due" in l || "bill" in l || "renewal" in l -> Icons.Outlined.Receipt to Color(0xFFFF8A65)
+        else -> Icons.Outlined.Lightbulb to scheme.secondary
+    }
+}
+
+@Composable
+private fun UpcomingWidget(nav: NavController, vm: TodayViewModel) {
+    val items by vm.upcoming.collectAsState()
+    Widget("Coming up", Icons.Outlined.EventNote, action = {
+        TextButton(onClick = { nav.navigate("add_reminder") }) { Text("+ Reminder") }
+    }) {
+        if (items.isEmpty()) {
+            Text("No reminders or renewals coming up.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items.forEach { u ->
+            Row(Modifier.fillMaxWidth().clickable { nav.navigate(u.route) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (u.renewal) Icons.Outlined.Shield else Icons.Outlined.Alarm, null, Modifier.size(18.dp),
+                    tint = if (u.renewal) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Text(u.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(upcomingWhen(u), style = MaterialTheme.typography.bodySmall,
+                    color = if (u.at < System.currentTimeMillis()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private fun upcomingWhen(u: Upcoming): String {
+    val zone = TimeRange.zone
+    val d = java.time.Instant.ofEpochMilli(u.at).atZone(zone)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(zone), d.toLocalDate())
+    val time = if (u.renewal) "" else " " + d.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH))
+    return when {
+        days < 0 -> if (u.renewal) "expired" else "overdue"
+        days == 0L -> "today$time"
+        days == 1L -> "tomorrow$time"
+        days < 7 -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.ENGLISH)) + time
+        else -> "in $days days"
+    }
+}
+
+data class Upcoming(val title: String, val at: Long, val renewal: Boolean, val route: String)
 
 @Composable
 private fun SpendingWidget(nav: NavController, vm: TodayViewModel) {

@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -83,6 +85,10 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
             TopAppBar(
                 title = { Text("Money") },
                 actions = {
+                    val hidden = app.openfriday.ui.common.LocalHideAmounts.current
+                    IconButton(onClick = vm::toggleHide) {
+                        Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts")
+                    }
                     IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
                     BadgedBox(badge = { if (unparsed > 0) Badge { Text("$unparsed") } }) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }

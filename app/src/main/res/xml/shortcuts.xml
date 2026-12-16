@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon for these. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="add_reminder" android:enabled="true" android:icon="@drawable/ic_assistant"
+        android:shortcutShortLabel="@string/sc_reminder">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.openfriday" android:targetClass="app.openfriday.ui.MainActivity">
+            <extra android:name="route" android:value="add_reminder" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="add_expense" android:enabled="true" android:icon="@drawable/ic_add_expense"
+        android:shortcutShortLabel="@string/sc_expense">
+        <intent android:action="app.openfriday.action.ADD_EXPENSE" android:targetPackage="app.openfriday" android:targetClass="app.openfriday.ui.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="ask" android:enabled="true" android:icon="@drawable/ic_assistant"
+        android:shortcutShortLabel="@string/sc_ask">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.openfriday" android:targetClass="app.openfriday.ui.MainActivity">
+            <extra android:name="route" android:value="assistant?voice=1" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -82,6 +82,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="app.openfriday.action.ADD_EXPENSE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -143,6 +144,27 @@
             android:exported="true"
             android:icon="@drawable/ic_scene"
             android:label="@string/tile_scene"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".assistant.tile.HideAmountsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_assistant"
+            android:label="@string/tile_hide"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".assistant.tile.ReminderTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_assistant"
+            android:label="@string/tile_reminder"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

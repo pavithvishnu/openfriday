@@ -40,7 +40,7 @@ import javax.inject.Singleton
 private val Context.homeStore by preferencesDataStore(name = "home")
 
 class SmartThingsAuthException : Exception("SmartThings token is missing or expired")
-class SmartThingsException(code: Int, msg: String) : Exception("SmartThings error $code: $msg")
+class SmartThingsException(val code: Int, msg: String) : Exception("SmartThings error $code: $msg")
 
 /** SmartThings devices and scenes, cached in the database so the Home tab, watch and assistant work instantly. */
 @Singleton
@@ -154,9 +154,18 @@ class HomeRepository @Inject constructor(
 
     /** Sends commands, then reads the new status back. Callers confirm sensitive commands first. */
     suspend fun command(deviceId: String, vararg commands: StCommand) {
-        call(SmartThingsApi.commandsUrl(deviceId), SmartThingsApi.commandBody(*commands))
+        val body = SmartThingsApi.commandBody(*commands)
+        try {
+            call(SmartThingsApi.commandsUrl(deviceId), body)
+        } catch (e: SmartThingsException) {
+            // Busy (rate limit) or a hiccup at SmartThings: wait a moment and try once more.
+            if (e.code != 429 && e.code < 500 && e.code != 409) throw e
+            kotlinx.coroutines.delay(if (e.code == 429) 2500 else 1200)
+            call(SmartThingsApi.commandsUrl(deviceId), body)
+        }
         kotlinx.coroutines.delay(600)
-        refreshStatus(listOf(deviceId))
+        // The command went through; a failed status refresh shouldn't report it as failed.
+        runCatching { refreshStatus(listOf(deviceId)) }
     }
 
     suspend fun runScene(sceneId: String) {

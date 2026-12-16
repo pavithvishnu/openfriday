@@ -1,5 +1,6 @@
 package app.openfriday.expenses.capture
 
+import kotlinx.coroutines.ensureActive
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -106,11 +107,14 @@ class GmailAlertReader @Inject constructor(
             var added = 0
             try {
                 val ids = listIds(token, "${EmailAlertParser.GMAIL_QUERY} newer_than:${days}d")
-                for (id in ids.filterNot { it in seen }) {
+                // Save progress as it goes, so a run Android stops part-way doesn't start over next time.
+                ids.filterNot { it in seen }.forEachIndexed { i, id ->
+                    ensureActive()
                     val m = getMessage(token, id)
                     val tx = EmailAlertParser.parse(m.from, m.subject, m.body, m.receivedAt)
                     if (tx != null && ingestor.ingest(tx, quiet = firstRun) is TransactionIngestor.Outcome.Added) added++
                     seen += id
+                    if (i % 20 == 19) prefs.edit().putStringSet("seen", seen.toSet()).apply()
                 }
                 val keep = if (seen.size > 1500) seen.toList().takeLast(1000).toSet() else seen
                 prefs.edit()
@@ -123,6 +127,8 @@ class GmailAlertReader @Inject constructor(
             } catch (e: AuthException) {
                 prefs.edit().putBoolean("needs_reconnect", true).apply()
                 throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e // stopped by Android or the screen closing: not an error, the next run picks up
             } catch (e: Exception) {
                 prefs.edit().putString("last_error", e.message ?: e.javaClass.simpleName).apply()
                 throw e

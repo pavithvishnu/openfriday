@@ -67,3 +67,39 @@ class SceneTileService : TileService() {
 
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }
+
+/** Hides or shows all amounts (₹•••) in one tap from Quick Settings. */
+@AndroidEntryPoint
+class HideAmountsTileService : TileService() {
+    @Inject lateinit var settings: app.openfriday.core.settings.SettingsRepository
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private fun show(hidden: Boolean) {
+        qsTile?.apply {
+            state = if (hidden) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            label = if (hidden) "Amounts hidden" else "Amounts shown"
+            updateTile()
+        }
+    }
+
+    override fun onStartListening() {
+        super.onStartListening()
+        scope.launch { show(settings.current().hideAmounts) }
+    }
+
+    override fun onClick() {
+        super.onClick()
+        scope.launch {
+            val now = !settings.current().hideAmounts
+            settings.setHideAmounts(now)
+            show(now)
+        }
+    }
+
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+}
+
+/** Opens a new reminder. */
+class ReminderTileService : TileService() {
+    override fun onClick() { super.onClick(); open("add_reminder") }
+}

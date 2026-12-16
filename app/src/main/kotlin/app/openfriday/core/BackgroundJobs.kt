@@ -67,6 +67,15 @@ class BackgroundJobs @Inject constructor(@ApplicationContext private val context
         wm.enqueueUniqueWork("backup_now", ExistingWorkPolicy.REPLACE, req)
     }
 
+    /** Checks Gmail now as background work, so it keeps going after the screen is closed. */
+    fun checkGmailNow() {
+        val req = OneTimeWorkRequestBuilder<app.openfriday.expenses.capture.GmailAlertWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        wm.enqueueUniqueWork("gmail_now", ExistingWorkPolicy.KEEP, req)
+    }
+
     fun runMaintenanceNow() {
         wm.enqueueUniqueWork("maintenance_now", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<DailyMaintenanceWorker>().build())
     }

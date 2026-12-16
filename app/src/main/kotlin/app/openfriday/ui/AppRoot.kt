@@ -65,6 +65,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -99,18 +105,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
 
     Scaffold(
         bottomBar = {
-            if (tabs.any { it.route == current }) {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = current == tab.route,
-                            onClick = { nav.switchTab(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-            }
+            if (tabs.any { it.route == current }) FloatingTabBar(current) { nav.switchTab(it) }
         },
     ) { padding ->
       Box(Modifier.fillMaxSize()) {
@@ -143,6 +138,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("health") { HealthScreen(nav) }
             composable("reminders") { RemindersScreen(nav) }
             composable("my_reminders") { app.openfriday.life.RemindersListScreen(nav) }
+            composable("add_reminder") { app.openfriday.life.RemindersListScreen(nav, startAdding = true) }
             composable("routines") { app.openfriday.life.RoutinesScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
             composable("voice") { app.openfriday.assistant.VoiceSettingsScreen(nav) }
@@ -201,3 +197,47 @@ fun androidx.navigation.NavController.switchTab(route: String) = navigate(route)
 
 /** Opens the assistant sheet from any screen; true starts listening straight away. */
 val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+
+/** Floating pill tab bar: icons only, a soft pill slides behind the selected tab. */
+@Composable
+private fun FloatingTabBar(current: String?, onSelect: (String) -> Unit) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+            color = scheme.surfaceContainerHighest,
+            shadowElevation = 10.dp,
+            tonalElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth().height(68.dp),
+        ) {
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val selected = current == tab.route
+                    val bg by androidx.compose.animation.animateColorAsState(
+                        if (selected) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
+                    )
+                    val tint by androidx.compose.animation.animateColorAsState(
+                        if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant, label = "tabTint",
+                    )
+                    Box(
+                        Modifier.weight(if (selected) 1.5f else 1f).fillMaxSize()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            .background(bg)
+                            .clickable(onClickLabel = tab.label) { onSelect(tab.route) }
+                            .animateContentSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(if (selected) 27.dp else 25.dp))
+                    }
+                }
+            }
+        }
+    }
+}

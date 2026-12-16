@@ -40,7 +40,9 @@ class MoneyViewModel @Inject constructor(
     private val transactions: TransactionDao,
     budgets: BudgetDao,
     unparsed: UnparsedDao,
+    private val settingsRepo: app.openfriday.core.settings.SettingsRepository,
 ) : ViewModel() {
+    fun toggleHide() = viewModelScope.launch { settingsRepo.setHideAmounts(!settingsRepo.current().hideAmounts) }
     val month = MutableStateFlow(YearMonth.now(TimeRange.zone))
     private val range = month.map { TimeRange.month(it) }
 
@@ -129,6 +131,19 @@ class BillsViewModel @Inject constructor(private val repo: ExpenseRepository, bi
     fun add(name: String, amountPaise: Long?, cycle: String, nextDue: Long) = viewModelScope.launch { repo.addBill(name, amountPaise, cycle, nextDue) }
     fun setActive(b: RecurringBillEntity, active: Boolean) = viewModelScope.launch { repo.updateBill(b.copy(active = active)) }
     fun delete(id: Long) = viewModelScope.launch { repo.deleteBill(id) }
+
+    /** Moves the bill to its next due date (a card bill moves a month; the next statement SMS corrects it). */
+    fun markPaid(b: RecurringBillEntity) = viewModelScope.launch {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        var next = java.time.Instant.ofEpochMilli(b.nextDue).atZone(zone)
+        do {
+            next = when (if (b.kind == "CARD_DUE") "MONTHLY" else b.cycle) {
+                "WEEKLY" -> next.plusWeeks(1); "QUARTERLY" -> next.plusMonths(3); "YEARLY" -> next.plusYears(1); else -> next.plusMonths(1)
+            }
+        } while (next.toLocalDate().isBefore(today))
+        repo.updateBill(b.copy(nextDue = next.toInstant().toEpochMilli(), remindedForDue = null, updatedAt = System.currentTimeMillis()))
+    }
 }
 
 @HiltViewModel

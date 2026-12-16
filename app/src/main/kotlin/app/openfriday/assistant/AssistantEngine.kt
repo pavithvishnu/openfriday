@@ -502,9 +502,19 @@ class AssistantEngine @Inject constructor(
         }
         val ok = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        var why: String? = null
         for (d in targets) {
-            if (cmd.capability !in home.capabilities(d)) { failed += d.name; continue }
-            runCatching { home.command(d.id, cmd) }.onSuccess { ok += d.name }.onFailure { failed += d.name }
+            if (cmd.capability !in home.capabilities(d)) { failed += d.name; why = why ?: "it can't do that"; continue }
+            runCatching { home.command(d.id, cmd) }.onSuccess { ok += d.name }.onFailure { e ->
+                failed += d.name
+                why = why ?: when {
+                    e is app.openfriday.home.data.SmartThingsAuthException -> "the SmartThings token has expired. Paste a new one on the Home tab"
+                    e is app.openfriday.home.data.SmartThingsException && e.code == 429 -> "SmartThings is limiting requests. Try again in a minute"
+                    e is app.openfriday.home.data.SmartThingsException && e.code in listOf(409, 422, 424) -> "the device seems offline"
+                    e is java.io.IOException -> "SmartThings couldn't be reached"
+                    else -> e.message?.take(80)
+                }
+            }
         }
         val verb = when (i.action) {
             DeviceAction.ON -> "on"; DeviceAction.OFF -> "off"
@@ -515,7 +525,7 @@ class AssistantEngine @Inject constructor(
         }
         return Reply(buildString {
             if (ok.isNotEmpty()) append(ok.joinToString(", ") + " " + verb + ".")
-            if (failed.isNotEmpty()) append((if (ok.isNotEmpty()) " " else "") + "Couldn't do that for " + failed.joinToString(", ") + ".")
+            if (failed.isNotEmpty()) append((if (ok.isNotEmpty()) " " else "") + "Couldn't do that for " + failed.joinToString(", ") + (why?.let { ": $it" } ?: "") + ".")
         })
     }
 

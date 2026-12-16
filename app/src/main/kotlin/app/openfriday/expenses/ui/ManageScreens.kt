@@ -1,6 +1,9 @@
 package app.openfriday.expenses.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,6 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -159,42 +169,79 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
 fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewModel = hiltViewModel()) {
     val bills by vm.bills.collectAsState()
     var adding by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val now = System.currentTimeMillis()
+    val day = 86_400_000L
+    val active = bills.filter { it.active }
+    val overdue = active.filter { it.nextDue < now - day / 2 }
+    val soon = active.filter { it.nextDue >= now - day / 2 && it.nextDue <= now + 7 * day }
+    val later = active.filter { it.nextDue > now + 7 * day }.sortedBy { it.nextDue }
+    val paused = bills.filter { !it.active }
+    val due30 = active.filter { it.nextDue <= now + 30 * day }
+    val monthlySubs = active.filter { it.kind != "CARD_DUE" }.sumOf { b ->
+        val p = b.amountPaise ?: 0
+        when (b.cycle) { "WEEKLY" -> p * 52 / 12; "QUARTERLY" -> p / 3; "YEARLY" -> p / 12; else -> p }
+    }
 
     SubScaffold("Bills and subscriptions", onBack, fab = {
-        FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "Add bill") }
+        androidx.compose.material3.ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add bill") })
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                androidx.compose.material3.Card(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer)))
+                            .padding(20.dp),
+                    ) {
+                        Text("Due in the next 30 days", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
+                        Text(money(due30.sumOf { it.amountPaise ?: 0 }), style = MaterialTheme.typography.displaySmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = scheme.onPrimaryContainer)
+                        Text(
+                            "${due30.size} bill${if (due30.size == 1) "" else "s"}" +
+                                (if (overdue.isNotEmpty()) " · ${overdue.size} overdue" else "") +
+                                (if (monthlySubs > 0) " · subscriptions about ${money(monthlySubs)} a month" else ""),
+                            style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+            item {
+                androidx.compose.material3.Surface(onClick = onRenewals, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = scheme.surfaceContainer) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BillIcon(Icons.Outlined.Shield, scheme.tertiary)
+                        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Renewals", style = MaterialTheme.typography.titleMedium)
+                            Text("Insurance, PUC, licence and service dates", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (bills.isEmpty()) item { EmptyState("No bills yet. Openfriday finds repeating payments and card due dates from SMS by itself, or add one.") }
+            fun section(title: String, list: List<app.openfriday.core.db.RecurringBillEntity>, color: androidx.compose.ui.graphics.Color? = null) {
+                if (list.isEmpty()) return
+                item(key = "h_$title") {
+                    Text(title, style = MaterialTheme.typography.titleSmall, color = color ?: scheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+                }
+                items(list, key = { it.id }) { b -> BillCard(b, vm) }
+            }
+            section("Overdue", overdue.sortedBy { it.nextDue }, scheme.error)
+            section("Due this week", soon.sortedBy { it.nextDue })
+            section("Later", later)
+            section("Paused", paused)
             item {
                 Text(
-                    "Openfriday finds repeating payments by itself and reads credit card due dates from SMS. You get a reminder before each due date.",
-                    Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            item {
-                ListItem(
-                    modifier = Modifier.clickable(onClick = onRenewals),
-                    headlineContent = { Text("Renewals") },
-                    supportingContent = { Text("Insurance, PUC, licence and service dates") },
-                )
-            }
-            if (bills.isEmpty()) item { EmptyState("No bills yet.") }
-            items(bills, key = { it.id }) { b ->
-                ListItem(
-                    headlineContent = { Text(b.name) },
-                    supportingContent = {
-                        Text(listOfNotNull(
-                            b.amountPaise?.let { money(it) },
-                            b.cycle.lowercase().replaceFirstChar { it.uppercase() },
-                            "due ${b.nextDue.format(dayFormat)}",
-                            when (b.origin) { "DETECTED" -> "found automatically"; "SMS" -> "from card SMS"; else -> null },
-                        ).joinToString(" · "))
-                    },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(b.active, { vm.setActive(b, it) })
-                            IconButton(onClick = { vm.delete(b.id) }) { Icon(Icons.Outlined.Delete, "Delete") }
-                        }
-                    },
+                    "Friday finds repeating payments by itself and reads credit card due dates from SMS, then reminds you before each one. Mark a bill paid to move it to its next due date.",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(4.dp, 8.dp),
                 )
             }
         }
@@ -232,6 +279,77 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
             },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun BillIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
+}
+
+@Composable
+private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsViewModel) {
+    val scheme = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), java.time.Instant.ofEpochMilli(b.nextDue).atZone(ZoneId.systemDefault()).toLocalDate())
+    val (icon, tint) = when (b.kind) {
+        "CARD_DUE" -> Icons.Outlined.CreditCard to androidx.compose.ui.graphics.Color(0xFFFF8A65)
+        "SUBSCRIPTION" -> Icons.Outlined.Autorenew to scheme.tertiary
+        else -> Icons.Outlined.Receipt to scheme.primary
+    }
+    val dueText = when {
+        !b.active -> "Paused"
+        days < 0 -> "Overdue ${-days} day${if (days == -1L) "" else "s"}"
+        days == 0L -> "Due today"
+        days == 1L -> "Due tomorrow"
+        days <= 7 -> "Due in $days days"
+        else -> "Due ${b.nextDue.format(dayFormat)}"
+    }
+    val dueColor = when { !b.active -> scheme.outline; days < 0 -> scheme.error; days <= 3 -> androidx.compose.ui.graphics.Color(0xFFFFB74D); else -> scheme.onSurfaceVariant }
+    androidx.compose.material3.Card(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BillIcon(icon, tint)
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(
+                            if (b.kind == "CARD_DUE") "Card bill" else b.cycle.lowercase().replaceFirstChar { it.uppercase() },
+                            when (b.origin) { "DETECTED" -> "found automatically"; "SMS" -> "from card SMS"; else -> null },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                }
+                b.amountPaise?.let { Text(money(it), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                androidx.compose.foundation.layout.Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(if (b.active) "Pause reminders" else "Resume") }, onClick = { menu = false; vm.setActive(b, !b.active) })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", color = scheme.error) }, onClick = { menu = false; vm.delete(b.id) })
+                    }
+                }
+            }
+            if (b.active) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(50), color = dueColor.copy(alpha = 0.14f)) {
+                        Text(dueText, color = dueColor, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.FilledTonalButton(onClick = { vm.markPaid(b) }) {
+                        Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp))
+                        Text("Mark paid")
+                    }
+                }
+            }
+        }
     }
 }
 

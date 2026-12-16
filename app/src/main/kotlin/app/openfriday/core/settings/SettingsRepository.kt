@@ -29,10 +29,11 @@ enum class BriefCard(val label: String) {
 
 /** Cards on the Today page, in the order they show. */
 enum class TodayWidget(val label: String, val description: String) {
-    QUICK_ACTIONS("Quick actions", "Add expense, ask Friday, run a scene"),
+    QUICK_ACTIONS("Quick actions", "Add expense, ask Friday, reminder, renewals"),
     BRIEF("Morning brief", "Today's summary in a few lines"),
     SPENDING("Spending and budget", "This month, today and budget left"),
     BILLS("Bills due", "Bills in the next 7 days"),
+    UPCOMING("Coming up", "Reminders and renewals (insurance, PUC)"),
     HOME("Smart home", "Favourite devices and scenes"),
     NET_WORTH("Net worth", "Total and today's change"),
     HEALTH("Health", "Steps, sleep and resting heart rate"),

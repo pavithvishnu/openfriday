@@ -1,5 +1,6 @@
 package app.openfriday.life
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,9 +63,9 @@ fun reminderTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.syst
 /** Friday's one-off reminders. Say "remind me to … at …" or add one here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemindersListScreen(nav: NavController, vm: RemindersListViewModel = hiltViewModel()) {
+fun RemindersListScreen(nav: NavController, startAdding: Boolean = false, vm: RemindersListViewModel = hiltViewModel()) {
     val open by vm.open.collectAsState()
-    var adding by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(startAdding) }
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Reminders") }, navigationIcon = {
@@ -105,6 +106,14 @@ fun RemindersListScreen(nav: NavController, vm: RemindersListViewModel = hiltVie
                     OutlinedTextField(text, { text = it.take(80) }, label = { Text("What") }, singleLine = true)
                     OutlinedTextField(whenText, { whenText = it.take(40) }, label = { Text("When") }, singleLine = true,
                         placeholder = { Text("tomorrow at 9, friday 6 pm, in 2 hours") })
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("in 1 hour", "this evening at 7", "tomorrow at 9 am", "this weekend at 10 am").forEach { q ->
+                            androidx.compose.material3.SuggestionChip(onClick = { whenText = q.replace("this weekend", "saturday") }, label = { Text(q) })
+                        }
+                    }
                     Text(parsed?.let { "Set for " + it.at.format(fmt) } ?: "Type a time, like \"tomorrow at 9\"",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (parsed != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

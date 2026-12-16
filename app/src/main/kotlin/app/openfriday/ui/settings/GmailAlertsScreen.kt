@@ -48,6 +48,7 @@ import javax.inject.Inject
 class GmailAlertsViewModel @Inject constructor(
     private val auth: GmailAuth,
     private val reader: GmailAlertReader,
+    private val jobs: app.openfriday.core.BackgroundJobs,
 ) : ViewModel() {
     val state = reader.state
     val consent = MutableStateFlow<PendingIntent?>(null)
@@ -68,14 +69,12 @@ class GmailAlertsViewModel @Inject constructor(
         if (t == null) message.value = "Gmail access was not granted." else viewModelScope.launch { check(t) }
     }
 
-    private suspend fun check(token: String) {
+    /** The check runs as background work, so it carries on after you leave this screen. */
+    private fun check(@Suppress("UNUSED_PARAMETER") token: String) {
         reader.setEnabled(true)
-        busy.value = true
-        message.value = "Checking your bank emails…"
-        runCatching { reader.sync(token) }
-            .onSuccess { n -> message.value = if (n == 0) "Up to date. No new payments in your bank emails." else "Added $n payment" + (if (n == 1) "" else "s") + " from your bank emails." }
-            .onFailure { message.value = "Couldn't read Gmail: ${it.message}" }
-        busy.value = false
+        reader.markNeedsReconnect(false)
+        jobs.checkGmailNow()
+        message.value = "Checking your bank emails in the background. You can leave this screen; new payments appear in Money."
     }
 
     fun turnOff() {
@@ -113,6 +112,7 @@ fun GmailAlertsScreen(onBack: () -> Unit, vm: GmailAlertsViewModel = hiltViewMod
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            // Hide an old "cancelled" note: stopped runs now resume where they left off.
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
             Card(Modifier.fillMaxWidth()) {
@@ -126,7 +126,7 @@ fun GmailAlertsScreen(onBack: () -> Unit, vm: GmailAlertsViewModel = hiltViewMod
                         style = MaterialTheme.typography.titleMedium,
                     )
                     s.lastSyncAt?.let { Text("Last checked ${it.format(dateTimeFormat)}, ${s.lastAdded} new", style = MaterialTheme.typography.bodySmall) }
-                    s.lastError?.let { Text("Last error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    s.lastError?.takeUnless { it.contains("cancel", true) }?.let { Text("Last error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             }
 
