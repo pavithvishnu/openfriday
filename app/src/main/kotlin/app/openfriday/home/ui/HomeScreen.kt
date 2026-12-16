@@ -351,7 +351,8 @@ private fun DeviceRow(d: DeviceEntity, vm: HomeViewModel, onOpen: () -> Unit) {
 @Composable
 private fun DeviceDialog(d: DeviceEntity, vm: HomeViewModel, onClose: () -> Unit) {
     val s = vm.status(d)
-    val caps = vm.caps(d)
+    val caps = Capabilities.enabledCaps(vm.caps(d), s)
+    val isAc = vm.kind(d) == DeviceKind.AC
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(d.name) },
@@ -401,6 +402,27 @@ private fun DeviceDialog(d: DeviceEntity, vm: HomeViewModel, onClose: () -> Unit
                         }
                     }
                 }
+                if ("fanOscillationMode" in caps) {
+                    Text("Swing")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val cur = s["fanOscillationMode.fanOscillationMode"]
+                        Capabilities.listValue(s, "fanOscillationMode.supportedFanOscillationModes").ifEmpty { listOf("fixed", "vertical", "horizontal", "all") }.forEach { m ->
+                            FilterChip(cur == m, { vm.send(d, Capabilities.swing(m)) }, label = { Text(Capabilities.swingLabel(m)) })
+                        }
+                    }
+                }
+                if ("custom.airConditionerOptionalMode" in caps) {
+                    val modes = Capabilities.listValue(s, "custom.airConditionerOptionalMode.supportedAcOptionalMode")
+                    if (modes.isNotEmpty()) {
+                        Text("Special mode")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val cur = s["custom.airConditionerOptionalMode.acOptionalMode"]
+                            modes.forEach { m ->
+                                FilterChip(cur == m, { vm.send(d, Capabilities.acOptionalMode(m)) }, label = { Text(Capabilities.optionalModeLabel(m)) })
+                            }
+                        }
+                    }
+                }
                 if ("tvChannel" in caps || "audioMute" in caps) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if ("audioVolume" in caps) { OutlinedButton(onClick = { vm.send(d, Capabilities.volumeStep(false)) }) { Text("Vol −") }; OutlinedButton(onClick = { vm.send(d, Capabilities.volumeStep(true)) }) { Text("Vol +") } }
                     if ("audioMute" in caps) OutlinedButton(onClick = { vm.send(d, Capabilities.mute(s["audioMute.mute"] != "muted")) }) { Text(if (s["audioMute.mute"] == "muted") "Unmute" else "Mute") }
@@ -431,7 +453,14 @@ private fun DeviceDialog(d: DeviceEntity, vm: HomeViewModel, onClose: () -> Unit
                     OutlinedButton(onClick = { vm.send(d, Capabilities.shade(true)) }) { Text("Open") }
                     OutlinedButton(onClick = { vm.send(d, Capabilities.shade(false)) }) { Text("Close") }
                 }
-                if ("audioVolume" in caps && "tvChannel" !in caps) {
+                if ("audioVolume" in caps && isAc) {
+                    // On Samsung ACs this is the remote/beep sound, not media volume: on or off.
+                    val beepOn = (s["audioVolume.volume"]?.toDoubleOrNull() ?: 100.0) > 0
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Beep sound", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(beepOn, { on -> vm.send(d, Capabilities.volume(if (on) 100 else 0)) })
+                    }
+                } else if ("audioVolume" in caps && "tvChannel" !in caps) {
                     var vol by remember(d.statusJson) { mutableFloatStateOf(s["audioVolume.volume"]?.toFloatOrNull() ?: 20f) }
                     Text("Volume ${vol.toInt()}")
                     Slider(vol, { vol = it }, valueRange = 0f..100f, onValueChangeFinished = { vm.send(d, Capabilities.volume(vol.toInt())) })
