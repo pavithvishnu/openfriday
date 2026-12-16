@@ -59,6 +59,8 @@ class AssistantEngine @Inject constructor(
     private val brain: CloudBrain,
     private val calendar: app.openfriday.life.CalendarRepository,
     private val tasks: app.openfriday.life.TaskReminders,
+    private val vault: app.openfriday.life.DocumentVault,
+    private val places: app.openfriday.life.Places,
     private val renewals: app.openfriday.life.Renewals,
     private val reports: app.openfriday.report.MonthlyReports,
     private val splits: app.openfriday.life.Splits,
@@ -336,6 +338,35 @@ class AssistantEngine @Inject constructor(
         )
         is Intent.Agenda -> agenda(intent)
         is Intent.Remind -> remind(intent)
+        is Intent.DocLookup -> {
+            // Answered only from documents saved on this phone; never sent to a cloud model.
+            val a = vault.answer(intent.question)
+            when {
+                vault.all().isEmpty() -> Reply("No documents saved yet. Add photos of your PAN, RC, licence or insurance in Documents and I can read them out.", route = "documents")
+                a.value != null -> Reply("Your ${a.field?.label ?: "detail"}: ${a.value}" + (a.doc?.let { " (from \"${it.title}\")" } ?: "") + ".", route = "documents")
+                a.doc != null && a.field == null -> Reply("Here's \"${a.doc!!.title}\": " + a.doc!!.text.lines().filter { it.isNotBlank() }.take(4).joinToString(" · "), route = "documents")
+                else -> Reply("I couldn't find your ${a.field?.label ?: "that"} in your saved documents. A clearer photo may help.", route = "documents")
+            }
+        }
+        is Intent.SavePlace -> {
+            val p = places.saveCurrent(intent.name)
+            if (p == null) Reply("I need location access to save places. Open Places to allow it.", route = "places")
+            else Reply("Saved this spot as ${p.name}.", route = "places")
+        }
+        is Intent.PlaceRemind -> {
+            val p = places.find(intent.place)
+            when {
+                p == null -> Reply("I don't know where \"${intent.place}\" is yet. Go there and say \"save this place as ${intent.place}\", or add it in Places.", route = "places")
+                !places.hasBackground() -> {
+                    places.addReminder(intent.what, p, intent.leaving)
+                    Reply("Saved, but I need location \"Allow all the time\" to remind you at ${p.name}. Open Places to allow it.", route = "places")
+                }
+                else -> {
+                    places.addReminder(intent.what, p, intent.leaving)
+                    Reply("OK, I'll remind you to ${intent.what} when you ${if (intent.leaving) "leave" else "get to"} ${p.name}.", route = "places")
+                }
+            }
+        }
         is Intent.ListReminders -> {
             val open = lifeDao.openReminders()
             if (open.isEmpty()) Reply("You have no reminders set.", route = "my_reminders")

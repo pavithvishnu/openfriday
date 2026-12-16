@@ -268,6 +268,9 @@
         <receiver
             android:name=".health.reminders.WaterReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".life.PlaceReceiver"
+            android:exported="false" />
 
         <!-- Listens for "Friday" offline while the wake word is on. -->
         <service

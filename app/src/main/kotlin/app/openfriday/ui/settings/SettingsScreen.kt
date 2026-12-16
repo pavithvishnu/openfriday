@@ -161,6 +161,16 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     supportingContent = { Text("One-off reminders you set with Friday") },
                 )
                 ListItem(
+                    modifier = Modifier.clickable { nav.navigate("documents") },
+                    headlineContent = { Text("Documents") },
+                    supportingContent = { Text("PAN, RC, licence, insurance photos Friday can answer from") },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("places") },
+                    headlineContent = { Text("Places") },
+                    supportingContent = { Text("Office, store and more, for reminders when you arrive or leave") },
+                )
+                ListItem(
                     modifier = Modifier.clickable { nav.navigate("renewals") },
                     headlineContent = { Text("Renewals") },
                     supportingContent = { Text("Insurance, PUC, licence and service dates, read from SMS") },

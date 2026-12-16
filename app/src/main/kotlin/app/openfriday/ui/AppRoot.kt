@@ -148,6 +148,8 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("scan_receipt") { app.openfriday.expenses.ui.ReceiptScanScreen(nav) }
             composable("cards") { app.openfriday.expenses.ui.CardsScreen(nav) }
             composable("networth_history") { app.openfriday.portfolio.ui.NetWorthHistoryScreen(nav) }
+            composable("documents") { app.openfriday.life.DocumentsScreen(nav) }
+            composable("places") { app.openfriday.life.PlacesScreen(nav) }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(
                 "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}&merchant={merchant}",

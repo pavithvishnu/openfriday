@@ -25,6 +25,12 @@ sealed interface Intent {
     data object Renewals : Intent
     data object WhoOwes : Intent
     data class WebSearch(val query: String) : Intent
+    /** "What's my PAN?", "my car insurance policy number": answered from saved document photos, never sent anywhere. */
+    data class DocLookup(val question: String) : Intent
+    /** "Remind me to buy milk when I'm near the store". */
+    data class PlaceRemind(val what: String, val place: String, val leaving: Boolean = false) : Intent
+    /** "Save this place as office". */
+    data class SavePlace(val name: String) : Intent
     data object Goals : Intent
     data object ListPriceAlerts : Intent
     /** [kind] is DROP_PCT_DAY, RISE_PCT_DAY, ABOVE or BELOW. */
@@ -92,6 +98,14 @@ object RuleParser {
         if (t.isBlank()) return Intent.Help
 
         // Reminders: "remind me to call mom at 7", "set a reminder for 6 pm to take medicine", "remind me in 20 minutes"
+        // Location reminders and places, before the time-based "remind me".
+        Regex("""^(?:remind me|reminder)(?: to)? (.+?) (?:when|once|as soon as) (?:i'?m |i am |i get |i reach |i arrive |i )?(?:(near|at|to|reach|in|get to)|(leav(?:e|ing)))(?: the| my)? ([a-z0-9' ]+?)$""").find(t)?.let { m ->
+            return Intent.PlaceRemind(m.groupValues[1].trim(), m.groupValues[4].trim(), leaving = m.groupValues[3].isNotEmpty())
+        }
+        Regex("""^(?:save|remember|mark) (?:this|my current|current|the current) (?:place|location|spot)(?: as| is)? (?:my |the )?([a-z0-9' ]+)$""").find(t)?.let { return Intent.SavePlace(it.groupValues[1].trim()) }
+        // Saved documents: "what's my pan", "show my rc", "my car insurance policy number".
+        if (Regex("""^(?:what(?:'s| is| are)|tell me|show(?: me)?|give me|read|find)?\s*(?:my|the)\b.*\b(?:pan|aadhaa?r|adhar|policy|insurance|rc|registration|licen[cs]e|dl|passport|vehicle number|car number|bike number)\b""").containsMatchIn(t) &&
+            !Regex("""\b(?:renewal|renewals|premium paid|spent|spend)\b""").containsMatchIn(t)) return Intent.DocLookup(t)
         if (Regex("""^(?:what are|show|list)\s+(?:my\s+)?reminders$|^my reminders$|^any reminders""").containsMatchIn(t)) return Intent.ListReminders
         Regex("""^(?:remind me|set (?:a |an )?reminder|add (?:a )?reminder|create (?:a )?reminder|reminder)\b\s*(.*)$""").find(t)?.let { m ->
             val body = m.groupValues[1]
