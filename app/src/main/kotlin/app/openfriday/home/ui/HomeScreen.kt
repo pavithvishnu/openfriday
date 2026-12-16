@@ -126,7 +126,6 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                     if (connected) {
                         androidx.compose.material3.TextButton(onClick = { nav.navigate("routines") }) { Text("Routines") }
                         IconButton(onClick = { changeToken = true }) { Icon(Icons.Outlined.Key, "SmartThings token") }
-                        IconButton(onClick = { vm.sync() }) { Icon(Icons.Outlined.Refresh, "Refresh") }
                     }
                 },
             )
@@ -139,96 +138,97 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
             }
             return@Scaffold
         }
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            val ageH = tokenAt?.let { (System.currentTimeMillis() - it) / 3_600_000 }
-            if (lastError != null) item { SectionCard("SmartThings") { Text(lastError!!); TextButton(onClick = { changeToken = true }) { Text("Enter a new token") } } }
-            else if (ageH != null && ageH >= 20) item {
-                SectionCard("Token is $ageH hours old") {
-                    Text("Free SmartThings tokens stop working after 24 hours. Paste a new one to keep control working.")
-                    TextButton(onClick = { changeToken = true }) { Text("Enter a new token") }
-                }
-            }
-            val controllable = devices.filter { vm.kind(it) !in passive }
-            val passiveList = devices.filter { vm.kind(it) in passive }
-            val rooms = controllable.mapNotNull { it.room }.distinct().sorted()
-            item {
-                val onCount = controllable.count { it.online != false && Capabilities.isOn(vm.status(it)) == true }
-                val offline = devices.count { it.online == false }
-                Text(
-                    listOfNotNull("$onCount on", offline.takeIf { it > 0 }?.let { "$it offline" }, "${devices.size} devices").joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (scenes.isNotEmpty()) item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(scenes, key = { it.id }) { sc ->
-                        Card(
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = app.openfriday.ui.common.TileColors.Gold, contentColor = Color.White),
-                            modifier = Modifier.combinedClickable(onClick = { vm.runScene(sc.id, sc.name) }, onLongClick = { vm.toggleSceneFavourite(sc.id, sc.favourite) }),
-                        ) {
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
-                                Spacer(Modifier.width(8.dp))
-                                Text(sc.name, fontWeight = FontWeight.SemiBold, color = Color.White)
-                                if (sc.favourite) Icon(Icons.Filled.Star, "Pinned", Modifier.padding(start = 6.dp).size(16.dp), tint = Color.White)
-                            }
-                        }
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = busy, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize().padding(pad)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val ageH = tokenAt?.let { (System.currentTimeMillis() - it) / 3_600_000 }
+                if (lastError != null) item { SectionCard("SmartThings") { Text(lastError!!); TextButton(onClick = { changeToken = true }) { Text("Enter a new token") } } }
+                else if (ageH != null && ageH >= 20) item {
+                    SectionCard("Token is $ageH hours old") {
+                        Text("Free SmartThings tokens stop working after 24 hours. Paste a new one to keep control working.")
+                        TextButton(onClick = { changeToken = true }) { Text("Enter a new token") }
                     }
                 }
-            }
-            if (rooms.size > 1) item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(roomFilter == null, { roomFilter = null }, label = { Text("All") }) }
-                    item { FilterChip(roomFilter == FAV, { roomFilter = FAV }, label = { Text("Favourites") }, leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(16.dp)) }) }
-                    items(rooms) { r -> FilterChip(roomFilter == r, { roomFilter = r }, label = { Text(r) }) }
-                }
-            }
-            if (devices.isEmpty() && !busy) item { Text("No devices found in SmartThings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            val shown = when (roomFilter) {
-                null -> controllable
-                FAV -> controllable.filter { it.favourite }
-                else -> controllable.filter { it.room == roomFilter }
-            }.sortedWith(compareBy({ it.online == false }, { !it.favourite }, { it.name.lowercase() }))
-            val grouped = if (roomFilter == null) shown.groupBy { it.room ?: "Other" }.toSortedMap() else sortedMapOf((roomFilter ?: "") to shown)
-            grouped.forEach { (room, list) ->
-                if (roomFilter == null) item(key = "room-$room") { Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp)) }
-                list.chunked(2).forEach { pair ->
-                    item(key = "row-" + pair.joinToString { it.id }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { d -> DeviceTile(d, vm, Modifier.weight(1f)) { open = d } }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-            if (passiveList.isNotEmpty() && (roomFilter == null)) {
-                item { Text("Sensors, cameras and people", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                val controllable = devices.filter { vm.kind(it) !in passive }
+                val passiveList = devices.filter { vm.kind(it) in passive }
+                val rooms = controllable.mapNotNull { it.room }.distinct().sorted()
                 item {
-                    SectionCard {
-                        passiveList.forEachIndexed { i, d ->
-                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            Row(Modifier.fillMaxWidth().clickable { open = d }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(kindIcon(vm.kind(d)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    d.room?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val onCount = controllable.count { it.online != false && Capabilities.isOn(vm.status(it)) == true }
+                    val offline = devices.count { it.online == false }
+                    Text(
+                        listOfNotNull("$onCount on", offline.takeIf { it > 0 }?.let { "$it offline" }, "${devices.size} devices").joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (scenes.isNotEmpty()) item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(scenes, key = { it.id }) { sc ->
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = app.openfriday.ui.common.TileColors.Gold, contentColor = Color.White),
+                                modifier = Modifier.combinedClickable(onClick = { vm.runScene(sc.id, sc.name) }, onLongClick = { vm.toggleSceneFavourite(sc.id, sc.favourite) }),
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(sc.name, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    if (sc.favourite) Icon(Icons.Filled.Star, "Pinned", Modifier.padding(start = 6.dp).size(16.dp), tint = Color.White)
                                 }
-                                Text(
-                                    if (d.online == false) "Offline" else Capabilities.summary(vm.kind(d), vm.status(d)).ifBlank { "–" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (d.online == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }
                 }
-            }
-            item {
-                Text("Tap a tile's icon to switch it, the tile for more controls, hold to star it for Today and the watch. Hold a scene to pin it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 80.dp))
+                if (rooms.size > 1) item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item { FilterChip(roomFilter == null, { roomFilter = null }, label = { Text("All") }) }
+                        item { FilterChip(roomFilter == FAV, { roomFilter = FAV }, label = { Text("Favourites") }, leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(16.dp)) }) }
+                        items(rooms) { r -> FilterChip(roomFilter == r, { roomFilter = r }, label = { Text(r) }) }
+                    }
+                }
+                if (devices.isEmpty() && !busy) item { Text("No devices found in SmartThings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                val shown = when (roomFilter) {
+                    null -> controllable
+                    FAV -> controllable.filter { it.favourite }
+                    else -> controllable.filter { it.room == roomFilter }
+                }.sortedWith(compareBy({ it.online == false }, { !it.favourite }, { it.name.lowercase() }))
+                val grouped = if (roomFilter == null) shown.groupBy { it.room ?: "Other" }.toSortedMap() else sortedMapOf((roomFilter ?: "") to shown)
+                grouped.forEach { (room, list) ->
+                    if (roomFilter == null) item(key = "room-$room") { Text(room, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp)) }
+                    list.chunked(2).forEach { pair ->
+                        item(key = "row-" + pair.joinToString { it.id }) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { d -> DeviceTile(d, vm, Modifier.weight(1f)) { open = d } }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                if (passiveList.isNotEmpty() && (roomFilter == null)) {
+                    item { Text("Sensors, cameras and people", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                    item {
+                        SectionCard {
+                            passiveList.forEachIndexed { i, d ->
+                                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                Row(Modifier.fillMaxWidth().clickable { open = d }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(kindIcon(vm.kind(d)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        d.room?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    }
+                                    Text(
+                                        if (d.online == false) "Offline" else Capabilities.summary(vm.kind(d), vm.status(d)).ifBlank { "–" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (d.online == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text("Tap a tile's icon to switch it, the tile for more controls, hold to star it for Today and the watch. Hold a scene to pin it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 80.dp))
+                }
             }
         }
     }

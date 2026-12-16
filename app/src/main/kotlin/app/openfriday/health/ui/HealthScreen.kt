@@ -122,116 +122,116 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                 actions = {
                     IconButton(onClick = { nav.navigate("reminders") }) { Icon(Icons.Outlined.Alarm, "Reminders") }
                     IconButton(onClick = { dialog = "goals" }) { Icon(Icons.Outlined.Flag, "Goals") }
-                    if (access == HealthViewModel.Access.GRANTED) IconButton(onClick = { vm.sync() }) { Icon(Icons.Outlined.Refresh, "Refresh") }
                 },
             )
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (syncing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            when (access) {
-                HealthViewModel.Access.CHECKING -> {}
-                HealthViewModel.Access.UNAVAILABLE -> item {
-                    SectionCard("Health Connect isn't available") { Text("This phone doesn't have Health Connect, so health data can't be read.") }
-                }
-                HealthViewModel.Access.NEEDS_UPDATE -> item {
-                    SectionCard("Update Health Connect") {
-                        Text("Health Connect needs an update before Openfriday can read your data.")
-                        TextButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
-                        }) { Text("Open Play Store") }
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = syncing, onRefresh = { if (access == HealthViewModel.Access.GRANTED) vm.sync() }, modifier = Modifier.fillMaxSize().padding(pad)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (access) {
+                    HealthViewModel.Access.CHECKING -> {}
+                    HealthViewModel.Access.UNAVAILABLE -> item {
+                        SectionCard("Health Connect isn't available") { Text("This phone doesn't have Health Connect, so health data can't be read.") }
                     }
-                }
-                HealthViewModel.Access.NOT_GRANTED -> item {
-                    SectionCard("Connect your health data") {
-                        Text("Openfriday reads steps, sleep, heart, body and vitals from Health Connect, where Samsung Health (your Galaxy Watch) and Google Health save them.")
-                        Spacer(Modifier.height(6.dp))
-                        Text("Everything stays on this phone. Turn on \"Access in background\" too, so the watch and the morning brief stay current.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = { permissionLauncher.launch(vm.source.permissions) }) { Text("Connect Health Connect") }
-                    }
-                }
-                HealthViewModel.Access.GRANTED -> {
-                    val today = vm.today(days)
-                    val water = maxOf(today?.hydrationMl ?: 0.0, logs.filter { it.type == "WATER" }.sumOf { it.value })
-                    item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) }
-                    item { QuickLog(onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
-                    if (!background) item {
-                        SectionCard("Keep the watch and brief up to date") {
-                            Text("Allow background access so Openfriday can read new data every few hours without opening the app.")
-                            TextButton(onClick = { permissionLauncher.launch(vm.source.permissions) }) { Text("Allow") }
+                    HealthViewModel.Access.NEEDS_UPDATE -> item {
+                        SectionCard("Update Health Connect") {
+                            Text("Health Connect needs an update before Openfriday can read your data.")
+                            TextButton(onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                            }) { Text("Open Play Store") }
                         }
                     }
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(7 to "Week", 30 to "Month", 90 to "3 months").forEach { (d, l) -> FilterChip(range == d, { vm.setRange(d) }, label = { Text(l) }) }
-                        }
-                    }
-                    item { Trend("Steps", days, range, goal = goals.steps.toDouble(), bars = true, unit = { "%,.0f".format(it) }) { it.steps?.toDouble() } }
-                    item { Trend("Sleep", days, range, goal = goals.sleepMin.toDouble(), bars = true, unit = { formatMinutes(it.toInt()) }) { it.sleepMin?.toDouble() } }
-                    item { Trend("Resting heart rate", days, range, bars = false, unit = { "%.0f bpm".format(it) }) { it.restingHr?.toDouble() } }
-                    if (days.any { it.weightG != null }) item { Trend("Weight", days, range, bars = false, unit = { "%.1f kg".format(it) }) { it.weightG?.div(1000.0) } }
-                    vitals(days)?.let { v -> item { SectionCard("Latest vitals") { v.forEach { (k, value) -> Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { Text(k, Modifier.weight(1f)); Text(value) } } } } }
-                    if (workouts.isNotEmpty()) item {
-                        var all by rememberSaveable { mutableStateOf(false) }
-                        val weekAgo = System.currentTimeMillis() - 7 * 86_400_000L
-                        val week = workouts.filter { it.start >= weekAgo }
-                        SectionCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Workouts", style = MaterialTheme.typography.titleMedium)
-                                    Text("This week: ${week.size} · ${week.sumOf { (it.end - it.start) / 60_000 }} min",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
+                    HealthViewModel.Access.NOT_GRANTED -> item {
+                        SectionCard("Connect your health data") {
+                            Text("Openfriday reads steps, sleep, heart, body and vitals from Health Connect, where Samsung Health (your Galaxy Watch) and Google Health save them.")
                             Spacer(Modifier.height(6.dp))
-                            (if (all) workouts else workouts.take(5)).forEachIndexed { i, w ->
-                                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                val mins = (w.end - w.start) / 60_000
-                                val name = exerciseName(w.type, w.title)
-                                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                                        Icon(workoutIcon(name), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                    }
-                                    Spacer(Modifier.width(12.dp))
+                            Text("Everything stays on this phone. Turn on \"Access in background\" too, so the watch and the morning brief stay current.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = { permissionLauncher.launch(vm.source.permissions) }) { Text("Connect Health Connect") }
+                        }
+                    }
+                    HealthViewModel.Access.GRANTED -> {
+                        val today = vm.today(days)
+                        val water = maxOf(today?.hydrationMl ?: 0.0, logs.filter { it.type == "WATER" }.sumOf { it.value })
+                        item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) }
+                        item { QuickLog(onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
+                        if (!background) item {
+                            SectionCard("Keep the watch and brief up to date") {
+                                Text("Allow background access so Openfriday can read new data every few hours without opening the app.")
+                                TextButton(onClick = { permissionLauncher.launch(vm.source.permissions) }) { Text("Allow") }
+                            }
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(7 to "Week", 30 to "Month", 90 to "3 months").forEach { (d, l) -> FilterChip(range == d, { vm.setRange(d) }, label = { Text(l) }) }
+                            }
+                        }
+                        item { Trend("Steps", days, range, goal = goals.steps.toDouble(), bars = true, unit = { "%,.0f".format(it) }) { it.steps?.toDouble() } }
+                        item { Trend("Sleep", days, range, goal = goals.sleepMin.toDouble(), bars = true, unit = { formatMinutes(it.toInt()) }) { it.sleepMin?.toDouble() } }
+                        item { Trend("Resting heart rate", days, range, bars = false, unit = { "%.0f bpm".format(it) }) { it.restingHr?.toDouble() } }
+                        if (days.any { it.weightG != null }) item { Trend("Weight", days, range, bars = false, unit = { "%.1f kg".format(it) }) { it.weightG?.div(1000.0) } }
+                        vitals(days)?.let { v -> item { SectionCard("Latest vitals") { v.forEach { (k, value) -> Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { Text(k, Modifier.weight(1f)); Text(value) } } } } }
+                        if (workouts.isNotEmpty()) item {
+                            var all by rememberSaveable { mutableStateOf(false) }
+                            val weekAgo = System.currentTimeMillis() - 7 * 86_400_000L
+                            val week = workouts.filter { it.start >= weekAgo }
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(name, fontWeight = FontWeight.Medium)
-                                        Text(w.start.local().format(dayFmt) + ", " + w.start.local().format(timeFmt), style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("$mins min", fontWeight = FontWeight.Medium)
-                                        Text(listOfNotNull(
-                                            w.kcal?.takeIf { it >= 1 }?.let { "%.0f kcal".format(it) },
-                                            w.avgHr?.let { "♥ $it" },
-                                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Workouts", style = MaterialTheme.typography.titleMedium)
+                                        Text("This week: ${week.size} · ${week.sumOf { (it.end - it.start) / 60_000 }} min",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
+                                Spacer(Modifier.height(6.dp))
+                                (if (all) workouts else workouts.take(5)).forEachIndexed { i, w ->
+                                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    val mins = (w.end - w.start) / 60_000
+                                    val name = exerciseName(w.type, w.title)
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                                            Icon(workoutIcon(name), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(name, fontWeight = FontWeight.Medium)
+                                            Text(w.start.local().format(dayFmt) + ", " + w.start.local().format(timeFmt), style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("$mins min", fontWeight = FontWeight.Medium)
+                                            Text(listOfNotNull(
+                                                w.kcal?.takeIf { it >= 1 }?.let { "%.0f kcal".format(it) },
+                                                w.avgHr?.let { "♥ $it" },
+                                            ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                if (workouts.size > 5) TextButton(onClick = { all = !all }) { Text(if (all) "Show less" else "Show all ${workouts.size}") }
                             }
-                            if (workouts.size > 5) TextButton(onClick = { all = !all }) { Text(if (all) "Show less" else "Show all ${workouts.size}") }
                         }
-                    }
-                    val moods = logs.filter { it.type == "MOOD" || it.type == "MEDICINE" }
-                    if (moods.isNotEmpty()) item {
-                        SectionCard("Logged today") {
-                            moods.forEach { l ->
-                                Text(
-                                    (if (l.type == "MOOD") "Mood ${moodFaces[l.value.toInt() - 1]}" else "Took ${l.note}") + " at " + l.at.local().format(timeFmt) +
-                                        (if (l.type == "MOOD" && !l.note.isNullOrBlank()) ": ${l.note}" else ""),
-                                )
+                        val moods = logs.filter { it.type == "MOOD" || it.type == "MEDICINE" }
+                        if (moods.isNotEmpty()) item {
+                            SectionCard("Logged today") {
+                                moods.forEach { l ->
+                                    Text(
+                                        (if (l.type == "MOOD") "Mood ${moodFaces[l.value.toInt() - 1]}" else "Took ${l.note}") + " at " + l.at.local().format(timeFmt) +
+                                            (if (l.type == "MOOD" && !l.note.isNullOrBlank()) ": ${l.note}" else ""),
+                                    )
+                                }
                             }
                         }
-                    }
-                    item {
-                        val last = vm.lastSync.collectAsState().value
-                        Text(
-                            "Data from Health Connect" + (last?.let { ", updated " + it.local().format(timeFmt) } ?: "") +
-                                ". Samsung Health sends watch data when the watch syncs.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 80.dp),
-                        )
+                        item {
+                            val last = vm.lastSync.collectAsState().value
+                            Text(
+                                "Data from Health Connect" + (last?.let { ", updated " + it.local().format(timeFmt) } ?: "") +
+                                    ". Samsung Health sends watch data when the watch syncs.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 80.dp),
+                            )
+                        }
                     }
                 }
             }

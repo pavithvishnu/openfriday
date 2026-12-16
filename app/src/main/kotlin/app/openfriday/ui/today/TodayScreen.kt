@@ -202,6 +202,13 @@ class TodayViewModel @Inject constructor(
     }
 
     fun refreshHome() = viewModelScope.launch { runCatching { home.refreshStatus(devices.value.map { it.id }) } }
+    val refreshing = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun refreshAll() = viewModelScope.launch {
+        refreshing.value = true
+        if (homeConnected) runCatching { home.refreshStatus(devices.value.map { it.id }) }
+        kotlinx.coroutines.delay(500)
+        refreshing.value = false
+    }
 
     fun setWidgets(list: List<TodayWidget>) = viewModelScope.launch { settings.setTodayWidgets(list) }
 }
@@ -217,48 +224,51 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
 
     androidx.compose.runtime.LaunchedEffect(Unit) { if (vm.homeConnected) vm.refreshHome() }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                Text(LocalDate.now().format(dayFormat).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Text(if (name.isBlank()) greeting else "$greeting, $name", style = MaterialTheme.typography.headlineMedium)
+    val refreshing by vm.refreshing.collectAsState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refreshAll, modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                    Text(LocalDate.now().format(dayFormat).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(if (name.isBlank()) greeting else "$greeting, $name", style = MaterialTheme.typography.headlineMedium)
+                }
+                val hidden = s?.hideAmounts == true
+                IconButton(onClick = vm::toggleHide) { Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts") }
+                IconButton(onClick = { customise = true }) { Icon(Icons.Outlined.Tune, "Customise this page") }
+                IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
             }
-            val hidden = s?.hideAmounts == true
-            IconButton(onClick = vm::toggleHide) { Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts") }
-            IconButton(onClick = { customise = true }) { Icon(Icons.Outlined.Tune, "Customise this page") }
-            IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
-        }
-        CategoryRail(
-            listOf(
-                Icons.Outlined.GridView to "Overview", Icons.Outlined.AccountBalanceWallet to "Money",
-                Icons.Outlined.ShowChart to "Invest", Icons.Outlined.Home to "Home",
-                Icons.Outlined.FavoriteBorder to "Health", Icons.Outlined.EventNote to "Reminders",
-            ),
-            selected = 0,
-            onSelect = { i -> when (i) { 1 -> nav.switchTab("money"); 2 -> nav.switchTab("invest"); 3 -> nav.switchTab("home"); 4 -> nav.switchTab("health"); 5 -> nav.navigate("my_reminders") } },
-        )
-        val bills by vm.billsDue.collectAsState()
-        val netWorth by vm.netWorth.collectAsState()
-        val visible = widgets.filter { w ->
-            when (w) { TodayWidget.BILLS -> bills.isNotEmpty(); TodayWidget.NET_WORTH -> netWorth != null; else -> true }
-        }
-        if (visible.isEmpty()) EmptyState("All cards are hidden. Tap the sliders icon to add some back.")
-        val half = setOf(TodayWidget.BILLS, TodayWidget.UPCOMING, TodayWidget.NET_WORTH)
-        val rows = buildList {
-            var i = 0
-            while (i < visible.size) {
-                if (visible[i] in half && i + 1 < visible.size && visible[i + 1] in half) { add(listOf(visible[i], visible[i + 1])); i += 2 }
-                else { add(listOf(visible[i])); i++ }
+            CategoryRail(
+                listOf(
+                    Icons.Outlined.GridView to "Overview", Icons.Outlined.AccountBalanceWallet to "Money",
+                    Icons.Outlined.ShowChart to "Invest", Icons.Outlined.Home to "Home",
+                    Icons.Outlined.FavoriteBorder to "Health", Icons.Outlined.EventNote to "Reminders",
+                ),
+                selected = 0,
+                onSelect = { i -> when (i) { 1 -> nav.switchTab("money"); 2 -> nav.switchTab("invest"); 3 -> nav.switchTab("home"); 4 -> nav.switchTab("health"); 5 -> nav.navigate("my_reminders") } },
+            )
+            val bills by vm.billsDue.collectAsState()
+            val netWorth by vm.netWorth.collectAsState()
+            val visible = widgets.filter { w ->
+                when (w) { TodayWidget.BILLS -> bills.isNotEmpty(); TodayWidget.NET_WORTH -> netWorth != null; else -> true }
             }
-        }
-        rows.forEach { row ->
-            if (row.size == 2) TileRow { row.forEach { TodayCard(it, nav, vm, Modifier.weight(1f).fillMaxHeight()) } }
-            else TodayCard(row[0], nav, vm, Modifier.fillMaxWidth())
+            if (visible.isEmpty()) EmptyState("All cards are hidden. Tap the sliders icon to add some back.")
+            val half = setOf(TodayWidget.BILLS, TodayWidget.UPCOMING, TodayWidget.NET_WORTH)
+            val rows = buildList {
+                var i = 0
+                while (i < visible.size) {
+                    if (visible[i] in half && i + 1 < visible.size && visible[i + 1] in half) { add(listOf(visible[i], visible[i + 1])); i += 2 }
+                    else { add(listOf(visible[i])); i++ }
+                }
+            }
+            rows.forEach { row ->
+                if (row.size == 2) TileRow { row.forEach { TodayCard(it, nav, vm, Modifier.weight(1f).fillMaxHeight()) } }
+                else TodayCard(row[0], nav, vm, Modifier.fillMaxWidth())
+            }
         }
     }
 

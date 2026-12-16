@@ -77,7 +77,6 @@ fun RenewalsScreen(nav: NavController, vm: RenewalsViewModel = hiltViewModel()) 
             TopAppBar(
                 title = { Text("Renewals") },
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { IconButton(enabled = !scanning, onClick = vm::scan) { Icon(Icons.Outlined.Refresh, "Scan messages") } },
             )
         },
         floatingActionButton = {
@@ -87,56 +86,58 @@ fun RenewalsScreen(nav: NavController, vm: RenewalsViewModel = hiltViewModel()) 
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-            item {
-                Text(
-                    if (scanning) "Looking through your messages…"
-                    else "Friday reads expiry dates from insurer, PUC and service SMS, and reminds you a week before. Tap one to mark it renewed.",
-                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            val open = all.filter { !it.done }
-            if (open.isEmpty()) item { Text("Nothing to renew yet. Add your policies with the Add button.", Modifier.padding(16.dp)) }
-            items(open, key = { it.id }) { r ->
-                val due = runCatching { LocalDate.parse(r.dueDate) }.getOrNull()
-                val left = due?.let { ChronoUnit.DAYS.between(today, it) }
-                ListItem(
-                    modifier = Modifier.clickable { renewing = r },
-                    headlineContent = { Text(r.title) },
-                    supportingContent = {
-                        Text(
-                            listOfNotNull(
-                                Renewals.kinds.firstOrNull { it.first == r.kind }?.second,
-                                r.amountPaise?.let { Money.formatInr(it, false) },
-                                if (r.source == "SMS") "from SMS" else null,
-                            ).joinToString(" · "),
-                        )
-                    },
-                    trailingContent = {
-                        Text(
-                            when {
-                                due == null || left == null -> r.dueDate
-                                left < 0 -> "Expired"
-                                left == 0L -> "Today"
-                                left <= 60 -> "$left days"
-                                else -> Renewals.describe(due)
-                            },
-                            color = when {
-                                left == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                left <= 7 -> MaterialTheme.colorScheme.error
-                                left <= 30 -> MaterialTheme.colorScheme.tertiary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    },
-                )
-            }
-            val done = all.filter { it.done }
-            if (done.isNotEmpty()) {
-                item { Text("Finished", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall) }
-                items(done, key = { it.id }) { r ->
-                    ListItem(modifier = Modifier.clickable { editing = r }, headlineContent = { Text(r.title) },
-                        supportingContent = { Text("Was due ${r.dueDate}") })
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.scan() }, modifier = Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    Text(
+                        if (scanning) "Looking through your messages…"
+                        else "Friday reads expiry dates from insurer, PUC and service SMS, and reminds you a week before. Tap one to mark it renewed.",
+                        Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val open = all.filter { !it.done }
+                if (open.isEmpty()) item { Text("Nothing to renew yet. Add your policies with the Add button.", Modifier.padding(16.dp)) }
+                items(open, key = { it.id }) { r ->
+                    val due = runCatching { LocalDate.parse(r.dueDate) }.getOrNull()
+                    val left = due?.let { ChronoUnit.DAYS.between(today, it) }
+                    ListItem(
+                        modifier = Modifier.clickable { renewing = r },
+                        headlineContent = { Text(r.title) },
+                        supportingContent = {
+                            Text(
+                                listOfNotNull(
+                                    Renewals.kinds.firstOrNull { it.first == r.kind }?.second,
+                                    r.amountPaise?.let { Money.formatInr(it, false) },
+                                    if (r.source == "SMS") "from SMS" else null,
+                                ).joinToString(" · "),
+                            )
+                        },
+                        trailingContent = {
+                            Text(
+                                when {
+                                    due == null || left == null -> r.dueDate
+                                    left < 0 -> "Expired"
+                                    left == 0L -> "Today"
+                                    left <= 60 -> "$left days"
+                                    else -> Renewals.describe(due)
+                                },
+                                color = when {
+                                    left == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    left <= 7 -> MaterialTheme.colorScheme.error
+                                    left <= 30 -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        },
+                    )
+                }
+                val done = all.filter { it.done }
+                if (done.isNotEmpty()) {
+                    item { Text("Finished", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall) }
+                    items(done, key = { it.id }) { r ->
+                        ListItem(modifier = Modifier.clickable { editing = r }, headlineContent = { Text(r.title) },
+                            supportingContent = { Text("Was due ${r.dueDate}") })
+                    }
                 }
             }
         }

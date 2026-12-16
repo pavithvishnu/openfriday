@@ -205,13 +205,18 @@ private fun Orb(size: androidx.compose.ui.unit.Dp, active: Boolean) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(size).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = 0.35f }.clip(CircleShape)
-                .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(scheme.tertiary, Color.Transparent))),
+                .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFF2E9BF0), Color.Transparent))),
         )
         Box(
-            Modifier.size(size * 0.72f).clip(CircleShape)
-                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFFFC857), scheme.tertiary, scheme.primary))),
+            Modifier.size(size * 0.78f).clip(CircleShape)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF1A2D4A), Color(0xFF0B1424)))),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(size * 0.36f), tint = Color.White) }
+        ) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.ic_logo_mark), "Friday",
+                Modifier.size(size * 0.62f),
+            )
+        }
     }
 }
 
