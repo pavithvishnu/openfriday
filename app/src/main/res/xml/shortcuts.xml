@@ -13,8 +13,6 @@
     </shortcut>
     <shortcut android:shortcutId="ask" android:enabled="true" android:icon="@drawable/ic_assistant"
         android:shortcutShortLabel="@string/sc_ask">
-        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.openfriday" android:targetClass="app.openfriday.ui.MainActivity">
-            <extra android:name="route" android:value="assistant?voice=1" />
-        </intent>
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.openfriday" android:targetClass="app.openfriday.assistant.AssistActivity" />
     </shortcut>
 </shortcuts>

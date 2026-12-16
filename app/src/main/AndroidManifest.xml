@@ -87,15 +87,6 @@
                 <action android:name="app.openfriday.action.ADD_EXPENSE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- Lets Openfriday be picked as the phone's digital assistant (swipe from a bottom corner or hold Home). -->
-            <intent-filter>
-                <action android:name="android.intent.action.ASSIST" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VOICE_COMMAND" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
         </activity>
 
         <receiver
@@ -204,6 +195,24 @@
         </provider>
         <!-- Health Connect shows this when Got taps the privacy policy link on the permission screen. -->
         <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
+        <!-- Quick assistant over other apps. Digital assistant gesture (swipe from a bottom corner or hold Home). -->
+        <activity
+            android:name=".assistant.AssistActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.openfriday.assist"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Openfriday.Assist"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".assistant.OAuthRedirectActivity"
             android:exported="true"

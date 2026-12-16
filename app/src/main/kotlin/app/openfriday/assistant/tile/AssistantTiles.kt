@@ -30,7 +30,16 @@ private fun TileService.open(route: String) {
 
 /** Opens the assistant and starts listening. */
 class AskTileService : TileService() {
-    override fun onClick() { super.onClick(); open("assistant?voice=1") }
+    override fun onClick() {
+        super.onClick()
+        val intent = Intent(this, app.openfriday.assistant.AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 77, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
+    }
 }
 
 /** Runs the first favourite SmartThings scene (or the only scene). */
