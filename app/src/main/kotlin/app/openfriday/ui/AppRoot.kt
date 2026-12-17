@@ -153,6 +153,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("camera/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 app.openfriday.home.camera.CameraScreen(nav, it.arguments?.getLong("id") ?: 0L)
             }
+            composable("subscriptions") { app.openfriday.expenses.ui.SubscriptionsScreen(nav) }
+            composable("due_month") { app.openfriday.expenses.ui.DueThisMonthScreen(nav) }
+            composable("owed") { app.openfriday.expenses.ui.OwedScreen(nav) }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(
                 "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}&merchant={merchant}",

@@ -64,6 +64,9 @@ interface TransactionDao {
     @Query("$ROW_SELECT WHERE t.occurredAt BETWEEN :from AND :to ORDER BY t.occurredAt DESC")
     fun observeRows(from: Long, to: Long): Flow<List<TransactionRow>>
 
+    @Query("$ROW_SELECT WHERE t.occurredAt BETWEEN :from AND :to ORDER BY t.occurredAt DESC")
+    suspend fun rows(from: Long, to: Long): List<TransactionRow>
+
     @Query("$ROW_SELECT ORDER BY t.occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionRow>>
 

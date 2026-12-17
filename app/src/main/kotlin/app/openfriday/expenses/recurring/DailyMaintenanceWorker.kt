@@ -30,6 +30,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val notifier: Notifier,
+    private val owed: app.openfriday.expenses.ui.MoneyOwed,
     private val renewals: app.openfriday.life.Renewals,
     private val reports: app.openfriday.report.MonthlyReports,
     private val goals: app.openfriday.portfolio.data.GoalTracker,
@@ -39,6 +40,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         detectRecurring()
         rollForward()
         remind()
+        runCatching { owed.matchCredits() }
         runCatching { renewals.scanOnce(); renewals.remind() }
         runCatching { reports.notifyIfDue() }
         runCatching { goals.checkMilestones() }

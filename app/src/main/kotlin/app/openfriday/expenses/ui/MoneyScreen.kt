@@ -23,6 +23,8 @@ import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,7 +109,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         listOf(
-                            "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Split expenses" to "splits", "Credit cards" to "cards", "Scan a bill" to "scan_receipt", "Accounts" to "accounts",
+                            "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Split expenses" to "splits", "Subscriptions" to "subscriptions", "This month's payments" to "due_month", "Money owed to you" to "owed", "Credit cards" to "cards", "Scan a bill" to "scan_receipt", "Accounts" to "accounts",
                             "Categories and rules" to "categories",
                             (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
                             "Settings" to "settings",
@@ -252,11 +254,13 @@ private fun MoneyShortcuts(nav: NavController) {
         Triple("Bills", Icons.Outlined.Receipt, app.openfriday.ui.common.TileColors.Orange) to "bills",
         Triple("Budgets", Icons.Outlined.PieChart, app.openfriday.ui.common.TileColors.Gold) to "budgets",
         Triple("Cards", Icons.Outlined.CreditCard, app.openfriday.ui.common.TileColors.Indigo) to "cards",
-        Triple("Splits", Icons.Outlined.Group, app.openfriday.ui.common.TileColors.Pink) to "splits",
-        Triple("Report", Icons.Outlined.Insights, app.openfriday.ui.common.TileColors.Teal) to "month_report",
+        Triple("Subs", Icons.Outlined.Autorenew, app.openfriday.ui.common.TileColors.Pink) to "subscriptions",
+        Triple("Owed", Icons.Outlined.Group, app.openfriday.ui.common.TileColors.Green) to "owed",
+        Triple("Due", Icons.Outlined.CalendarMonth, app.openfriday.ui.common.TileColors.Teal) to "due_month",
     )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { items.chunked(3).forEach { rowItems ->
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.forEach { (t, route) ->
+        rowItems.forEach { (t, route) ->
             val (label, icon, c) = t
             androidx.compose.material3.Surface(onClick = { nav.navigate(route) }, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -270,4 +274,5 @@ private fun MoneyShortcuts(nav: NavController) {
             }
         }
     }
+    } }
 }
