@@ -122,7 +122,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("add") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
+            app.openfriday.ui.common.GlossyFab(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("add") }) { Icon(Icons.Filled.Add, "Add expense") }
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp + app.openfriday.ui.common.LocalBarInset.current)) {

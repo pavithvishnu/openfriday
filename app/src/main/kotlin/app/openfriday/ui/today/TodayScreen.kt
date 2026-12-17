@@ -2,6 +2,7 @@ package app.openfriday.ui.today
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -251,8 +252,15 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 }
                 val hidden = s?.hideAmounts == true
                 HeaderButton(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts", vm::toggleHide)
-                HeaderButton(Icons.Outlined.Tune, "Customise this page") { customise = true }
-                HeaderButton(Icons.Outlined.Settings, "Settings") { nav.navigate("settings") }
+                // Customise and Settings live in a ⋮ menu, like Samsung Health's header.
+                Box {
+                    var more by remember { mutableStateOf(false) }
+                    HeaderButton(androidx.compose.material.icons.Icons.Filled.MoreVert, "More") { more = true }
+                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(18.dp)) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Customise this page") }, leadingIcon = { Icon(Icons.Outlined.Tune, null) }, onClick = { more = false; customise = true })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Outlined.Settings, null) }, onClick = { more = false; nav.navigate("settings") })
+                    }
+                }
             }
             app.openfriday.ui.common.ShortcutRail(
                 listOf(

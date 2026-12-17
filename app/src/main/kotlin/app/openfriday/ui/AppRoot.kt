@@ -192,6 +192,10 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
        }
         // The tab bar floats over the screen; content scrolls underneath it (screens add LocalBarInset at their end).
         if (onTab) {
+            // A soft fade of the backdrop behind the bar, so content scrolling under it doesn't clash with it.
+            val dark = androidx.compose.material3.MaterialTheme.colorScheme.let { (it.onSurface.red + it.onSurface.green + it.onSurface.blue) > 1.5f }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(androidx.compose.ui.graphics.Color.Transparent, if (dark) androidx.compose.ui.graphics.Color(0xF2080B12) else androidx.compose.ui.graphics.Color(0xF2F3EFE8)))))
             Box(Modifier.align(Alignment.BottomCenter)) {
                 FloatingTabBar(current, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
             }

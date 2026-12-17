@@ -125,7 +125,7 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("addAsset") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
+            app.openfriday.ui.common.GlossyFab(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("addAsset") }) { Icon(Icons.Filled.Add, "Add holding") }
         },
     ) { padding ->
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize().padding(padding)) {
