@@ -34,6 +34,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val renewals: app.openfriday.life.Renewals,
     private val reports: app.openfriday.report.MonthlyReports,
     private val goals: app.openfriday.portfolio.data.GoalTracker,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -44,6 +45,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         runCatching { renewals.scanOnce(); renewals.remind() }
         runCatching { reports.notifyIfDue() }
         runCatching { goals.checkMilestones() }
+        runCatching { epf.scanOnce() }
         return Result.success()
     }
 

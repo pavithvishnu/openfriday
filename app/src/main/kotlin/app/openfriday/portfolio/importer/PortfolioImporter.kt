@@ -31,6 +31,7 @@ import javax.inject.Singleton
 class PortfolioImporter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: AppDatabase,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
 ) {
     private val dao = db.portfolio()
 
@@ -51,7 +52,12 @@ class PortfolioImporter @Inject constructor(
         val isPdf = type == "application/pdf" || bytes.take(4).toByteArray().decodeToString() == "%PDF"
         val isZip = bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
         when {
-            isPdf -> importCas(pdfText(bytes, password))
+            isPdf -> pdfText(bytes, password).let { text ->
+                if (app.openfriday.parsing.EpfParser.looksLikePassbook(text)) {
+                    val line = epf.importPassbook(text) ?: "This looks like an EPF passbook, but no member ID or balance could be read."
+                    Summary(0, if (line.startsWith("EPF")) 1 else 0, 0, listOf(line))
+                } else importCas(text)
+            }
             // A realised P&L / capital gains report has buy and sell dates; anything else is a holdings report.
             isZip -> app.openfriday.finance.GainsImport.parseSheets(app.openfriday.finance.Xlsx.allSheets(bytes)).takeIf { it.isNotEmpty() }?.let { importGains(it) }
                 ?: importRows(HoldingsImport.parseXlsx(bytes))

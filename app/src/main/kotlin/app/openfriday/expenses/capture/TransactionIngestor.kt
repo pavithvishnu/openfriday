@@ -46,6 +46,7 @@ class TransactionIngestor @Inject constructor(
     private val watch: app.openfriday.wear.WatchSync,
     private val renewals: app.openfriday.life.Renewals,
     private val splits: app.openfriday.life.Splits,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
 ) {
     private val mutex = Mutex()
 
@@ -60,6 +61,8 @@ class TransactionIngestor @Inject constructor(
     /** [quiet] skips notifications, used when scanning old SMS. */
     suspend fun onSms(sender: String, body: String, receivedAt: Long, quiet: Boolean = false): Outcome {
         runCatching { renewals.onMessage(sender, body, receivedAt, quiet) }
+        // EPFO balance messages update the EPF holding; they are not spending.
+        if (runCatching { epf.onSms(sender, body, receivedAt, quiet) }.getOrDefault(false)) return Outcome.Skipped
         return when (val r = SmsParser.parse(sender, body, receivedAt)) {
             is SmsParseResult.Transaction -> ingest(r.tx, quiet)
             is SmsParseResult.Statement -> { onStatement(r.statement); Outcome.Statement }
@@ -83,6 +86,7 @@ class TransactionIngestor @Inject constructor(
         var added = 0; var removed = 0
         for (m in db.unparsed().all()) {
             if (m.source != "SMS") continue
+            if (runCatching { epf.onSms(m.sender, m.body, m.receivedAt, quiet = true) }.getOrDefault(false)) { db.unparsed().delete(m.id); removed++; continue }
             when (val r = SmsParser.parse(m.sender, m.body, m.receivedAt)) {
                 is SmsParseResult.Transaction -> { if (ingest(r.tx, quiet = true) is Outcome.Added) added++; db.unparsed().delete(m.id); removed++ }
                 is SmsParseResult.Statement -> { onStatement(r.statement); db.unparsed().delete(m.id); removed++ }

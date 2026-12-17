@@ -39,6 +39,7 @@ class InvestViewModel @Inject constructor(
     private val refresher: PriceRefresher,
     private val dao: PortfolioDao,
     private val prefs: InvestPrefs,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
 ) : ViewModel() {
     val state = repo.observeState().st(this, PortfolioState(emptyList(), emptyList()))
     val history = dao.observeSnapshots().st(this, emptyList())
@@ -52,6 +53,7 @@ class InvestViewModel @Inject constructor(
     val message = MutableStateFlow<String?>(null)
 
     init {
+        viewModelScope.launch { runCatching { epf.scanOnce() } }
         // Refresh on open when the newest price is older than today.
         viewModelScope.launch {
             val newest = dao.allPrices().maxOfOrNull { it.date }

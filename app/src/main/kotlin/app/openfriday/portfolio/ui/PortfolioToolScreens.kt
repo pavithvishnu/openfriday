@@ -107,6 +107,15 @@ fun ImportScreen(nav: NavController, vm: ImportViewModel = hiltViewModel()) {
             SectionCard("Groww, INDmoney or any broker: holdings file") {
                 Text("Download the holdings report as Excel or CSV from the app or website, then pick it here. Columns are matched by name (name, ISIN or symbol, quantity, average price).\n\nFor tax: pick the realised P&L / capital gains report too (Groww: Reports → Stocks/Mutual funds → Capital gains; INDmoney: Reports → P&L). Its buy and sell dates fill in the Tax screen.")
             }
+            SectionCard("PF (EPF): passbook PDF or EPFO SMS") {
+                Text("Friday reads EPFO's monthly credit and yearly interest SMS on its own and keeps one EPF holding per PF account up to date.")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "For the full balance now, download the member passbook from passbook.epfindia.gov.in (sign in with your UAN, pick the member ID, " +
+                        "Download Passbook) and pick the PDF here. Do it once per member ID if you have an old and a new employer.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Button(
                 onClick = { pick.launch(arrayOf("application/pdf", "text/csv", "text/comma-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*")) },
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
