@@ -68,6 +68,9 @@ class AssistantEngine @Inject constructor(
     private val portfolioDao: app.openfriday.core.db.PortfolioDao,
     private val lifeDao: app.openfriday.core.db.LifeDao,
     private val routines: app.openfriday.life.Routines,
+    private val inbox: app.openfriday.life.SmartInbox,
+    private val journal: app.openfriday.life.JournalStore,
+    private val phone: PhoneActions,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -159,7 +162,7 @@ class AssistantEngine @Inject constructor(
             "Try: \"how much did I spend on food this month\", \"add 200 auto\", \"budget left\", \"net worth\", " +
                 "\"how did I sleep\", \"turn off the bedroom light\", \"set the AC to 24\", \"run Home\", \"will it rain tomorrow\", " +
                 "\"local news\", \"navigate to the airport\", \"nearest petrol pump\", \"play lofi on Spotify\", \"open WhatsApp\", " +
-                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\", \"any renewals coming up\", \"monthly report\", \"split 1200 with Ravi and Anu\", \"who owes me\", \"alert me when nifty drops 2%\", \"how are my goals\".",
+                "\"what's on tomorrow\", \"remind me to pay rent on the 1st at 9\", \"any renewals coming up\", \"monthly report\", \"split 1200 with Ravi and Anu\", \"who owes me\", \"alert me when nifty drops 2%\", \"how are my goals\", \"where is my package\", \"when is my flight\", \"journal: today was good\", \"turn on Do Not Disturb\", \"call Mom\", \"10 minute timer\".",
         )
         is Intent.Brief -> Reply(brief.build(settings.current()).lines.joinToString("\n"), route = "today")
         is Intent.Spend -> spend(intent)
@@ -372,6 +375,11 @@ class AssistantEngine @Inject constructor(
             if (open.isEmpty()) Reply("You have no reminders set.", route = "my_reminders")
             else Reply(open.take(8).joinToString("\n") { "${whenLabel(it.at)}: ${it.text}" }, route = "my_reminders")
         }
+        is Intent.JournalAdd -> { journal.add(intent.text); Reply("Saved to your journal.", route = "journal") }
+        is Intent.JournalSummary -> Reply(journal.thisWeek()?.let { app.openfriday.assistant.Journal.spoken(it) } ?: "No journal notes this week yet. Say \"journal\" and then how your day went.", route = "journal")
+        is Intent.Parcels -> Reply(inbox.parcelAnswer(), route = "inbox?tab=parcels")
+        is Intent.Trips -> Reply(inbox.tripAnswer(), route = "inbox?tab=trips")
+        is Intent.Phone -> phone.run(intent).let { Reply(it.text, launch = it.launch) }
         is Intent.Open -> open(intent.text)
     }
 

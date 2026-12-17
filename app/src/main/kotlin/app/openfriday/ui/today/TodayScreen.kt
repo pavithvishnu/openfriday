@@ -47,6 +47,8 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.ShowChart
@@ -310,6 +312,8 @@ private fun QuickActions(nav: NavController, vm: TodayViewModel) {
             item { Action("Ask Friday", Icons.Filled.AutoAwesome, TileColors.Purple) { openAssistant(true) } }
             item { Action("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") } }
             item { Action("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") } }
+            item { Action("Inbox", Icons.Outlined.Inbox, TileColors.Indigo) { nav.navigate("inbox") } }
+            item { Action("Journal", Icons.Outlined.AutoStories, TileColors.Pink) { nav.navigate("journal") } }
             item { Action("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") } }
             item { Action("Renewals", Icons.Outlined.Shield, TileColors.Teal) { nav.navigate("renewals") } }
             scenes.firstOrNull { it.favourite }?.let { sc -> item { Action(sc.name, Icons.Outlined.PlayArrow, TileColors.Gold) { vm.runScene(sc.id, sc.name) } } }

@@ -11,6 +11,8 @@ enum class Period(val label: String) { TODAY("today"), YESTERDAY("yesterday"), W
 
 enum class NewsScope { TOP, LOCAL, NATIONAL, WORLD, TOPIC }
 
+enum class PhoneKind { DND_ON, DND_OFF, CALL, ALARM, TIMER, TORCH_ON, TORCH_OFF, SILENT, VIBRATE, RING, WIFI, BLUETOOTH }
+
 enum class DeviceAction { ON, OFF, TOGGLE, LEVEL, TEMPERATURE, LOCK, UNLOCK, OPEN, CLOSE, STATUS }
 
 /** What the person asked for. Every intent maps to one tool the phone runs on local data. */
@@ -63,6 +65,13 @@ sealed interface Intent {
     data object ListReminders : Intent
     /** Anything else: answered by the on-device model with a summary of local data. */
     data class Open(val text: String) : Intent
+
+    // Journal, inbox and phone
+    data class JournalAdd(val text: String) : Intent
+    data object JournalSummary : Intent
+    data object Parcels : Intent
+    data object Trips : Intent
+    data class Phone(val kind: PhoneKind, val who: String? = null, val seconds: Int? = null, val time: java.time.LocalTime? = null) : Intent
 }
 
 object RuleParser {
@@ -93,9 +102,51 @@ object RuleParser {
     }
 
     /** [assistantName] is the wake word, stripped from the start of the request. */
+    /** Journal, parcels, trips and phone actions. Before the home rules, so "turn on the torch" isn't a SmartThings device. */
+    private fun phoneOrJournal(t: String, now: java.time.LocalDateTime): Intent? {
+        Regex("""^(?:dear diary|journal(?: entry)?|diary|add to (?:my )?(?:journal|diary)|note (?:in|to) (?:my )?(?:journal|diary)|log (?:in|to) (?:my )?(?:journal|diary)|(?:write|put) (?:in|to) (?:my )?(?:journal|diary))(?: that)?[:,]?\s+(.{3,})$""").find(t)?.let { return Intent.JournalAdd(it.groupValues[1].trim()) }
+        if (Regex("""^(?:read|show|summari[sz]e|open)\s+(?:me\s+)?(?:my\s+)?(?:journal|diary)|^(?:my\s+)?(?:journal|diary)(?:\s+summary)?$|^how was my week in my journal|^weekly journal""").containsMatchIn(t)) return Intent.JournalSummary
+        if (Regex("""\b(?:where(?:'s| is| are)|track|status of|when (?:will|does|is)|any)\b.*\b(?:package|parcel|order|delivery|deliveries|shipment|courier)s?\b|^(?:my\s+)?(?:packages|parcels|deliveries|orders)$""").containsMatchIn(t) &&
+            !Regex("""\b(?:food|swiggy|zomato|spend|spent)\b""").containsMatchIn(t)) return Intent.Parcels
+        if (Regex("""\b(?:my|next|upcoming)\s+(?:trips?|flights?|trains?|travel(?: plans)?|journey|hotel(?: booking)?|bookings?|itinerary)\b|\bwhen(?:'s| is) my (?:flight|train|bus|trip|check-?in)\b|\bpnr\b|^trips?$""").containsMatchIn(t)) return Intent.Trips
+
+        val onOff = """(?:turn|switch|put|set)\s+(on|off)|(enable|disable|start|stop|activate|deactivate)"""
+        fun on(m: MatchResult, g1: Int, g2: Int) = m.groupValues[g1] == "on" || m.groupValues[g2] in setOf("enable", "start", "activate")
+        Regex("""^(?:$onOff)\s+(?:the\s+|my\s+)?(?:do not disturb|dnd|don't disturb)(?: mode)?$""").find(t)?.let { return Intent.Phone(if (on(it, 1, 2)) PhoneKind.DND_ON else PhoneKind.DND_OFF) }
+        Regex("""^(?:do not disturb|dnd)(?: mode)?\s+(on|off)$""").find(t)?.let { return Intent.Phone(if (it.groupValues[1] == "on") PhoneKind.DND_ON else PhoneKind.DND_OFF) }
+        if (Regex("""^(?:don'?t|do not) disturb me\b""").containsMatchIn(t)) return Intent.Phone(PhoneKind.DND_ON)
+        Regex("""^(?:$onOff)\s+(?:the\s+|my\s+)?(?:torch|flashlight|flash light|flash)$""").find(t)?.let { return Intent.Phone(if (on(it, 1, 2)) PhoneKind.TORCH_ON else PhoneKind.TORCH_OFF) }
+        Regex("""^(?:torch|flashlight)\s+(on|off)$""").find(t)?.let { return Intent.Phone(if (it.groupValues[1] == "on") PhoneKind.TORCH_ON else PhoneKind.TORCH_OFF) }
+        Regex("""^(?:$onOff)\s+(?:the\s+|my\s+)?(wi-?fi|wifi|bluetooth)$""").find(t)?.let { return Intent.Phone(if (it.groupValues[3].startsWith("b")) PhoneKind.BLUETOOTH else PhoneKind.WIFI) }
+        Regex("""^(?:put|set|switch|turn|make)\s+(?:my\s+|the\s+)?phone\s+(?:on|to|in)\s+(silent|vibrate|ring|normal|sound)(?: mode)?$|^(silent|vibrate|ring) mode(?: on)?$|^(mute|silence) (?:my |the )?phone$""").find(t)?.let { m ->
+            val w = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: return@let
+            return Intent.Phone(when (w) { "silent", "mute", "silence" -> PhoneKind.SILENT; "vibrate" -> PhoneKind.VIBRATE; else -> PhoneKind.RING })
+        }
+        Regex("""^(?:set |start )?(?:a |an )?(\d+)[ -]?(sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?) timer$|^(?:set |start )(?:a |an )?timer (?:for )?(\d+) ?(sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?)$|^timer (?:for )?(\d+) ?(sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?)$""").find(t)?.let { m ->
+            val parts = m.groupValues.drop(1).filter { it.isNotEmpty() }
+            val n = parts.getOrNull(0)?.toIntOrNull() ?: return@let
+            val unit = parts.getOrNull(1).orEmpty()
+            return Intent.Phone(PhoneKind.TIMER, seconds = n * when { unit.startsWith("s") -> 1; unit.startsWith("h") -> 3600; else -> 60 })
+        }
+        Regex("""^(?:set (?:an |a |my )?alarm|alarm|wake me(?: up)?)\s+(?:for |at )?(.+)$""").find(t)?.let { m ->
+            val at = WhenParser.find(m.groupValues[1], now)?.at ?: WhenParser.find("at " + m.groupValues[1], now)?.at
+            return Intent.Phone(PhoneKind.ALARM, time = at?.toLocalTime())
+        }
+        Regex("""^(?:call|phone|dial|ring|video call)\s+(.+?)(?:\s+(?:now|please|on speaker|on mobile|on whatsapp))?$""").find(t)?.let { m ->
+            val who = m.groupValues[1].removePrefix("my ").trim()
+            if (who.isNotEmpty() && who !in setOf("it a day", "me", "back")) return Intent.Phone(PhoneKind.CALL, who = who)
+        }
+        return null
+    }
+
     fun parse(input: String, assistantName: String = "friday", now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Intent {
         val t = clean(input, assistantName.lowercase())
         if (t.isBlank()) return Intent.Help
+        phoneOrJournal(t, now)?.let { i ->
+            // Keep the person's own capitals in journal notes.
+            if (i is Intent.JournalAdd) input.lowercase().lastIndexOf(i.text).takeIf { it >= 0 }?.let { at -> return Intent.JournalAdd(input.substring(at, at + i.text.length)) }
+            return i
+        }
 
         // Reminders: "remind me to call mom at 7", "set a reminder for 6 pm to take medicine", "remind me in 20 minutes"
         // Location reminders and places, before the time-based "remind me".

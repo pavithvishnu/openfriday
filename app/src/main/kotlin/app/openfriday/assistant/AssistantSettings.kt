@@ -235,6 +235,7 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
         )
     }
     app.openfriday.ui.settings.SwitchRow("Spoken replies", "Read answers aloud after a voice question", prefs.speakReplies, vm::setSpeak)
+    PhoneActionsRow(prefs.name)
     ListItem(
         modifier = Modifier.clickable { onOpenVoice() },
         headlineContent = { Text("Assistant voice") },
@@ -403,4 +404,27 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
 @Composable
 private fun Header(text: String) {
     Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+
+/** Permissions for "call Mom" and "turn on Do Not Disturb". */
+@Composable
+private fun PhoneActionsRow(name: String) {
+    val context = LocalContext.current
+    fun ok(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var calls by remember { mutableStateOf(ok(Manifest.permission.READ_CONTACTS) && ok(Manifest.permission.CALL_PHONE)) }
+    val nm = context.getSystemService(android.app.NotificationManager::class.java)
+    var dnd by remember { mutableStateOf(nm.isNotificationPolicyAccessGranted) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { calls = ok(Manifest.permission.READ_CONTACTS) && ok(Manifest.permission.CALL_PHONE) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { dnd = nm.isNotificationPolicyAccessGranted; onPauseOrDispose { } }
+    ListItem(
+        modifier = Modifier.clickable { if (!calls) launcher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) },
+        headlineContent = { Text("Phone actions: calls") },
+        supportingContent = { Text(if (calls) "On. Say “call Mom” and $name calls your contact. Contacts are only read on the phone." else "Tap to allow Contacts and Phone, so “call Mom” works.") },
+    )
+    ListItem(
+        modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+        headlineContent = { Text("Phone actions: Do Not Disturb") },
+        supportingContent = { Text(if (dnd) "On. “Turn on Do Not Disturb” and “phone on silent” work." else "Tap and turn on Openfriday, so $name can switch Do Not Disturb and silent mode.") },
+    )
 }

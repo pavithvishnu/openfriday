@@ -151,7 +151,11 @@ class GmailAlertReader @Inject constructor(
     @Serializable private data class Header(val name: String, val value: String)
     @Serializable private data class Body(val data: String? = null)
 
-    private data class Mail(val from: String, val subject: String?, val body: String, val receivedAt: Long)
+    data class Mail(val from: String, val subject: String?, val body: String, val receivedAt: Long)
+
+    /** For the smart inbox: same read-only access, its own search. */
+    internal fun searchIds(token: String, q: String): List<String> = listIds(token, q)
+    internal fun fetch(token: String, id: String): Mail = getMessage(token, id)
 
     private fun listIds(token: String, q: String): List<String> {
         val out = mutableListOf<String>()
@@ -211,15 +215,17 @@ class GmailAlertWorker @AssistedInject constructor(
     private val auth: GmailAuth,
     private val reader: GmailAlertReader,
     private val notifier: Notifier,
+    private val inbox: app.openfriday.life.SmartInbox,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!reader.state.value.enabled) return Result.success()
+        if (!reader.state.value.enabled && !inbox.enabled()) return Result.success()
         val token = when (val r = runCatching { auth.authorize() }.getOrElse { return Result.retry() }) {
             is GmailAuth.Result.Token -> r.accessToken
             is GmailAuth.Result.NeedsConsent -> { pauseNotice(); return Result.success() }
         }
         return try {
-            reader.sync(token)
+            if (reader.state.value.enabled) reader.sync(token)
+            if (inbox.enabled()) inbox.sync(token)
             Result.success()
         } catch (e: GmailAlertReader.AuthException) {
             pauseNotice(); Result.success()

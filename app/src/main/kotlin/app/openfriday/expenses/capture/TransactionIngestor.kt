@@ -102,7 +102,7 @@ class TransactionIngestor @Inject constructor(
         val outcome = mutex.withLock { store(p) }
         if (outcome is Outcome.Added) {
             if (!quiet) afterInsert(outcome.id)
-            runCatching { TodayWidget().updateAll(context) }
+            app.openfriday.expenses.widget.updateAllWidgets(context)
             runCatching { watch.push() }
         }
         return outcome

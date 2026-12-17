@@ -6,6 +6,10 @@
     <string name="tile_scene">Run scene</string>
     <string name="widget_today">Openfriday today</string>
     <string name="widget_today_description">Spending this month and budget left</string>
+    <string name="widget_balance">Friday balance</string>
+    <string name="widget_balance_description">Bank balances and today\'s spending</string>
+    <string name="widget_reminders">Friday reminders</string>
+    <string name="widget_reminders_description">Your next reminders</string>
     <string name="tile_hide">Hide amounts</string>
     <string name="tile_reminder">Add reminder</string>
     <string name="sc_expense">Add expense</string>

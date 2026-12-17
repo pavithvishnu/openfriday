@@ -1,5 +1,7 @@
 package app.openfriday.life
 
+import androidx.glance.appwidget.updateAll
+
 import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -42,15 +44,19 @@ class TaskReminders @Inject constructor(
         val id = dao.upsertTaskReminder(TaskReminderEntity(text = text.trim().replaceFirstChar(Char::uppercase), at = at))
         val r = dao.taskReminder(id)!!
         schedule(r)
+        widgets()
         return r
     }
 
-    suspend fun delete(id: Long) { cancel(id); dao.deleteTaskReminder(id) }
+    private suspend fun widgets() = runCatching { app.openfriday.expenses.widget.RemindersWidget().updateAll(context) }
+
+    suspend fun delete(id: Long) { cancel(id); dao.deleteTaskReminder(id); widgets() }
 
     suspend fun complete(id: Long) {
         cancel(id)
         dao.taskReminder(id)?.let { dao.upsertTaskReminder(it.copy(done = true)) }
         NotificationManagerCompat.from(context).cancel(notificationId(id))
+        widgets()
     }
 
     fun schedule(r: TaskReminderEntity, at: Long = r.at) {
