@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Inbox
@@ -241,18 +242,21 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp + app.openfriday.ui.common.LocalBarInset.current),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Samsung Health-style header: a slim row with the date and small round icon buttons, the greeting on its own line.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                Text(LocalDate.now().format(dayFormat).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            // Samsung Health-style header: the greeting as the page title with plain icons on the right, the date under it.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (name.isBlank()) greeting else "$greeting, ${name.split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }}",
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(LocalDate.now().format(dayFormat), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 val hidden = s?.hideAmounts == true
                 HeaderButton(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts", vm::toggleHide)
                 HeaderButton(Icons.Outlined.Tune, "Customise this page") { customise = true }
                 HeaderButton(Icons.Outlined.Settings, "Settings") { nav.navigate("settings") }
             }
-            Text(if (name.isBlank()) greeting else "$greeting, ${name.split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }}",
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             app.openfriday.ui.common.ShortcutRail(
                 listOf(
+                    app.openfriday.ui.common.Shortcut("Today", Icons.Outlined.Dashboard, TileColors.Blue, selected = true) {},
                     app.openfriday.ui.common.Shortcut("Expense", Icons.Outlined.Add, TileColors.Blue) { nav.navigate("add") },
                     app.openfriday.ui.common.Shortcut("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") },
                     app.openfriday.ui.common.Shortcut("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") },
