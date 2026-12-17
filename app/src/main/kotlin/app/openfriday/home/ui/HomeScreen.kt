@@ -50,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -120,11 +121,13 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
         onDispose { vm.stopPolling() }
     }
 
+    var addCamera by remember { mutableIntStateOf(0) }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Home") },
                 actions = {
+                    IconButton(onClick = { addCamera++ }) { Icon(Icons.Outlined.Videocam, "Add camera") }
                     if (connected) {
                         app.openfriday.ui.common.PillTextButton(onClick = { nav.navigate("routines") }) { Text("Routines") }
                         IconButton(onClick = { changeToken = true }) { Icon(Icons.Outlined.Key, "SmartThings token") }
@@ -136,7 +139,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
     ) { pad ->
         if (!connected || changeToken) {
             Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = app.openfriday.ui.common.LocalBarInset.current)) {
-            Box(Modifier.padding(16.dp)) { app.openfriday.home.camera.CamerasSection(nav) }
+            Box(Modifier.padding(16.dp)) { app.openfriday.home.camera.CamerasSection(nav, addCamera) }
             ConnectCard(Modifier, busy, lastError, onCancel = if (connected) ({ changeToken = false }) else null, onDisconnect = if (connected) ({ vm.disconnect(); changeToken = false }) else null) {
                 vm.connect(it); changeToken = false
             }
@@ -164,7 +167,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                item { app.openfriday.home.camera.CamerasSection(nav) }
+                item { app.openfriday.home.camera.CamerasSection(nav, addCamera) }
                 if (scenes.isNotEmpty()) item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(scenes, key = { it.id }) { sc ->

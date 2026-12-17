@@ -71,14 +71,15 @@ private fun rememberCameras(): Cameras {
 
 /** Camera list with motion-alert switch; shown on the Home tab and its own screen. */
 @Composable
-fun CamerasSection(nav: NavController) {
+fun CamerasSection(nav: NavController, addRequest: Int = 0) {
     val cams = rememberCameras()
     var version by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Cameras.Camera?>(null) }
     val list = remember(version) { cams.all() }
-    Tile(Modifier.fillMaxWidth(), title = "Cameras", color = TileColors.Red, art = Icons.Outlined.Videocam) {
-        if (list.isEmpty()) Text("Add a Tapo camera to watch it live and get motion alerts on your watch. In the Tapo app: camera › Settings › Advanced › Camera account, create a username and password, then enter them here with the camera's IP address.",
-            style = MaterialTheme.typography.bodyMedium)
+    // "Add camera" lives in the Home top bar; each tap bumps addRequest and opens the form here.
+    androidx.compose.runtime.LaunchedEffect(addRequest) { if (addRequest > 0) editing = Cameras.Camera(0, "", "", "", "") }
+    // The Cameras card only shows once a camera has been added.
+    if (list.isNotEmpty()) Tile(Modifier.fillMaxWidth(), title = "Cameras", color = TileColors.Red, art = Icons.Outlined.Videocam) {
         list.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { nav.navigate("camera/${c.id}") }, modifier = Modifier.weight(1f)) {
@@ -91,7 +92,6 @@ fun CamerasSection(nav: NavController) {
             Text("Motion alerts (phone + watch)", Modifier.weight(1f))
             Switch(cams.motionAlerts, { cams.motionAlerts = it; version++ })
         }
-        TextButton(onClick = { editing = Cameras.Camera(0, "", "", "", "") }) { Text("+ Add camera", color = Color.White) }
     }
     editing?.let { c ->
         var name by remember { mutableStateOf(c.name) }
@@ -104,6 +104,8 @@ fun CamerasSection(nav: NavController) {
             title = { Text(if (c.id == 0L) "Add camera" else c.name) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (c.id == 0L) Text("In the Tapo app: camera › Settings › Advanced › Camera account. Create a username and password there, then enter them here with the camera's IP address.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(name, { name = it.take(30) }, label = { Text("Name") }, singleLine = true)
                     OutlinedTextField(ip, { ip = it.trim().take(40) }, label = { Text("IP address (e.g. 192.168.0.20)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))

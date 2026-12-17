@@ -537,13 +537,12 @@ private fun HomeWidget(nav: NavController, vm: TodayViewModel) {
             !vm.homeConnected -> Text("Connect SmartThings on the Home tab to control your devices here.", style = MaterialTheme.typography.bodyMedium)
             devices.isEmpty() && scenes.isEmpty() -> Text("Star devices on the Home tab to pin them here.", style = MaterialTheme.typography.bodyMedium)
             else -> {
+                // Compact pills (Samsung-style quick controls): one line each, wrapping two to a row.
                 val cells: List<Any> = devices + scenes
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    cells.chunked(2).forEach { pair ->
-                        TileRow {
-                            pair.forEach { HomeCell(it, vm, Modifier.weight(1f).fillMaxHeight()) }
-                        }
-                    }
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2,
+                ) {
+                    cells.take(6).forEach { HomeCell(it, vm, Modifier.weight(1f)) }
                 }
             }
         }
@@ -552,31 +551,25 @@ private fun HomeWidget(nav: NavController, vm: TodayViewModel) {
 
 @Composable
 private fun HomeCell(item: Any, vm: TodayViewModel, m: Modifier) {
-    if (item is DeviceEntity) {
-        val d = item
-        val on = vm.isOn(d)
-        Surface(
-            onClick = { vm.toggle(d) }, enabled = on != null, modifier = m,
-            shape = RoundedCornerShape(20.dp),
-            color = Color.White.copy(alpha = if (on == true) 0.34f else 0.14f),
-            contentColor = Color.White,
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                Icon(Icons.Outlined.PowerSettingsNew, null, Modifier.size(20.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                Text(vm.summary(d), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val device = item as? DeviceEntity
+    val scene = item as? app.openfriday.core.db.SceneEntity
+    val on = device?.let { vm.isOn(it) }
+    Surface(
+        onClick = { if (device != null) vm.toggle(device) else if (scene != null) vm.runScene(scene.id, scene.name) },
+        enabled = device == null || on != null,
+        modifier = m.height(52.dp), shape = RoundedCornerShape(26.dp),
+        color = Color.White.copy(alpha = if (on == true) 0.34f else 0.16f), contentColor = Color.White,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = if (on == true) 0.95f else 0.22f)), contentAlignment = Alignment.Center) {
+                Icon(if (scene != null) Icons.Outlined.PlayArrow else Icons.Outlined.PowerSettingsNew, null, Modifier.size(17.dp),
+                    tint = if (on == true) TileColors.Teal else Color.White)
             }
-        }
-    } else if (item is app.openfriday.core.db.SceneEntity) {
-        val sc = item
-        Surface(onClick = { vm.runScene(sc.id, sc.name) }, modifier = m, shape = RoundedCornerShape(20.dp),
-            color = Color.White.copy(alpha = 0.14f), contentColor = Color.White) {
-            Column(Modifier.padding(14.dp)) {
-                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(sc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                Text("Scene", style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(device?.name ?: scene?.name ?: "", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (device != null) vm.summary(device) else "Scene", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
