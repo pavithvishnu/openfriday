@@ -113,7 +113,7 @@ class WaterReceiver : BroadcastReceiver() {
         )
         val left = ((goal - drunk) / 1000).coerceAtLeast(0.0)
         val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
-            .setSmallIcon(R.drawable.ic_add_expense)
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle("Time for some water")
             .setContentText("%.1f L of %.1f L so far · %.1f L to go".format(drunk / 1000, goal / 1000, left))
             .setContentIntent(open)

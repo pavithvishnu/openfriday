@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.LocalGasStation
 import androidx.compose.material.icons.outlined.LocalGroceryStore
 import androidx.compose.material.icons.outlined.MedicalServices
@@ -186,7 +187,16 @@ fun BudgetBar(label: String, spentPaise: Long, limitPaise: Long, colour: Long? =
 
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // A soft frosted card with a glossy icon, instead of bare grey text.
+    Tile(modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(TileColors.Purple, TileColors.Blue))),
+                contentAlignment = Alignment.Center,
+            ) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Lightbulb, null, Modifier.size(22.dp), tint = androidx.compose.ui.graphics.Color.White) }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        }
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.LocalContentColor
@@ -106,3 +108,21 @@ fun GlossySwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifi
         ),
     )
 }
+
+/** Round glossy add button, used in place of Material's square FAB. */
+@Composable
+fun GlossyFab(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    GlossyButton(onClick = onClick, modifier = modifier.size(60.dp), shape = androidx.compose.foundation.shape.CircleShape, contentPadding = PaddingValues(0.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides Color.White) { content() }
+    }
+}
+
+/** Glossy pill with an icon and a label, used in place of Material's extended FAB. */
+@Composable
+fun GlossyExtendedFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = true, icon: @Composable () -> Unit, text: @Composable () -> Unit) {
+    GlossyButton(onClick = onClick, modifier = modifier.height(58.dp), contentPadding = PaddingValues(start = 18.dp, end = 22.dp)) {
+        icon()
+        if (expanded) { androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp)); text() }
+    }
+}
+

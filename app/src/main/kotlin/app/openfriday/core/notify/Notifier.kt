@@ -92,7 +92,7 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
     ) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val builder = NotificationCompat.Builder(context, channelId(context, channel))
-            .setSmallIcon(R.drawable.ic_add_expense)
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText ?: text))

@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
+    <!-- Status bar icon: Friday's "oF" wave mark in one colour (the system tints it). -->
+    <group android:translateX="-26" android:translateY="-24">
+        <group android:pivotX="56" android:pivotY="54" android:scaleX="1.18" android:scaleY="1.18" android:translateX="-2">
+            <path android:pathData="M44.2,48.6 A10,10 0 1,0 47.07,65.07 C53,59 55,44 60,40 Q63,37 68,37 L82,37" android:strokeColor="#FFFFFFFF" android:strokeWidth="7.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+            <path android:pathData="M58.5,53 L74,53" android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+            <path android:pathData="M56.5,60.5 L65,71" android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+        </group>
+    </group>
+</vector>

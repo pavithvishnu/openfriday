@@ -252,7 +252,7 @@ class WakeWordService : Service() {
         val open = PendingIntent.getActivity(this, 1, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_assistant)
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle(question?.let { "“$it”" } ?: "Openfriday")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

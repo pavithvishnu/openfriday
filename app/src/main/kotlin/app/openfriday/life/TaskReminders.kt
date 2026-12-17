@@ -81,7 +81,7 @@ class TaskReminders @Inject constructor(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
-            .setSmallIcon(R.drawable.ic_add_expense)
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle(r.text)
             .setContentText("Reminder from Friday")
             .setContentIntent(open)

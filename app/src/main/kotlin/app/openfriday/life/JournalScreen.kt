@@ -145,7 +145,7 @@ class JournalPromptReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "journal").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
-            .setSmallIcon(R.drawable.ic_add_expense).setContentTitle(title).setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_friday).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
         NotificationManagerCompat.from(context).notify(65_002, n)
     }

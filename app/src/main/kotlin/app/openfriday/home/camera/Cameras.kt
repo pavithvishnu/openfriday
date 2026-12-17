@@ -121,7 +121,7 @@ class CameraMotionService : Service() {
     private fun ongoing(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Camera watch", NotificationManager.IMPORTANCE_MIN))
-        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_add_expense)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle("Watching cameras for motion").setOngoing(true).setSilent(true).build()
     }
 

@@ -520,15 +520,11 @@ private fun BillsWidget(nav: NavController, vm: TodayViewModel, modifier: Modifi
 private fun HomeWidget(nav: NavController, vm: TodayViewModel) {
     val devices by vm.devices.collectAsState()
     val scenes by vm.scenes.collectAsState()
-    Tile(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Home", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { nav.switchTab("home") }) { Text("All") }
-        }
-        Spacer(Modifier.height(6.dp))
+    // A teal colour tile like its neighbours; devices and scenes are translucent chips on it.
+    Tile(Modifier.fillMaxWidth(), title = "Home", color = TileColors.Teal, art = Icons.Outlined.Home, onClick = { nav.switchTab("home") }) {
         when {
-            !vm.homeConnected -> Text("Connect SmartThings on the Home tab to control your devices here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            devices.isEmpty() && scenes.isEmpty() -> Text("Star devices on the Home tab to pin them here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !vm.homeConnected -> Text("Connect SmartThings on the Home tab to control your devices here.", style = MaterialTheme.typography.bodyMedium)
+            devices.isEmpty() && scenes.isEmpty() -> Text("Star devices on the Home tab to pin them here.", style = MaterialTheme.typography.bodyMedium)
             else -> {
                 val cells: List<Any> = devices + scenes
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -552,8 +548,8 @@ private fun HomeCell(item: Any, vm: TodayViewModel, m: Modifier) {
         Surface(
             onClick = { vm.toggle(d) }, enabled = on != null, modifier = m,
             shape = RoundedCornerShape(20.dp),
-            color = if (on == true) TileColors.Sky else app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f),
-            contentColor = if (on == true) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = Color.White.copy(alpha = if (on == true) 0.34f else 0.14f),
+            contentColor = Color.White,
         ) {
             Column(Modifier.padding(14.dp)) {
                 Icon(Icons.Outlined.PowerSettingsNew, null, Modifier.size(20.dp))
@@ -565,9 +561,9 @@ private fun HomeCell(item: Any, vm: TodayViewModel, m: Modifier) {
     } else if (item is app.openfriday.core.db.SceneEntity) {
         val sc = item
         Surface(onClick = { vm.runScene(sc.id, sc.name) }, modifier = m, shape = RoundedCornerShape(20.dp),
-            color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
+            color = Color.White.copy(alpha = 0.14f), contentColor = Color.White) {
             Column(Modifier.padding(14.dp)) {
-                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp), tint = TileColors.Gold)
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp))
                 Spacer(Modifier.height(8.dp))
                 Text(sc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 Text("Scene", style = MaterialTheme.typography.labelSmall)

@@ -19,7 +19,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import app.openfriday.ui.common.GlossyFab as FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +75,9 @@ fun RemindersScreen(nav: NavController, vm: RemindersViewModel = hiltViewModel()
                     EmptyState("Add a medicine or habit reminder with +. Tap \"Taken\" on the notification, on your phone or watch, to log it.")
                 }
                 items(reminders, key = { it.id }) { r ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
+                    app.openfriday.ui.common.Tile(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             TextButton(onClick = { editing = r }, contentPadding = PaddingValues(0.dp)) {
                                 Text(r.title, style = MaterialTheme.typography.titleMedium)
@@ -88,6 +90,7 @@ fun RemindersScreen(nav: NavController, vm: RemindersViewModel = hiltViewModel()
                         }
                         Switch(r.enabled, { vm.toggle(r) })
                         IconButton(onClick = { vm.delete(r) }) { Icon(Icons.Outlined.Delete, "Delete") }
+                    }
                     }
                 }
             }

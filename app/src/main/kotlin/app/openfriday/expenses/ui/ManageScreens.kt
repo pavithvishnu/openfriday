@@ -30,7 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import app.openfriday.ui.common.GlossyFab as FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -184,7 +184,7 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
     }
 
     SubScaffold("Bills and subscriptions", onBack, fab = {
-        androidx.compose.material3.ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add bill") })
+        app.openfriday.ui.common.GlossyExtendedFab(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add bill") })
     }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),

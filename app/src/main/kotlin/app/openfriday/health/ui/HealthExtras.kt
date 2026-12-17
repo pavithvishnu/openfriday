@@ -162,7 +162,7 @@ class BedtimeReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "health").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
-            .setSmallIcon(R.drawable.ic_add_expense)
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle("Wind down for bed")
             .setContentText("Lights out at ${bed.format(timeFmt)} keeps your sleep on track. Screens off soon.")
             .setContentIntent(open).setAutoCancel(true).build()

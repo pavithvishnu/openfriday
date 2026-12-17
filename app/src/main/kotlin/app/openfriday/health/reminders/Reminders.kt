@@ -111,7 +111,7 @@ class ReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
-            .setSmallIcon(R.drawable.ic_add_expense)
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle(r.title)
             .setContentText(if (r.kind == "MEDICINE") "Time to take it" else "Reminder")
             .setContentIntent(open)
