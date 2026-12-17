@@ -68,7 +68,8 @@ private fun WatchApp(start: String, action: String?) {
         PhoneLink.requestSync(context)
     }
     SwipeDismissableNavHost(navController = nav, startDestination = start) {
-        composable("home") { HomeScreen(onAdd = { nav.navigate("add") }, onDevices = { nav.navigate("devices") }, onAsk = { nav.navigate("ask") }) }
+        composable("home") { HomeScreen(onAdd = { nav.navigate("add") }, onDevices = { nav.navigate("devices") }, onAsk = { nav.navigate("ask") }, onHabits = { nav.navigate("habits") }) }
+        composable("habits") { HabitsScreen() }
         composable("devices") { DevicesScreen() }
         composable("ask") { AskScreen() }
         composable("run") { RunScreen(action.orEmpty()) }
@@ -81,7 +82,7 @@ private fun WatchApp(start: String, action: String?) {
 }
 
 @Composable
-private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Unit) {
+private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Unit, onHabits: () -> Unit) {
     val s by SummaryStore.summary.collectAsState()
     val state = rememberScalingLazyListState()
     val context = LocalContext.current
@@ -91,6 +92,11 @@ private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Un
             item { ListHeader { Text("Openfriday") } }
             item { Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), label = { Text("Add expense") }) }
             item { FilledTonalButton(onClick = onAsk, modifier = Modifier.fillMaxWidth(), label = { Text("Ask") }, secondaryLabel = { Text("Speak a question") }) }
+            s?.habits?.takeIf { it.isNotEmpty() }?.let { hs ->
+                val due = hs.filter { it.dueToday }
+                item { FilledTonalButton(onClick = onHabits, modifier = Modifier.fillMaxWidth(), label = { Text("Habits") },
+                    secondaryLabel = { Text("${due.count { it.doneToday }} of ${due.size} today · 🔥 ${hs.maxOf { it.streak }}") }) }
+            }
             if (!s?.devices.isNullOrEmpty() || !s?.scenes.isNullOrEmpty()) {
                 item { FilledTonalButton(onClick = onDevices, modifier = Modifier.fillMaxWidth(), label = { Text("Home") }, secondaryLabel = { Text("Devices and scenes") }) }
             }

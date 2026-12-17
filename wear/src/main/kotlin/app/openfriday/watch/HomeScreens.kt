@@ -135,3 +135,32 @@ fun RunScreen(action: String) {
     }
 }
 
+
+/** Habits with streaks; tap to tick today (sent to the phone, which keeps the list). */
+@Composable
+fun HabitsScreen() {
+    val s by SummaryStore.summary.collectAsState()
+    val ack by SummaryStore.ack.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by rememberSaveable { mutableStateOf<String?>(null) }
+    val state = rememberScalingLazyListState()
+    LaunchedEffect(ack) { ack?.let { status = it; SummaryStore.ack.value = null; delay(1200); PhoneLink.requestSync(context) } }
+    ScreenScaffold(scrollState = state) { pad ->
+        ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth()) {
+            item { ListHeader { Text("Habits") } }
+            status?.let { item { Text(it, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) } }
+            s?.habits.orEmpty().forEach { h ->
+                item {
+                    SwitchButton(
+                        checked = h.doneToday,
+                        onCheckedChange = { status = "Sending…"; scope.launch { if (!PhoneLink.habit(context, h.id)) status = "Phone not reachable" } },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(h.name) },
+                        secondaryLabel = { Text(if (h.streak > 0) "🔥 ${h.streak} days" else if (h.dueToday) "Due today" else "Rest day") },
+                    )
+                }
+            }
+        }
+    }
+}

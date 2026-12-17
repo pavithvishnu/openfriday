@@ -24,6 +24,7 @@ class PhoneWearListenerService : WearableListenerService() {
     @Inject lateinit var sync: WatchSync
     @Inject lateinit var home: app.openfriday.home.data.HomeRepository
     @Inject lateinit var assistant: app.openfriday.assistant.AssistantEngine
+    @Inject lateinit var habits: app.openfriday.life.HabitStore
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -40,6 +41,13 @@ class PhoneWearListenerService : WearableListenerService() {
                 }
             }
             WearPaths.REQUEST_SYNC -> scope.launch { sync.push() }
+            WearPaths.HABIT_TOGGLE -> scope.launch {
+                val id = event.data.decodeToString().toLongOrNull() ?: return@launch
+                habits.toggle(id)
+                sync.push()
+                val h = habits.habits.value.firstOrNull { it.id == id } ?: return@launch
+                reply(event.sourceNodeId, WearPaths.ACK, if (h.doneToday()) "${h.name} done · 🔥 ${h.streak()}" else "${h.name} unticked")
+            }
             WearPaths.HOME_TOGGLE -> scope.launch {
                 val d = home.allDevices().firstOrNull { it.id == event.data.decodeToString() } ?: return@launch
                 val on = app.openfriday.home.Capabilities.isOn(home.status(d))

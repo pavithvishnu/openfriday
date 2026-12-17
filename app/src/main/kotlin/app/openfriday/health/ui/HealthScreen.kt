@@ -1,5 +1,9 @@
 package app.openfriday.health.ui
 
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Healing
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,6 +171,22 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                                     art = Icons.Outlined.FitnessCenter, onClick = { nav.navigate("fitness") }) { Text("Streaks and meal photos") }
                                 app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Lab reports", color = app.openfriday.ui.common.TileColors.Red,
                                     art = Icons.Outlined.Science, onClick = { nav.navigate("lab_reports") }) { Text("Sugar, cholesterol and more") }
+                            }
+                        }
+                        item {
+                            app.openfriday.ui.common.TileRow {
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Mood", color = app.openfriday.ui.common.TileColors.Purple,
+                                    art = Icons.Outlined.Mood, onClick = { nav.navigate("mood") }) { Text("Check in and see what helps") }
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Screen time", color = app.openfriday.ui.common.TileColors.Indigo,
+                                    art = Icons.Outlined.PhoneAndroid, onClick = { nav.navigate("screen_sleep") }) { Text("Phone use vs sleep") }
+                            }
+                        }
+                        item {
+                            app.openfriday.ui.common.TileRow {
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Symptoms", color = app.openfriday.ui.common.TileColors.Pink,
+                                    art = Icons.Outlined.Healing, onClick = { nav.navigate("symptoms") }) { Text("Symptoms and cycle") }
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Habits", color = app.openfriday.ui.common.TileColors.Orange,
+                                    art = Icons.Outlined.LocalFireDepartment, onClick = { nav.navigate("habits") }) { Text("Streaks, also on the watch") }
                             }
                         }
                         if (!background) item {

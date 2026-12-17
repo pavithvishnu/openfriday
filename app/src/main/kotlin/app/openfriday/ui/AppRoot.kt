@@ -139,6 +139,17 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("health") { HealthScreen(nav) }
             composable("reminders") { RemindersScreen(nav) }
             composable("fitness") { app.openfriday.health.ui.FitnessScreen(nav) }
+            composable("tax_planner") { app.openfriday.portfolio.ui.TaxPlannerScreen(nav) }
+            composable("portfolio_checks") { app.openfriday.portfolio.ui.PortfolioChecksScreen(nav) }
+            composable("fire") { app.openfriday.portfolio.ui.FireScreen(nav) }
+            composable("vehicles") { app.openfriday.life.VehiclesScreen(nav) }
+            composable("mood") { app.openfriday.health.ui.MoodScreen(nav) }
+            composable("screen_sleep") { app.openfriday.health.ui.ScreenSleepScreen(nav) }
+            composable("symptoms") { app.openfriday.health.ui.SymptomsScreen(nav) }
+            composable("habits") { app.openfriday.life.HabitsScreen(nav) }
+            composable("shopping") { app.openfriday.life.ShoppingScreen(nav) }
+            composable("warranties") { app.openfriday.life.WarrantyScreen(nav) }
+            composable("electricity") { app.openfriday.life.ElectricityScreen(nav) }
             composable("health_detail/{metric}") { app.openfriday.health.ui.HealthDetailScreen(nav, it.arguments?.getString("metric")) }
             composable("lab_reports") { app.openfriday.health.ui.LabReportsScreen(nav) }
             composable("inbox?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "todo" })) {

@@ -72,6 +72,12 @@ sealed interface Intent {
     data object Parcels : Intent
     data object Trips : Intent
     data class Phone(val kind: PhoneKind, val who: String? = null, val seconds: Int? = null, val time: java.time.LocalTime? = null) : Intent
+
+    // Lists, habits and check-ins
+    data class ShoppingAdd(val items: List<String>) : Intent
+    data object ShoppingShow : Intent
+    data class HabitDone(val name: String) : Intent
+    data class CheckIn(val mood: Int?, val energy: Int?) : Intent
 }
 
 object RuleParser {
@@ -104,6 +110,7 @@ object RuleParser {
     /** [assistantName] is the wake word, stripped from the start of the request. */
     /** Journal, parcels, trips and phone actions. Before the home rules, so "turn on the torch" isn't a SmartThings device. */
     private fun phoneOrJournal(t: String, now: java.time.LocalDateTime): Intent? {
+        lists(t)?.let { return it }
         Regex("""^(?:dear diary|journal(?: entry)?|diary|add to (?:my )?(?:journal|diary)|note (?:in|to) (?:my )?(?:journal|diary)|log (?:in|to) (?:my )?(?:journal|diary)|(?:write|put) (?:in|to) (?:my )?(?:journal|diary))(?: that)?[:,]?\s+(.{3,})$""").find(t)?.let { return Intent.JournalAdd(it.groupValues[1].trim()) }
         if (Regex("""^(?:read|show|summari[sz]e|open)\s+(?:me\s+)?(?:my\s+)?(?:journal|diary)|^(?:my\s+)?(?:journal|diary)(?:\s+summary)?$|^how was my week in my journal|^weekly journal""").containsMatchIn(t)) return Intent.JournalSummary
         if (Regex("""\b(?:where(?:'s| is| are)|track|status of|when (?:will|does|is)|any)\b.*\b(?:package|parcel|order|delivery|deliveries|shipment|courier)s?\b|^(?:my\s+)?(?:packages|parcels|deliveries|orders)$""").containsMatchIn(t) &&
@@ -135,6 +142,28 @@ object RuleParser {
         Regex("""^(?:call|phone|dial|ring|video call)\s+(.+?)(?:\s+(?:now|please|on speaker|on mobile|on whatsapp))?$""").find(t)?.let { m ->
             val who = m.groupValues[1].removePrefix("my ").trim()
             if (who.isNotEmpty() && who !in setOf("it a day", "me", "back")) return Intent.Phone(PhoneKind.CALL, who = who)
+        }
+        return null
+    }
+
+    /** "Add milk, eggs and bread to my shopping list", "what's on my shopping list", "I did yoga", "mood 4 energy 3". */
+    private fun lists(t: String): Intent? {
+        val list = """(?:shopping|grocery|groceries|grocery shopping)(?: list)?"""
+        Regex("""^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+|the\s+)?$list$""").find(t)?.let { return Intent.ShoppingAdd(ShoppingText.split(it.groupValues[1])) }
+        Regex("""^(?:$list)[:,]?\s+(?:add\s+)?(.+)$""").find(t)?.takeIf { !it.groupValues[1].startsWith("list") }?.let { m ->
+            if (!Regex("""^(?:show|what|read)""").containsMatchIn(m.groupValues[1])) return Intent.ShoppingAdd(ShoppingText.split(m.groupValues[1]))
+        }
+        Regex("""^(?:we|i)(?:'re| are)? (?:need to buy|need|out of|ran out of|running out of)\s+(?!to\b|a break|help|some rest|sleep|money)(.+)$""").find(t)?.let { return Intent.ShoppingAdd(ShoppingText.split(it.groupValues[1])) }
+        if (Regex("""^(?:what(?:'s| is) on|show|read|open)\s+(?:me\s+)?(?:my\s+|the\s+)?$list|^(?:my\s+)?$list$""").containsMatchIn(t)) return Intent.ShoppingShow
+        Regex("""^(?:mark|tick|check off|log)\s+(?:my\s+)?(.+?)\s+(?:as\s+)?(?:done|complete|completed)(?: today)?$|^i\s+(?:did|finished|completed)\s+(?:my\s+)?(.+?)(?: today)?$""").find(t)?.let { m ->
+            val name = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.trim() ?: return@let
+            return Intent.HabitDone(name)
+        }
+        Regex("""^(?:check[ -]?in[:,]?\s+)?mood\s+(\d)(?:\s*(?:/\s*5|out of 5))?(?:,?\s*(?:and\s+)?energy\s+(\d))?""").find(t)?.let { m ->
+            return Intent.CheckIn(m.groupValues[1].toIntOrNull()?.coerceIn(1, 5), m.groupValues[2].toIntOrNull()?.coerceIn(1, 5))
+        }
+        Regex("""^energy\s+(\d)(?:,?\s*(?:and\s+)?mood\s+(\d))?""").find(t)?.let { m ->
+            return Intent.CheckIn(m.groupValues[2].toIntOrNull()?.coerceIn(1, 5), m.groupValues[1].toIntOrNull()?.coerceIn(1, 5))
         }
         return null
     }

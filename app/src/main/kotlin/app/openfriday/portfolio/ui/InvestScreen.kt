@@ -25,6 +25,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.BeachAccess
+import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.openfriday.ui.common.GlossyExtendedFab as ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -370,9 +374,14 @@ private fun InvestShortcuts(nav: NavController) {
         Triple("Tax", Icons.Outlined.Receipt, app.openfriday.ui.common.TileColors.Orange) to "tax",
         Triple("Loans", Icons.Outlined.AccountBalance, app.openfriday.ui.common.TileColors.Red) to "loans",
         Triple("Alerts", Icons.Outlined.NotificationsActive, app.openfriday.ui.common.TileColors.Sky) to "alerts",
+        Triple("Save tax", Icons.Outlined.Savings, app.openfriday.ui.common.TileColors.Teal) to "tax_planner",
+        Triple("Checks", Icons.Outlined.FactCheck, app.openfriday.ui.common.TileColors.Purple) to "portfolio_checks",
+        Triple("FIRE", Icons.Outlined.BeachAccess, app.openfriday.ui.common.TileColors.Gold) to "fire",
+        Triple("History", Icons.Outlined.ShowChart, app.openfriday.ui.common.TileColors.Blue) to "networth_history",
     )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { items.chunked(4).forEach { row ->
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.forEach { (t, route) ->
+        row.forEach { (t, route) ->
             val (label, icon, c) = t
             androidx.compose.material3.Surface(onClick = { nav.navigate(route) }, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(22.dp), color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
@@ -386,4 +395,5 @@ private fun InvestShortcuts(nav: NavController) {
             }
         }
     }
+    } }
 }

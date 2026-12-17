@@ -71,6 +71,9 @@ class AssistantEngine @Inject constructor(
     private val inbox: app.openfriday.life.SmartInbox,
     private val journal: app.openfriday.life.JournalStore,
     private val phone: PhoneActions,
+    private val shopping: app.openfriday.life.ShoppingStore,
+    private val habits: app.openfriday.life.HabitStore,
+    private val watchSync: dagger.Lazy<app.openfriday.wear.WatchSync>,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -374,6 +377,25 @@ class AssistantEngine @Inject constructor(
             val open = lifeDao.openReminders()
             if (open.isEmpty()) Reply("You have no reminders set.", route = "my_reminders")
             else Reply(open.take(8).joinToString("\n") { "${whenLabel(it.at)}: ${it.text}" }, route = "my_reminders")
+        }
+        is Intent.ShoppingAdd -> {
+            val added = shopping.add(intent.items)
+            Reply(if (added.isEmpty()) "That's already on your shopping list." else "Added ${added.joinToString(", ") { it.lowercase() }} to your shopping list.", route = "shopping")
+        }
+        is Intent.ShoppingShow -> {
+            val open = shopping.items.value.filter { !it.done }
+            Reply(if (open.isEmpty()) "Your shopping list is empty." else "On your list: ${open.joinToString(", ") { it.text.lowercase() }}.", route = "shopping")
+        }
+        is Intent.HabitDone -> {
+            val h = habits.markDone(intent.name)
+            if (h != null) runCatching { watchSync.get().push() }
+            Reply(h?.let { "Nice. ${it.name} done" + (it.streak().takeIf { s -> s > 1 }?.let { s -> ", $s days in a row" } ?: "") + "." }
+                ?: "I don't have a habit called ${intent.name}. Add it on the Habits page.", route = "habits")
+        }
+        is Intent.CheckIn -> {
+            intent.mood?.let { healthDao.insertLog(app.openfriday.core.db.HealthLogEntity(type = "MOOD", value = it.toDouble())) }
+            intent.energy?.let { healthDao.insertLog(app.openfriday.core.db.HealthLogEntity(type = "ENERGY", value = it.toDouble())) }
+            Reply("Checked in: " + listOfNotNull(intent.mood?.let { "mood $it" }, intent.energy?.let { "energy $it" }).joinToString(", ") + ".", route = "mood")
         }
         is Intent.JournalAdd -> { journal.add(intent.text); Reply("Saved to your journal.", route = "journal") }
         is Intent.JournalSummary -> Reply(journal.thisWeek()?.let { app.openfriday.assistant.Journal.spoken(it) } ?: "No journal notes this week yet. Say \"journal\" and then how your day went.", route = "journal")

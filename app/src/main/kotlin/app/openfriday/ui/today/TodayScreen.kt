@@ -1,5 +1,12 @@
 package app.openfriday.ui.today
 
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Mood
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.MoreVert
@@ -278,6 +285,12 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                     app.openfriday.ui.common.Shortcut("Workouts", Icons.Outlined.FitnessCenter, TileColors.Orange) { nav.navigate("fitness") },
                     app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
                     app.openfriday.ui.common.Shortcut("Splits", Icons.Outlined.Group, TileColors.Sky) { nav.navigate("splits") },
+                    app.openfriday.ui.common.Shortcut("Habits", Icons.Outlined.LocalFireDepartment, TileColors.Orange) { nav.navigate("habits") },
+                    app.openfriday.ui.common.Shortcut("Shopping", Icons.Outlined.ShoppingCart, TileColors.Green) { nav.navigate("shopping") },
+                    app.openfriday.ui.common.Shortcut("Warranties", Icons.Outlined.VerifiedUser, TileColors.Indigo) { nav.navigate("warranties") },
+                    app.openfriday.ui.common.Shortcut("Vehicles", Icons.Outlined.DirectionsCar, TileColors.Teal) { nav.navigate("vehicles") },
+                    app.openfriday.ui.common.Shortcut("Electricity", Icons.Outlined.Bolt, TileColors.Gold) { nav.navigate("electricity") },
+                    app.openfriday.ui.common.Shortcut("Mood", Icons.Outlined.Mood, TileColors.Purple) { nav.navigate("mood") },
                 ),
             )
             val bills by vm.billsDue.collectAsState()

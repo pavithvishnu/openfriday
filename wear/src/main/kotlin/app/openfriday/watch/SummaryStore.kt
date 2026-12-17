@@ -86,4 +86,5 @@ object PhoneLink {
     suspend fun scene(context: Context, sceneId: String) = send(context, WearPaths.HOME_SCENE, sceneId.toByteArray())
 
     suspend fun ask(context: Context, question: String) = send(context, WearPaths.ASK, question.toByteArray())
+    suspend fun habit(context: Context, id: Long) = send(context, WearPaths.HABIT_TOGGLE, id.toString().toByteArray())
 }

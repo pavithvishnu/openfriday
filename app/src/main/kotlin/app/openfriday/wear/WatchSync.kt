@@ -38,6 +38,7 @@ class WatchSync @Inject constructor(
     private val calendar: app.openfriday.life.CalendarRepository,
     private val life: app.openfriday.core.db.LifeDao,
     private val renewals: dagger.Lazy<app.openfriday.life.Renewals>,
+    private val habitStore: app.openfriday.life.HabitStore,
 ) {
     /** Events and reminders in the next 24 hours, then renewals due within a week. */
     private suspend fun upNext(now: Long): List<String> {
@@ -82,6 +83,7 @@ class WatchSync @Inject constructor(
             },
             scenes = home.allScenes().sortedByDescending { it.favourite }.take(4).map { app.openfriday.wearproto.WatchScene(it.id, it.name) },
             upNext = runCatching { upNext(now) }.getOrDefault(emptyList()),
+            habits = habitStore.habits.value.take(8).map { app.openfriday.wearproto.WatchHabit(it.id, it.name, it.streak(), it.doneToday(), it.dueToday()) },
             categories = categories.all().filter { it.isSpending && it.parentId == null }.take(12).map { WatchCategory(it.id, it.name) },
         )
     }
