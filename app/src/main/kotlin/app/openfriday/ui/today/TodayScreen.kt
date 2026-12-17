@@ -363,19 +363,49 @@ private fun BriefWidget(vm: TodayViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        b.lines.forEach { line ->
+        // One swipeable card per item, with page dots, so the brief stays the same size however much it says.
+        val pager = androidx.compose.foundation.pager.rememberPagerState { b.lines.size }
+        var open by remember { mutableStateOf<String?>(null) }
+        androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth()) { i ->
+            val line = b.lines[i]
             val (icon, tint) = briefIcon(line, scheme)
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(11.dp)).background(tint), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Tile(Modifier.fillMaxWidth().height(172.dp), title = briefTitle(line), color = tint, art = icon, onClick = { open = line }) {
+                Text(briefBody(line), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            repeat(b.lines.size) { i ->
+                val on = pager.currentPage == i
+                Box(Modifier.padding(horizontal = 3.dp).height(7.dp).width(if (on) 18.dp else 7.dp).clip(CircleShape)
+                    .background(if (on) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f)))
+            }
+        }
+        open?.let { line ->
+            androidx.compose.material3.AlertDialog(onDismissRequest = { open = null }, title = { Text(briefTitle(line)) }, text = { Text(briefBody(line)) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { open = null }) { Text("Close") } })
         }
     }
 }
+
+/** "News: …" → "News"; lines without a label get one from their topic. */
+private fun briefTitle(line: String): String {
+    val l = line.lowercase()
+    Regex("""^([A-Za-z ]{3,16}):\s""").find(line)?.let { return it.groupValues[1].trim() }
+    return when {
+        l.startsWith("weather") -> "Weather"
+        l.startsWith("calendar") -> "Calendar"
+        l.startsWith("yesterday") -> "Yesterday"
+        l.startsWith("this month") || "budget" in l -> "Budget"
+        l.startsWith("slept") || "sleep" in l -> "Sleep"
+        l.startsWith("net worth") -> "Net worth"
+        "due" in l || "bill" in l || "renewal" in l -> "Due soon"
+        else -> "Good to know"
+    }
+}
+
+private fun briefBody(line: String): String =
+    Regex("""^(News|Balances|Today|Calendar):\s""").find(line)?.let { line.substring(it.range.last + 1).replaceFirstChar { c -> c.uppercase() } } ?: line
 
 private fun briefIcon(line: String, scheme: androidx.compose.material3.ColorScheme): Pair<ImageVector, Color> {
     val l = line.lowercase()
