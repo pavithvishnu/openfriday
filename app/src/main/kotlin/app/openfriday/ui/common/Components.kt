@@ -112,7 +112,8 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it },
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = CardDefaults.cardColors(containerColor = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f)),
     ) {
         Column(Modifier.padding(20.dp)) {
             if (title != null) {

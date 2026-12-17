@@ -115,7 +115,7 @@ fun GmailAlertsScreen(onBack: () -> Unit, vm: GmailAlertsViewModel = hiltViewMod
             // Hide an old "cancelled" note: stopped runs now resume where they left off.
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f))) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         when {

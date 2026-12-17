@@ -306,7 +306,7 @@ private fun DeviceTile(d: DeviceEntity, vm: HomeViewModel, modifier: Modifier, o
     val offline = d.online == false
     val on = Capabilities.isOn(s).takeUnless { offline }
     val scheme = MaterialTheme.colorScheme
-    val bg = when { offline -> scheme.surfaceContainerLow; on == true -> app.openfriday.ui.common.TileColors.Sky; else -> scheme.surfaceContainer }
+    val bg = when { offline -> app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f).copy(alpha = 0.4f); on == true -> app.openfriday.ui.common.TileColors.Sky; else -> app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f) }
     val fg = if (on == true) Color.White else scheme.onSurface
     Card(
         modifier = modifier.height(116.dp).combinedClickable(onClick = onOpen, onLongClick = { vm.toggleFavourite(d) }),

@@ -555,7 +555,7 @@ private fun HomeCell(item: Any, vm: TodayViewModel, m: Modifier) {
         Surface(
             onClick = { vm.toggle(d) }, enabled = on != null, modifier = m,
             shape = RoundedCornerShape(20.dp),
-            color = if (on == true) TileColors.Sky else MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = if (on == true) TileColors.Sky else app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f),
             contentColor = if (on == true) Color.White else MaterialTheme.colorScheme.onSurface,
         ) {
             Column(Modifier.padding(14.dp)) {
@@ -568,7 +568,7 @@ private fun HomeCell(item: Any, vm: TodayViewModel, m: Modifier) {
     } else if (item is app.openfriday.core.db.SceneEntity) {
         val sc = item
         Surface(onClick = { vm.runScene(sc.id, sc.name) }, modifier = m, shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
             Column(Modifier.padding(14.dp)) {
                 Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp), tint = TileColors.Gold)
                 Spacer(Modifier.height(8.dp))

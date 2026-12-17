@@ -214,7 +214,7 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
                 }
             }
             item {
-                androidx.compose.material3.Surface(onClick = onRenewals, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = scheme.surfaceContainer) {
+                androidx.compose.material3.Surface(onClick = onRenewals, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         BillIcon(Icons.Outlined.Shield, scheme.tertiary)
                         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
@@ -311,7 +311,7 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
     val dueColor = when { !b.active -> scheme.outline; days < 0 -> scheme.error; days <= 3 -> androidx.compose.ui.graphics.Color(0xFFFFB74D); else -> scheme.onSurfaceVariant }
     androidx.compose.material3.Card(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)),
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
