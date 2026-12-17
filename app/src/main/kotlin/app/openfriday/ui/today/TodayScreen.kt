@@ -242,23 +242,27 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                    Text(LocalDate.now().format(dayFormat).uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(if (name.isBlank()) greeting else "$greeting, $name", style = MaterialTheme.typography.headlineMedium)
-                }
+            // Samsung Health-style header: a slim row with the date and small round icon buttons, the greeting on its own line.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Text(LocalDate.now().format(dayFormat).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 val hidden = s?.hideAmounts == true
-                IconButton(onClick = vm::toggleHide) { Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts") }
-                IconButton(onClick = { customise = true }) { Icon(Icons.Outlined.Tune, "Customise this page") }
-                IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
+                HeaderButton(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts", vm::toggleHide)
+                HeaderButton(Icons.Outlined.Tune, "Customise this page") { customise = true }
+                HeaderButton(Icons.Outlined.Settings, "Settings") { nav.navigate("settings") }
             }
+            Text(if (name.isBlank()) greeting else "$greeting, ${name.split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }}",
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             app.openfriday.ui.common.ShortcutRail(
                 listOf(
-                    app.openfriday.ui.common.Shortcut("Documents", Icons.Outlined.Description, TileColors.Indigo) { nav.navigate("documents") },
+                    app.openfriday.ui.common.Shortcut("Expense", Icons.Outlined.Add, TileColors.Blue) { nav.navigate("add") },
+                    app.openfriday.ui.common.Shortcut("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") },
+                    app.openfriday.ui.common.Shortcut("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") },
+                    app.openfriday.ui.common.Shortcut("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") },
+                    app.openfriday.ui.common.Shortcut("Docs", Icons.Outlined.Description, TileColors.Indigo) { nav.navigate("documents") },
                     app.openfriday.ui.common.Shortcut("Places", Icons.Outlined.Place, TileColors.Teal) { nav.navigate("places") },
                     app.openfriday.ui.common.Shortcut("Inbox", Icons.Outlined.Inbox, TileColors.Blue) { nav.navigate("inbox") },
                     app.openfriday.ui.common.Shortcut("Journal", Icons.Outlined.AutoStories, TileColors.Pink) { nav.navigate("journal") },
-                    app.openfriday.ui.common.Shortcut("Reminders", Icons.Outlined.EventNote, TileColors.Green) { nav.navigate("my_reminders") },
+                    app.openfriday.ui.common.Shortcut("Reminders", Icons.Outlined.EventNote, TileColors.Purple) { nav.navigate("my_reminders") },
                     app.openfriday.ui.common.Shortcut("Renewals", Icons.Outlined.Shield, TileColors.Gold) { nav.navigate("renewals") },
                     app.openfriday.ui.common.Shortcut("Workouts", Icons.Outlined.FitnessCenter, TileColors.Orange) { nav.navigate("fitness") },
                     app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
@@ -316,13 +320,11 @@ private fun QuickActions(nav: NavController, vm: TodayViewModel) {
     val scenes by vm.scenes.collectAsState()
     val message by vm.homeMessage.collectAsState()
     Column {
-        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Action("Expense", Icons.Outlined.Add, TileColors.Blue) { nav.navigate("add") } }
-            item { Action("Ask Friday", Icons.Filled.AutoAwesome, TileColors.Purple) { openAssistant(true) } }
-            item { Action("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") } }
-            item { Action("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") } }
-            item { Action("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") } }
-            scenes.firstOrNull { it.favourite }?.let { sc -> item { Action(sc.name, Icons.Outlined.PlayArrow, TileColors.Gold) { vm.runScene(sc.id, sc.name) } } }
+        // Expense, reminder, scan and bills now live in the shortcuts row at the top; this card keeps your favourite scene.
+        scenes.firstOrNull { it.favourite }?.let { sc ->
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Action(sc.name, Icons.Outlined.PlayArrow, TileColors.Gold) { vm.runScene(sc.id, sc.name) } }
+            }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
     }
@@ -673,4 +675,12 @@ private fun CustomiseSheet(current: List<TodayWidget>, onChange: (List<TodayWidg
             TextButton(onClick = onDone) { Text("Done") }
         }
     }
+}
+
+
+@Composable
+private fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val dark = with(app.openfriday.ui.common.TileColors) { MaterialTheme.colorScheme.onSurface.red > 0.5f }
+    Box(Modifier.padding(start = 8.dp).size(42.dp).clip(CircleShape).background(app.openfriday.ui.common.glass(dark)).clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(21.dp)) }
 }

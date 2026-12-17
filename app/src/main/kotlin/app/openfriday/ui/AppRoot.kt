@@ -193,7 +193,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
         if (settings.onboardingDone && tabs.any { it.route == current }) {
             AssistantButton(
                 onOpen = { voice -> assistant = voice },
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             )
         }
       }

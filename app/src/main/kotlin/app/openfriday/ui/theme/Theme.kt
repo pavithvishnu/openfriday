@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF3D6FF2), secondary = Color(0xFFB8860B), tertiary = Color(0xFF8E4FD0),
+    primary = Color(0xFF2F6BF0), onPrimary = Color.White, secondary = Color(0xFFB8860B), tertiary = Color(0xFF8E4FD0),
     background = Color(0xFFF3F4F8), surface = Color(0xFFF3F4F8),
     surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFAFAFD), surfaceContainer = Color(0xFFFFFFFF),
     surfaceContainerHigh = Color(0xFFECEEF4), surfaceContainerHighest = Color(0xFFE3E6EE),
@@ -20,13 +20,13 @@ private val Light = lightColorScheme(
 
 /** Deep, near-black navy with lifted cards, so the colour tiles stand out (Samsung Health-like). */
 private val Dark = darkColorScheme(
-    primary = Color(0xFF8AB0FF), onPrimary = Color(0xFF0A1A44), primaryContainer = Color(0xFF2A4BB8), onPrimaryContainer = Color(0xFFE3EAFF),
+    primary = Color(0xFF3D7BFF), onPrimary = Color.White, primaryContainer = Color(0xFF2A4BB8), onPrimaryContainer = Color(0xFFE3EAFF),
     secondary = Color(0xFFFFC857), tertiary = Color(0xFFC59BFF), tertiaryContainer = Color(0xFF5B3A9A), onTertiaryContainer = Color(0xFFF1E6FF),
-    secondaryContainer = Color(0xFF2D3446), onSecondaryContainer = Color(0xFFE6EAF5),
+    secondaryContainer = Color(0x29FFFFFF), onSecondaryContainer = Color(0xFFF1F3F8),
     background = Color(0xFF0B0E14), surface = Color(0xFF0B0E14),
     surfaceContainerLowest = Color(0xFF07090D), surfaceContainerLow = Color(0xFF12151C), surfaceContainer = Color(0xFF181C24),
     surfaceContainerHigh = Color(0xFF20252F), surfaceContainerHighest = Color(0xFF2A303C),
-    onSurface = Color(0xFFF1F3F8), onSurfaceVariant = Color(0xFFA9B1C2), outline = Color(0xFF5A6273), outlineVariant = Color(0xFF2E3441),
+    onSurface = Color(0xFFF1F3F8), onSurfaceVariant = Color(0xFFB4BCCC), outline = Color(0x40FFFFFF), outlineVariant = Color(0x22FFFFFF),
 )
 
 /** Material 3 with the wallpaper colours (One UI supports dynamic colour). */
@@ -46,7 +46,8 @@ fun OpenfridayTheme(
     // Wallpaper colours tint the accents only; backgrounds and cards keep the deep neutral look.
     val scheme = if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val d = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        base.copy(primary = d.primary, onPrimary = d.onPrimary, primaryContainer = d.primaryContainer, onPrimaryContainer = d.onPrimaryContainer)
+        // Buttons keep Friday's vivid blue on the glossy backdrop; the wallpaper only tints the softer accents.
+        base.copy(tertiary = d.primary, tertiaryContainer = d.primaryContainer, onTertiaryContainer = d.onPrimaryContainer)
     } else base
     // Screens are clear so the app-wide glossy backdrop (ui/common/Backdrop) shows through; dialogs and sheets keep solid containers.
     MaterialTheme(colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent), typography = AppTypography, content = content)

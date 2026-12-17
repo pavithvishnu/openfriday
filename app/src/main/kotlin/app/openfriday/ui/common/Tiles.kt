@@ -134,9 +134,9 @@ fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.10f else 0.6f))) {
         LazyRow(Modifier.padding(vertical = 10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             itemsIndexed(items) { _, it ->
-                Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = it.onClick).padding(horizontal = 6.dp, vertical = 4.dp).width(64.dp),
+                Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = it.onClick).padding(horizontal = 2.dp, vertical = 4.dp).width(60.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(it.color.lift(0.2f), it.color.dim(0.1f)))), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(it.color.lift(0.2f), it.color.dim(0.1f)))), contentAlignment = Alignment.Center) {
                         Icon(it.icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
                     }
                     Text(it.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))

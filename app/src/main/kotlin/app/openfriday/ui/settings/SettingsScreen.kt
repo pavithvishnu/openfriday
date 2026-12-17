@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.Palette
@@ -282,7 +283,8 @@ private fun SettingsHome(nav: NavController) {
         listOf(SettingsSection.BRIEFS, SettingsSection.ALERTS),
         listOf(SettingsSection.SOURCES, SettingsSection.ASSISTANT),
         listOf(SettingsSection.DATA),
-    ).forEach { group ->
+    ).forEachIndexed { gi, group ->
+        if (gi > 0) androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
         app.openfriday.ui.common.Group {
             group.forEach { sec ->
                 ListItem(
