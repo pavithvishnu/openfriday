@@ -172,18 +172,22 @@ private fun greeting(name: String, me: String) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    // Glossy round button in Friday's purple to blue, matching the tiles.
-    Surface(
-        shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 10.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.30f)),
-        modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
-    ) {
-        Box(
-            Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(app.openfriday.ui.common.TileColors.Purple, app.openfriday.ui.common.TileColors.Blue))),
-            contentAlignment = Alignment.Center,
+    // Friday's oF logo on the logo's navy, with a blue to cyan ring and a soft orange glow.
+    val C = androidx.compose.ui.graphics.Color
+    Box(modifier.size(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(C(0xFFF0442E).copy(alpha = 0.30f), C.Transparent)), CircleShape))
+        Surface(
+            shape = CircleShape, color = C.Transparent, shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(2.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(C(0xFF2F5BEA), C(0xFF2E9BF0), C(0xFF2FD4F5)))),
+            modifier = Modifier.size(50.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
         ) {
-            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
-            Icon(Icons.Filled.AutoAwesome, "Assistant (hold to talk)", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(23.dp))
+            Box(
+                Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C(0xFF1A2D4A), C(0xFF0B1424)))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to C.White.copy(alpha = 0.14f), 0.5f to C.Transparent)))
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.ic_logo_mark), "Assistant (hold to talk)", Modifier.size(38.dp))
+            }
         }
     }
 }
