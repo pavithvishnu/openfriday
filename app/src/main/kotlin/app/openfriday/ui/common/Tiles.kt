@@ -88,12 +88,16 @@ fun Tile(
     ) {
         Box(Modifier.background(fill, shape)) {
             if (color != null) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent), shape))
-            if (art != null && color != null) TileArt(art, Modifier.align(Alignment.TopEnd))
-            Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                if (title != null) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, color = fg.copy(alpha = if (color != null) 0.92f else 0.85f),
-                        fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = if (art != null && color != null) 64.dp else 0.dp))
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+            if (art != null && color != null) TileArt(Modifier.align(Alignment.TopEnd))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+                val icon = if (color != null) art else null
+                if (title != null || icon != null) {
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(title ?: "", style = MaterialTheme.typography.titleSmall, color = fg.copy(alpha = if (color != null) 0.92f else 0.85f),
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (icon != null) TileIcon(icon)
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
                 }
                 content()
             }
@@ -148,19 +152,23 @@ fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
 
 /** Concentric rings with a bright icon in the middle: Friday's own corner artwork for colour tiles. */
 @Composable
-private fun TileArt(icon: ImageVector, modifier: Modifier) {
-    Box(modifier.size(124.dp).offset(x = 22.dp, y = (-18).dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            listOf(0.98f, 0.76f, 0.54f).forEachIndexed { i, r ->
-                drawCircle(Color.White.copy(alpha = 0.07f + i * 0.03f), radius = size.minDimension / 2 * r)
-            }
+private fun TileArt(modifier: Modifier) {
+    // Faint rings tucked into the corner, mostly outside the tile, so they never sit under text.
+    Canvas(modifier.size(120.dp).offset(x = 48.dp, y = (-48).dp)) {
+        listOf(0.98f, 0.72f, 0.46f).forEachIndexed { i, r ->
+            drawCircle(Color.White.copy(alpha = 0.05f + i * 0.025f), radius = size.minDimension / 2 * r)
         }
-        Box(
-            Modifier.size(46.dp).clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.18f)))),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(26.dp), tint = Color.White) }
     }
+}
+
+/** Small glossy icon disc that sits at the end of a colour tile's title row. */
+@Composable
+private fun TileIcon(icon: ImageVector) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.16f)))),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(19.dp), tint = Color.White) }
 }
 
 /** Two tiles side by side with equal height. */

@@ -172,11 +172,19 @@ private fun greeting(name: String, me: String) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
+    // Glossy round button in Friday's purple to blue, matching the tiles.
     Surface(
-        shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, shadowElevation = 6.dp,
-        modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
+        shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 10.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.30f)),
+        modifier = modifier.size(64.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
     ) {
-        Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.AutoAwesome, "Assistant (hold to talk)", tint = MaterialTheme.colorScheme.onTertiaryContainer) }
+        Box(
+            Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(app.openfriday.ui.common.TileColors.Purple, app.openfriday.ui.common.TileColors.Blue))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
+            Icon(Icons.Filled.AutoAwesome, "Assistant (hold to talk)", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(28.dp))
+        }
     }
 }
 

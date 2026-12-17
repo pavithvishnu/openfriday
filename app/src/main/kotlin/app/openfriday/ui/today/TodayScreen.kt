@@ -351,36 +351,33 @@ private fun BriefWidget(vm: TodayViewModel) {
     if (b.lines.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val hour = LocalTime.now().hour
-    Tile(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(TileColors.Purple, TileColors.Blue))),
-                contentAlignment = Alignment.Center,
-            ) { Icon(if (hour in 4..16) Icons.Outlined.WbSunny else Icons.Outlined.Bedtime, null, Modifier.size(22.dp), tint = Color.White) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (hour < 12) "Morning brief" else "Your day so far", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("${b.lines.size} things to know", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-            }
+    // Header sits straight on the backdrop; the swipe cards are the only cards, so there is no card inside a card.
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (hour in 4..16) Icons.Outlined.WbSunny else Icons.Outlined.Bedtime, null, Modifier.size(20.dp), tint = TileColors.Gold)
+            Spacer(Modifier.width(8.dp))
+            Text(if (hour < 12) "Morning brief" else "Your day so far", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("${b.lines.size} things", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         // One swipeable card per item, with page dots, so the brief stays the same size however much it says.
         val pager = androidx.compose.foundation.pager.rememberPagerState { b.lines.size }
         var open by remember { mutableStateOf<String?>(null) }
         androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth()) { i ->
             val line = b.lines[i]
             val (icon, tint) = briefIcon(line, scheme)
-            Tile(Modifier.fillMaxWidth().height(172.dp), title = briefTitle(line), color = tint, art = icon, onClick = { open = line }) {
-                Text(briefBody(line), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Tile(Modifier.fillMaxWidth().height(128.dp), title = briefTitle(line), color = tint, art = icon, onClick = { open = line }) {
+                Text(briefBody(line), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            repeat(b.lines.size) { i ->
-                val on = pager.currentPage == i
-                Box(Modifier.padding(horizontal = 3.dp).height(7.dp).width(if (on) 18.dp else 7.dp).clip(CircleShape)
-                    .background(if (on) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f)))
+        if (b.lines.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                repeat(b.lines.size) { i ->
+                    val on = pager.currentPage == i
+                    Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 16.dp else 6.dp).clip(CircleShape)
+                        .background(if (on) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f)))
+                }
             }
         }
         open?.let { line ->

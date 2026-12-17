@@ -106,7 +106,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
     app.openfriday.ui.common.Backdrop()
     Scaffold(
         bottomBar = {
-            if (tabs.any { it.route == current }) FloatingTabBar(current) { nav.switchTab(it) }
+            if (tabs.any { it.route == current }) FloatingTabBar(current, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
         },
     ) { padding ->
       Box(Modifier.fillMaxSize()) {
@@ -190,12 +190,6 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("search") { SearchScreen(nav) }
         }
        }
-        if (settings.onboardingDone && tabs.any { it.route == current }) {
-            AssistantButton(
-                onOpen = { voice -> assistant = voice },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
-            )
-        }
       }
     }
 
@@ -223,18 +217,19 @@ val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Bool
 
 /** Floating pill tab bar: icons only, a soft pill slides behind the selected tab. */
 @Composable
-private fun FloatingTabBar(current: String?, onSelect: (String) -> Unit) {
+private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, onSelect: (String) -> Unit) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+    // The pill and Friday's round button sit side by side, so nothing floats over the screen's content.
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = if ((scheme.onSurface.red + scheme.onSurface.green + scheme.onSurface.blue) > 1.5f) androidx.compose.ui.graphics.Color(0xFF2A2440).copy(alpha = 0.92f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.92f),
             border = androidx.compose.foundation.BorderStroke(1.dp, if ((scheme.onSurface.red + scheme.onSurface.green + scheme.onSurface.blue) > 1.5f) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color(0x14111827)),
             shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth().height(68.dp),
+            modifier = Modifier.weight(1f).height(64.dp),
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -260,6 +255,10 @@ private fun FloatingTabBar(current: String?, onSelect: (String) -> Unit) {
                     }
                 }
             }
+        }
+        if (onAssistant != null) {
+            androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            AssistantButton(onOpen = onAssistant)
         }
     }
 }

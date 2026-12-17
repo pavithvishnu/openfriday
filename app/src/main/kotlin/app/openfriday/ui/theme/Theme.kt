@@ -54,6 +54,18 @@ fun OpenfridayTheme(
         base.copy(tertiary = d.primary)
     } else base
     // Screens are clear so the app-wide glossy backdrop (ui/common/Backdrop) shows through; dialogs and sheets keep solid containers.
+    // Status and navigation bar icons: dark on the light theme, light on the dark one.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            (view.context as? android.app.Activity)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, view).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        }
+    }
     MaterialTheme(colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent), typography = AppTypography, content = content)
 }
 
