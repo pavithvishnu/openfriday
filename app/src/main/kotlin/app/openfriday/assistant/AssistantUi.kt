@@ -172,21 +172,21 @@ private fun greeting(name: String, me: String) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    // Friday's oF logo on the logo's navy, with a blue to cyan ring and a soft orange glow.
-    Box(modifier.size(56.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF0442E).copy(alpha = 0.30f), androidx.compose.ui.graphics.Color.Transparent)), CircleShape))
-        Surface(
-            shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 10.dp,
-            border = androidx.compose.foundation.BorderStroke(2.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF2F5BEA), androidx.compose.ui.graphics.Color(0xFF2E9BF0), androidx.compose.ui.graphics.Color(0xFF2FD4F5)))),
-            modifier = Modifier.size(50.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
+    // Glossy blue to cyan disc (the logo's colours) with Friday's oF mark in white, centred; a faint orange glow at one edge.
+    Surface(
+        shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
+        modifier = modifier.size(56.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
+    ) {
+        Box(
+            Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF2F5BEA), androidx.compose.ui.graphics.Color(0xFF2E9BF0), androidx.compose.ui.graphics.Color(0xFF2FD4F5)))),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF1A2D4A), androidx.compose.ui.graphics.Color(0xFF0B1424)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
-                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.ic_logo_mark), "Assistant (hold to talk)", Modifier.size(38.dp))
-            }
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(androidx.compose.ui.graphics.Color(0xFFFF8A3D).copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY), radius = 90f)))
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.28f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
+            Icon(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.ic_stat_friday), "Assistant (hold to talk)",
+                tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(30.dp))
         }
     }
 }
