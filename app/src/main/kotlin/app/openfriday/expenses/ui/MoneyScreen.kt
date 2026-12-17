@@ -105,13 +105,12 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     IconButton(onClick = vm::toggleHide) {
                         Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts")
                     }
-                    IconButton(onClick = { nav.navigate("scan_receipt") }) { Icon(Icons.Outlined.CameraAlt, "Scan a bill") }
-                    IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
                     BadgedBox(badge = { if (unparsed > 0) Badge(Modifier.offset(x = (-10).dp, y = 8.dp)) { Text("$unparsed") } }, modifier = Modifier.padding(end = 6.dp)) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         listOf(
+                            "Search" to "search",
                             "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Split expenses" to "splits", "Subscriptions" to "subscriptions", "This month's payments" to "due_month", "Money owed to you" to "owed", "Credit cards" to "cards", "Scan a bill" to "scan_receipt", "Accounts" to "accounts",
                             "Categories and rules" to "categories",
                             (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
