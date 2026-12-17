@@ -542,7 +542,6 @@ private fun HomeWidget(nav: NavController, vm: TodayViewModel) {
                     cells.chunked(2).forEach { pair ->
                         TileRow {
                             pair.forEach { HomeCell(it, vm, Modifier.weight(1f).fillMaxHeight()) }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }

@@ -113,6 +113,7 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
             TopAppBar(
                 title = { Text("Invest") },
                 actions = {
+                    IconButton(onClick = { nav.navigate("addAsset") }) { Icon(Icons.Filled.Add, "Add holding") }
                     IconButton(onClick = { nav.navigate("import") }) { Icon(Icons.Outlined.FileUpload, "Import") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
@@ -123,9 +124,6 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                     }
                 },
             )
-        },
-        floatingActionButton = {
-            app.openfriday.ui.common.GlossyFab(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("addAsset") }) { Icon(Icons.Filled.Add, "Add holding") }
         },
     ) { padding ->
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize().padding(padding)) {

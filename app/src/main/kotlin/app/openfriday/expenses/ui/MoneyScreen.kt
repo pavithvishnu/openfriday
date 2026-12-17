@@ -99,6 +99,8 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
             TopAppBar(
                 title = { Text("Money") },
                 actions = {
+                    // Add sits in the top bar (Samsung Health style) so nothing floats over the lists.
+                    IconButton(onClick = { nav.navigate("add") }) { Icon(Icons.Filled.Add, "Add expense") }
                     val hidden = app.openfriday.ui.common.LocalHideAmounts.current
                     IconButton(onClick = vm::toggleHide) {
                         Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts")
@@ -120,9 +122,6 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     }
                 },
             )
-        },
-        floatingActionButton = {
-            app.openfriday.ui.common.GlossyFab(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("add") }) { Icon(Icons.Filled.Add, "Add expense") }
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp + app.openfriday.ui.common.LocalBarInset.current)) {
