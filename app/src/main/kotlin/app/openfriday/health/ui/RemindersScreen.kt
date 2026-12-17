@@ -24,7 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -136,7 +136,7 @@ private fun WaterCard(vm: RemindersViewModel) {
         art = androidx.compose.material.icons.Icons.Outlined.WaterDrop) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (c.enabled) "Every ${c.everyHours} h, ${c.fromHour}:00 to ${c.toHour}:00" else "Off", Modifier.weight(1f))
-            androidx.compose.material3.Switch(c.enabled, { vm.saveWater(c.copy(enabled = it)) })
+            app.openfriday.ui.common.GlossySwitch(c.enabled, { vm.saveWater(c.copy(enabled = it)) })
         }
         Text("Skipped once you reach your daily goal. Tap +250 ml on the phone or watch to log.", style = MaterialTheme.typography.bodySmall)
         if (c.enabled) {

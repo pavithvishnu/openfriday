@@ -84,7 +84,7 @@ fun Tile(
         shape = shape,
         color = Color.Transparent,
         contentColor = fg,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (color != null) 0.28f else if (dark) 0.12f else 0.7f), Color.White.copy(alpha = 0.02f)))),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Brush.verticalGradient(listOf(if (color != null) Color.White.copy(alpha = 0.28f) else if (dark) Color.White.copy(alpha = 0.12f) else Color(0x1A111827), if (color != null || dark) Color.White.copy(alpha = 0.02f) else Color(0x0F111827)))),
     ) {
         Box(Modifier.background(fill, shape)) {
             if (color != null) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent), shape))
@@ -102,7 +102,7 @@ fun Tile(
 }
 
 /** Frosted card colour: lets the backdrop glow through a little. */
-fun glass(dark: Boolean) = if (dark) Color(0xFF1B2433).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.82f)
+fun glass(dark: Boolean) = if (dark) Color(0xFF1B2433).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.94f)
 fun androidx.compose.material3.ColorScheme.isDark() = (onSurface.red + onSurface.green + onSurface.blue) > 1.5f
 fun Color.lift(f: Float) = Color(red + (1 - red) * f, green + (1 - green) * f, blue + (1 - blue) * f, alpha)
 fun Color.dim(f: Float) = Color(red * (1 - f), green * (1 - f), blue * (1 - f), alpha)
@@ -117,8 +117,8 @@ fun Backdrop(modifier: Modifier = Modifier) {
             drawRect(Brush.radialGradient(listOf(Color(0xFFB7772A).copy(alpha = 0.30f), Color.Transparent), center = Offset(0f, size.height * 0.42f), radius = size.width * 0.9f))
             drawRect(Brush.radialGradient(listOf(Color(0xFF2E6FB0).copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width, size.height * 0.08f), radius = size.width * 0.8f))
         } else {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFFDCE9F7), Color(0xFFEEF2F8), Color(0xFFF6F2EA))))
-            drawRect(Brush.radialGradient(listOf(Color(0xFFFFD9A0).copy(alpha = 0.35f), Color.Transparent), center = Offset(0f, size.height * 0.45f), radius = size.width * 0.9f))
+            drawRect(Brush.verticalGradient(listOf(Color(0xFFC9DCF4), Color(0xFFDDE7F4), Color(0xFFEDF1F7), Color(0xFFF3EFE8))))
+            drawRect(Brush.radialGradient(listOf(Color(0xFFFFC98A).copy(alpha = 0.28f), Color.Transparent), center = Offset(0f, size.height * 0.45f), radius = size.width * 0.9f))
         }
     }
 }
@@ -131,7 +131,7 @@ class Shortcut(val label: String, val icon: ImageVector, val color: Color, val o
 fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.isDark()
     Surface(shape = RoundedCornerShape(30.dp), color = glass(dark), modifier = modifier.fillMaxWidth(),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.10f else 0.6f))) {
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color(0x14111827))) {
         LazyRow(Modifier.padding(vertical = 10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             itemsIndexed(items) { _, it ->
                 Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = it.onClick).padding(horizontal = 2.dp, vertical = 4.dp).width(60.dp),
@@ -226,7 +226,7 @@ fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
             modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))
         val dark = MaterialTheme.colorScheme.isDark()
         Surface(shape = RoundedCornerShape(26.dp), color = glass(dark), modifier = Modifier.fillMaxWidth(),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.08f else 0.6f))) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.08f) else Color(0x14111827))) {
             val scheme = MaterialTheme.colorScheme
             // ListItems paint colorScheme.surface; make it clear so rows sit on the glass card.
             MaterialTheme(colorScheme = scheme.copy(surface = Color.Transparent)) {

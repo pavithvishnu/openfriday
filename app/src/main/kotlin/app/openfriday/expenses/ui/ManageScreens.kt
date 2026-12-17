@@ -38,7 +38,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -342,7 +342,7 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
                         Text(dueText, color = dueColor, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    androidx.compose.material3.FilledTonalButton(onClick = { vm.markPaid(b) }) {
+                    app.openfriday.ui.common.GlassButton(onClick = { vm.markPaid(b) }) {
                         Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
                         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp))
                         Text("Mark paid")

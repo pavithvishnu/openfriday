@@ -232,7 +232,7 @@ private fun FloatingTabBar(current: String?, onSelect: (String) -> Unit) {
         androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = if ((scheme.onSurface.red + scheme.onSurface.green + scheme.onSurface.blue) > 1.5f) androidx.compose.ui.graphics.Color(0xFF2A2440).copy(alpha = 0.92f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.92f),
-            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, if ((scheme.onSurface.red + scheme.onSurface.green + scheme.onSurface.blue) > 1.5f) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color(0x14111827)),
             shadowElevation = 10.dp,
             modifier = Modifier.fillMaxWidth().height(68.dp),
         ) {

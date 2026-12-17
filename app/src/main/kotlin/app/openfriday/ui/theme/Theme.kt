@@ -11,11 +11,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
+/** Light: cool sky backdrop, crisp white cards with a hairline edge, deep navy text, vivid accents. */
 private val Light = lightColorScheme(
-    primary = Color(0xFF2F6BF0), onPrimary = Color.White, secondary = Color(0xFFB8860B), tertiary = Color(0xFF8E4FD0),
-    background = Color(0xFFF3F4F8), surface = Color(0xFFF3F4F8),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFAFAFD), surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFECEEF4), surfaceContainerHighest = Color(0xFFE3E6EE),
+    primary = Color(0xFF2F6BF0), onPrimary = Color.White, primaryContainer = Color(0xFFDCE6FF), onPrimaryContainer = Color(0xFF0B2A73),
+    secondary = Color(0xFFB8860B), secondaryContainer = Color(0x1A1F3B73), onSecondaryContainer = Color(0xFF14213D),
+    tertiary = Color(0xFF7B3FD0), tertiaryContainer = Color(0xFF7B3FD0), onTertiaryContainer = Color.White,
+    background = Color(0xFFEAF0F8), surface = Color(0xFFEAF0F8), onSurface = Color(0xFF111827), onBackground = Color(0xFF111827),
+    onSurfaceVariant = Color(0xFF4B5563), outline = Color(0x33111827), outlineVariant = Color(0x1A111827),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF7F9FC), surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFF1F4F9), surfaceContainerHighest = Color(0xFFE6EBF3),
 )
 
 /** Deep, near-black navy with lifted cards, so the colour tiles stand out (Samsung Health-like). */
@@ -47,7 +51,7 @@ fun OpenfridayTheme(
     val scheme = if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val d = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         // Buttons keep Friday's vivid blue on the glossy backdrop; the wallpaper only tints the softer accents.
-        base.copy(tertiary = d.primary, tertiaryContainer = d.primaryContainer, onTertiaryContainer = d.onPrimaryContainer)
+        base.copy(tertiary = d.primary)
     } else base
     // Screens are clear so the app-wide glossy backdrop (ui/common/Backdrop) shows through; dialogs and sheets keep solid containers.
     MaterialTheme(colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent), typography = AppTypography, content = content)

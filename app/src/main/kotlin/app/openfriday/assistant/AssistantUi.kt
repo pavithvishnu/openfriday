@@ -358,9 +358,9 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                                 }
                                 if (l.confirm != null || l.route != null || l.model) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                        l.confirm?.let { a -> androidx.compose.material3.Button(onClick = { vm.confirm(a) }, modifier = Modifier.height(34.dp)) { Text("Yes, do it") } }
+                                        l.confirm?.let { a -> app.openfriday.ui.common.GlossyButton(onClick = { vm.confirm(a) }, modifier = Modifier.height(34.dp)) { Text("Yes, do it") } }
                                         l.route?.let { r ->
-                                            androidx.compose.material3.FilledTonalButton(onClick = { onNavigate(r); onDismiss() }, modifier = Modifier.height(34.dp),
+                                            app.openfriday.ui.common.GlassButton(onClick = { onNavigate(r); onDismiss() }, modifier = Modifier.height(34.dp),
                                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) { Text(routeLabel(r) + " →", style = MaterialTheme.typography.labelLarge) }
                                         }
                                         if (l.model) Text("✦ on-device AI", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
