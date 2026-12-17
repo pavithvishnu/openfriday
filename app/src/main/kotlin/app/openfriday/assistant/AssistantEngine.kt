@@ -551,13 +551,21 @@ class AssistantEngine @Inject constructor(
         for (d in targets) {
             if (cmd.capability !in home.capabilities(d)) { failed += d.name; why = why ?: "it can't do that"; continue }
             runCatching { home.command(d.id, cmd) }.onSuccess { ok += d.name }.onFailure { e ->
+                android.util.Log.w("Friday", "Device command failed: ${e.javaClass.simpleName} ${(e as? app.openfriday.home.data.SmartThingsException)?.code ?: ""}")
+                // SmartThings sometimes rejects a repeat command; if the device is already as asked, that's a success.
+                val want = when (i.action) { DeviceAction.ON -> true; DeviceAction.OFF -> false; else -> null }
+                if (want != null) {
+                    val now = runCatching { home.refreshStatus(listOf(d.id)); home.allDevices().firstOrNull { it.id == d.id }?.let { Capabilities.isOn(home.status(it)) } }.getOrNull()
+                    if (now == want) { ok += d.name; return@onFailure }
+                }
                 failed += d.name
                 why = why ?: when {
                     e is app.openfriday.home.data.SmartThingsAuthException -> "the SmartThings token has expired. Paste a new one on the Home tab"
                     e is app.openfriday.home.data.SmartThingsException && e.code == 429 -> "SmartThings is limiting requests. Try again in a minute"
                     e is app.openfriday.home.data.SmartThingsException && e.code in listOf(409, 422, 424) -> "the device seems offline"
                     e is java.io.IOException -> "SmartThings couldn't be reached"
-                    else -> e.message?.take(80)
+                    e is app.openfriday.home.data.SmartThingsException -> "SmartThings said no (error ${e.code})"
+                    else -> e.message?.take(80) ?: "something went wrong (${e.javaClass.simpleName})"
                 }
             }
         }

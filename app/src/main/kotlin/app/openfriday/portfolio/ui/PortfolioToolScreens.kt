@@ -26,18 +26,18 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import app.openfriday.ui.common.GlossyFab as FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -150,7 +150,7 @@ fun GoalsScreen(nav: NavController, vm: GoalsViewModel = hiltViewModel()) {
         if (goals.isEmpty()) {
             EmptyState("Add a goal such as Emergency fund or House, then link holdings to it from each holding's page.", Modifier.padding(pad))
         } else {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(goals, key = { it.id }) { g ->
                     val linked = state.holdings.filter { it.holding.goalId == g.id }
                     val have = linked.sumOf { it.value.valuePaise }
@@ -221,7 +221,7 @@ fun TaxScreen(nav: NavController, vm: TaxViewModel = hiltViewModel()) {
     val fy by vm.fy.collectAsState()
 
     ToolScaffold("Capital gains and tax", nav) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     IconButton(onClick = { vm.setFy(fy - 1) }) { Icon(Icons.Outlined.ChevronLeft, "Previous year") }
@@ -288,9 +288,9 @@ fun TaxScreen(nav: NavController, vm: TaxViewModel = hiltViewModel()) {
 
 @Composable
 private fun TaxLine(label: String, paise: Long, bold: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, Modifier.weight(1f), fontWeight = if (bold) FontWeight.SemiBold else null)
-        Text(money(paise), fontWeight = if (bold) FontWeight.SemiBold else null)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), fontWeight = if (bold) FontWeight.SemiBold else null)
+        Text(money(paise), fontWeight = if (bold) FontWeight.SemiBold else null, maxLines = 1, softWrap = false)
     }
 }
 
@@ -314,7 +314,7 @@ fun AlertsScreen(nav: NavController, vm: AlertsViewModel = hiltViewModel()) {
         if (alerts.isEmpty()) {
             EmptyState("Get a notification when Nifty drops 2% in a day, or gold goes below a price. Checked at each price refresh.", Modifier.padding(pad))
         } else {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp)) {
                 items(alerts, key = { it.id }) { a ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -351,7 +351,7 @@ fun AlertsScreen(nav: NavController, vm: AlertsViewModel = hiltViewModel()) {
                     Text("When it", style = MaterialTheme.typography.labelLarge)
                     alertKinds.forEach { (k, l) ->
                         Row(Modifier.fillMaxWidth().clickable { kind = k }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.RadioButton(kind == k, { kind = k })
+                            app.openfriday.ui.common.GlossyRadio(kind == k, { kind = k })
                             Text(l)
                         }
                     }
@@ -387,7 +387,7 @@ fun LoansScreen(nav: NavController, vm: LiabilitiesViewModel = hiltViewModel()) 
         if (state.liabilities.isEmpty()) {
             EmptyState("Add a home, car or personal loan to see what you owe and your true net worth.", Modifier.padding(pad))
         } else {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     SectionCard("Total outstanding") { Text(money(state.liabilitiesPaise), style = MaterialTheme.typography.headlineSmall) }
                 }

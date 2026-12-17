@@ -21,7 +21,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,7 +34,7 @@ import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,10 +127,10 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snack) },
+        snackbarHost = { app.openfriday.ui.common.FridaySnackbarHost(snack) },
     ) { pad ->
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = syncing, onRefresh = { if (access == HealthViewModel.Access.GRANTED) vm.sync() }, modifier = Modifier.fillMaxSize().padding(pad)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + app.openfriday.ui.common.LocalBarInset.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (access) {
                     HealthViewModel.Access.CHECKING -> {}
                     HealthViewModel.Access.UNAVAILABLE -> item {

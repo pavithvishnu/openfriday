@@ -32,16 +32,16 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
-import androidx.compose.material3.AssistChip
+import app.openfriday.ui.common.GlassChip as AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -176,14 +176,14 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
     Surface(
         shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 10.dp,
         border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.30f)),
-        modifier = modifier.size(64.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
+        modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
     ) {
         Box(
             Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(app.openfriday.ui.common.TileColors.Purple, app.openfriday.ui.common.TileColors.Blue))),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
-            Icon(Icons.Filled.AutoAwesome, "Assistant (hold to talk)", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(28.dp))
+            Icon(Icons.Filled.AutoAwesome, "Assistant (hold to talk)", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(23.dp))
         }
     }
 }
@@ -397,7 +397,7 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
             if (lines.size > 1) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                     items(suggestions) { sug ->
-                        androidx.compose.material3.SuggestionChip(onClick = { useSuggestion(sug) }, label = { Text(sug.removeSuffix(" to")) }, shape = RoundedCornerShape(50))
+                        app.openfriday.ui.common.GlassChip(onClick = { useSuggestion(sug) }, label = { Text(sug.removeSuffix(" to")) }, shape = RoundedCornerShape(50))
                     }
                 }
             } else Spacer(Modifier.height(10.dp))

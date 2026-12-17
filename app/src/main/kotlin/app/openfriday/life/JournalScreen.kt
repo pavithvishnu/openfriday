@@ -30,7 +30,7 @@ import app.openfriday.ui.common.GlassButton as FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text

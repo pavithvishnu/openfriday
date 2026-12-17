@@ -66,7 +66,8 @@ fun OpenfridayTheme(
             }
         }
     }
-    MaterialTheme(colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent), typography = AppTypography, content = content)
+    // Material Cards paint surfaceContainerHighest: make it the frosted glass colour so any remaining Card matches the tiles.
+    MaterialTheme(colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent, surfaceContainerHighest = app.openfriday.ui.common.glass(dark)), typography = AppTypography, content = content)
 }
 
 /** Slightly bolder headings than the Material defaults, for a clearer hierarchy. */

@@ -3,6 +3,7 @@ package app.openfriday.life
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,15 +19,15 @@ import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.openfriday.ui.common.GlossyExtendedFab as ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -81,7 +82,7 @@ fun SplitsScreen(nav: NavController, vm: SplitsViewModel = hiltViewModel()) {
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Split") }) },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
                 val owed = balances.filter { it.paise > 0 }.sumOf { it.paise }
                 val owe = -balances.filter { it.paise < 0 }.sumOf { it.paise }

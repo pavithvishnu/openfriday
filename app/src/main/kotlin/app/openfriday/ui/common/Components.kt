@@ -188,7 +188,7 @@ fun BudgetBar(label: String, spentPaise: Long, limitPaise: Long, colour: Long? =
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     // A soft frosted card with a glossy icon, instead of bare grey text.
-    Tile(modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+    Tile(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)

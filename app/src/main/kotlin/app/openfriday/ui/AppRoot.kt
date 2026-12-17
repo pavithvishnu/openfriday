@@ -104,13 +104,13 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
     }
 
     app.openfriday.ui.common.Backdrop()
-    Scaffold(
-        bottomBar = {
-            if (tabs.any { it.route == current }) FloatingTabBar(current, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
-        },
-    ) { padding ->
+    val onTab = tabs.any { it.route == current }
+    Scaffold { padding ->
       Box(Modifier.fillMaxSize()) {
-       androidx.compose.runtime.CompositionLocalProvider(LocalOpenAssistant provides { voice -> assistant = voice }) {
+       androidx.compose.runtime.CompositionLocalProvider(
+           LocalOpenAssistant provides { voice -> assistant = voice },
+           app.openfriday.ui.common.LocalBarInset provides (if (onTab) 92.dp else 0.dp),
+       ) {
         NavHost(
             navController = nav,
             startDestination = if (settings.onboardingDone) "today" else "onboarding",
@@ -190,6 +190,12 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("search") { SearchScreen(nav) }
         }
        }
+        // The tab bar floats over the screen; content scrolls underneath it (screens add LocalBarInset at their end).
+        if (onTab) {
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                FloatingTabBar(current, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
+            }
+        }
       }
     }
 

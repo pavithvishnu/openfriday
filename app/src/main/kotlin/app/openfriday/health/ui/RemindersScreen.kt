@@ -18,7 +18,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import app.openfriday.ui.common.GlossyFab as FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
@@ -69,7 +69,7 @@ fun RemindersScreen(nav: NavController, vm: RemindersViewModel = hiltViewModel()
         },
     ) { pad ->
         run {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp)) {
                 item { WaterCard(vm) }
                 if (reminders.isEmpty()) item {
                     EmptyState("Add a medicine or habit reminder with +. Tap \"Taken\" on the notification, on your phone or watch, to log it.")

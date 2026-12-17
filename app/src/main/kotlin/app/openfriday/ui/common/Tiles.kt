@@ -127,6 +127,9 @@ fun Backdrop(modifier: Modifier = Modifier) {
     }
 }
 
+/** Space the floating tab bar takes at the bottom of tab screens; lists add it so their end can scroll clear of the bar. */
+val LocalBarInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
 /** A labelled shortcut for [ShortcutRail]. */
 class Shortcut(val label: String, val icon: ImageVector, val color: Color, val onClick: () -> Unit)
 
@@ -238,7 +241,9 @@ fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
             val scheme = MaterialTheme.colorScheme
             // ListItems paint colorScheme.surface; make it clear so rows sit on the glass card.
             MaterialTheme(colorScheme = scheme.copy(surface = Color.Transparent)) {
-                Column(Modifier.padding(vertical = 6.dp), content = content)
+                androidx.compose.runtime.CompositionLocalProvider(LocalOnCard provides true) {
+                    Column(Modifier.padding(vertical = 6.dp), content = content)
+                }
             }
         }
     }

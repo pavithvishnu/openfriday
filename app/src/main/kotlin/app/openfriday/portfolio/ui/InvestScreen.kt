@@ -31,10 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -125,11 +125,11 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { nav.navigate("addAsset") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
+            ExtendedFloatingActionButton(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("addAsset") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
         },
     ) { padding ->
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize().padding(padding)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp + app.openfriday.ui.common.LocalBarInset.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 message?.let { item { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) } }
                 item {

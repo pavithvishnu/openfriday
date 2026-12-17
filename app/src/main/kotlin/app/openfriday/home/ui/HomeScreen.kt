@@ -22,16 +22,16 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import app.openfriday.ui.common.GlassChip as AssistChip
 import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import app.openfriday.ui.common.GlassButton as OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +41,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -85,7 +85,7 @@ import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -126,16 +126,16 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                 title = { Text("Home") },
                 actions = {
                     if (connected) {
-                        androidx.compose.material3.TextButton(onClick = { nav.navigate("routines") }) { Text("Routines") }
+                        app.openfriday.ui.common.PillTextButton(onClick = { nav.navigate("routines") }) { Text("Routines") }
                         IconButton(onClick = { changeToken = true }) { Icon(Icons.Outlined.Key, "SmartThings token") }
                     }
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snack) },
+        snackbarHost = { app.openfriday.ui.common.FridaySnackbarHost(snack) },
     ) { pad ->
         if (!connected || changeToken) {
-            Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = app.openfriday.ui.common.LocalBarInset.current)) {
             Box(Modifier.padding(16.dp)) { app.openfriday.home.camera.CamerasSection(nav) }
             ConnectCard(Modifier, busy, lastError, onCancel = if (connected) ({ changeToken = false }) else null, onDisconnect = if (connected) ({ vm.disconnect(); changeToken = false }) else null) {
                 vm.connect(it); changeToken = false
@@ -144,7 +144,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
             return@Scaffold
         }
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = busy, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize().padding(pad)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + app.openfriday.ui.common.LocalBarInset.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val ageH = tokenAt?.let { (System.currentTimeMillis() - it) / 3_600_000 }
                 if (lastError != null) item { SectionCard("SmartThings") { Text(lastError!!); TextButton(onClick = { changeToken = true }) { Text("Enter a new token") } } }
                 else if (ageH != null && ageH >= 20) item {
@@ -184,7 +184,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = hiltViewModel()) {
                     }
                 }
                 if (rooms.size > 1) item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(end = 24.dp)) {
                         item { FilterChip(roomFilter == null, { roomFilter = null }, label = { Text("All") }) }
                         item { FilterChip(roomFilter == FAV, { roomFilter = FAV }, label = { Text("Favourites") }, leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(16.dp)) }) }
                         items(rooms) { r -> FilterChip(roomFilter == r, { roomFilter = r }, label = { Text(r) }) }

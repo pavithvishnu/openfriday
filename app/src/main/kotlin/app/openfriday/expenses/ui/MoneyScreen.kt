@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -104,7 +105,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     }
                     IconButton(onClick = { nav.navigate("scan_receipt") }) { Icon(Icons.Outlined.CameraAlt, "Scan a bill") }
                     IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
-                    BadgedBox(badge = { if (unparsed > 0) Badge { Text("$unparsed") } }) {
+                    BadgedBox(badge = { if (unparsed > 0) Badge(Modifier.offset(x = (-10).dp, y = 8.dp)) { Text("$unparsed") } }, modifier = Modifier.padding(end = 6.dp)) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -121,10 +122,10 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { nav.navigate("add") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
+            ExtendedFloatingActionButton(modifier = Modifier.padding(bottom = app.openfriday.ui.common.LocalBarInset.current), onClick = { nav.navigate("add") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp + app.openfriday.ui.common.LocalBarInset.current)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = vm::previousMonth) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }

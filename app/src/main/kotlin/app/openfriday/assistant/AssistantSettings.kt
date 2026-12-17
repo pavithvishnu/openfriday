@@ -22,14 +22,14 @@ import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
 import app.openfriday.ui.common.GlassButton as OutlinedButton
-import androidx.compose.material3.RadioButton
+import app.openfriday.ui.common.GlossyRadio as RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,7 +159,7 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
             title = { Text("Assistant name") },
             text = {
                 Column {
-                    androidx.compose.material3.OutlinedTextField(text, { text = it.take(24) }, singleLine = true, placeholder = { Text("Friday") })
+                    app.openfriday.ui.common.GlassField(text, { text = it.take(24) }, singleLine = true, placeholder = { Text("Friday") })
                     Text(
                         if (unknown.isNotEmpty()) "The offline listener doesn't know “${unknown.joinToString()}”, so the wake word may not trigger. Try a common English word or name."
                         else "This is also the wake word. Short, distinct names of two or three syllables work best (Friday, Jarvis, Nova, Max).",
@@ -178,7 +178,7 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { editCity = false },
             title = { Text("Home city") },
-            text = { androidx.compose.material3.OutlinedTextField(text, { text = it.take(40) }, singleLine = true, placeholder = { Text("e.g. Chennai") }) },
+            text = { app.openfriday.ui.common.GlassField(text, { text = it.take(40) }, singleLine = true, placeholder = { Text("e.g. Chennai") }) },
             confirmButton = { TextButton(onClick = { vm.setCity(text); editCity = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { editCity = false }) { Text("Cancel") } },
         )

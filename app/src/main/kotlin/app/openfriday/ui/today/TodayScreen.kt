@@ -67,22 +67,21 @@ import app.openfriday.ui.common.TileValue
 import app.openfriday.ui.common.TileBar
 import app.openfriday.ui.common.Ring
 import app.openfriday.ui.common.CategoryRail
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import app.openfriday.ui.common.GlassChip as AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -239,7 +238,7 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 96.dp),
+                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp + app.openfriday.ui.common.LocalBarInset.current),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Samsung Health-style header: a slim row with the date and small round icon buttons, the greeting on its own line.
@@ -366,7 +365,7 @@ private fun BriefWidget(vm: TodayViewModel) {
         androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth()) { i ->
             val line = b.lines[i]
             val (icon, tint) = briefIcon(line, scheme)
-            Tile(Modifier.fillMaxWidth().height(128.dp), title = briefTitle(line), color = tint, art = icon, onClick = { open = line }) {
+            Tile(Modifier.fillMaxWidth().height(116.dp), title = briefTitle(line), color = tint, art = icon, onClick = { open = line }) {
                 Text(briefBody(line), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -382,7 +381,7 @@ private fun BriefWidget(vm: TodayViewModel) {
         }
         open?.let { line ->
             androidx.compose.material3.AlertDialog(onDismissRequest = { open = null }, title = { Text(briefTitle(line)) }, text = { Text(briefBody(line)) },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { open = null }) { Text("Close") } })
+                confirmButton = { app.openfriday.ui.common.PillTextButton(onClick = { open = null }) { Text("Close") } })
         }
     }
 }
@@ -597,16 +596,16 @@ private fun HealthWidget(nav: NavController, vm: TodayViewModel) {
         return
     }
     TileRow {
-        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", onClick = { nav.switchTab("health") }) {
+        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = TileColors.Green, art = Icons.Outlined.DirectionsWalk, onClick = { nav.switchTab("health") }) {
             val steps = h.steps ?: 0
             Text("%,d".format(steps), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text("/ 8,000", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("/ 8,000", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             Spacer(Modifier.height(12.dp))
-            TileBar(steps / 8000f, TileColors.Green, MaterialTheme.colorScheme.surfaceContainerHighest)
+            TileBar(steps / 8000f, Color.White)
             h.restingHr?.let {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(16.dp), tint = TileColors.Pink)
+                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(16.dp), tint = Color.White)
                     Spacer(Modifier.width(6.dp))
                     Text("$it bpm resting", style = MaterialTheme.typography.labelMedium)
                 }
@@ -674,6 +673,7 @@ private fun CustomiseSheet(current: List<TodayWidget>, onChange: (List<TodayWidg
 @Composable
 private fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val dark = with(app.openfriday.ui.common.TileColors) { MaterialTheme.colorScheme.onSurface.red > 0.5f }
-    Box(Modifier.padding(start = 8.dp).size(42.dp).clip(CircleShape).background(app.openfriday.ui.common.glass(dark)).clickable(onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(21.dp)) }
+    // Samsung Health-style: small plain icons, no circles behind them.
+    Box(Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(23.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.92f else 0.80f)) }
 }

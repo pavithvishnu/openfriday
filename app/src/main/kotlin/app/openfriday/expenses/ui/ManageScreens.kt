@@ -29,18 +29,18 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import app.openfriday.ui.common.GlossyFab as FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -125,7 +125,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
     var editing by remember { mutableStateOf<Pair<Long?, String>?>(null) }
 
     SubScaffold("Budgets", onBack) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp)) {
             item {
                 Text("Monthly limits. You get an alert at 80% and at 100%.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -188,7 +188,7 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
     }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -360,7 +360,7 @@ fun AccountsScreen(onBack: () -> Unit, vm: AccountsViewModel = hiltViewModel()) 
     val accounts by vm.accounts.collectAsState()
     var renaming by remember { mutableStateOf<AccountEntity?>(null) }
     SubScaffold("Accounts", onBack) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
                 Text("Accounts and cards appear here when an SMS mentions them. Balances come from the latest bank SMS.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -403,7 +403,7 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = hiltViewModel
     SubScaffold("Categories and rules", onBack, fab = {
         FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "Add category") }
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp)) {
             item { Text("Categories", style = MaterialTheme.typography.titleMedium) }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -465,7 +465,7 @@ private val amountGuess = Regex("(?:Rs\\.?|INR|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{
 fun UnparsedScreen(nav: NavController, vm: UnparsedViewModel = hiltViewModel()) {
     val messages by vm.messages.collectAsState()
     SubScaffold("Not parsed", { nav.popBackStack() }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
                 Text("Bank messages Openfriday could not read. Tap one to add it by hand, or delete it. These stay on this phone only.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -498,7 +498,7 @@ fun SearchScreen(nav: NavController, vm: SearchViewModel = hiltViewModel()) {
     val categories by vm.categories.collectAsState()
     val accounts by vm.accounts.collectAsState()
     SubScaffold("Search", { nav.popBackStack() }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(filter.query, { vm.filter.value = filter.copy(query = it) }, label = { Text("Merchant, note, tag or UPI ID") },

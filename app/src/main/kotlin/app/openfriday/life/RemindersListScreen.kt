@@ -2,6 +2,7 @@ package app.openfriday.life
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,12 +19,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import app.openfriday.ui.common.GlossyExtendedFab as ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -74,7 +75,7 @@ fun RemindersListScreen(nav: NavController, startAdding: Boolean = false, vm: Re
         },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") }) },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
                 Text("Tip: say \"remind me to pay rent on the 1st at 9\" to Friday.", Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -111,7 +112,7 @@ fun RemindersListScreen(nav: NavController, startAdding: Boolean = false, vm: Re
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         listOf("in 1 hour", "this evening at 7", "tomorrow at 9 am", "this weekend at 10 am").forEach { q ->
-                            androidx.compose.material3.SuggestionChip(onClick = { whenText = q.replace("this weekend", "saturday") }, label = { Text(q) })
+                            app.openfriday.ui.common.GlassChip(onClick = { whenText = q.replace("this weekend", "saturday") }, label = { Text(q) })
                         }
                     }
                     Text(parsed?.let { "Set for " + it.at.format(fmt) } ?: "Type a time, like \"tomorrow at 9\"",

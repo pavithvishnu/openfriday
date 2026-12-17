@@ -28,16 +28,16 @@ import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
@@ -208,7 +208,7 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
         AlertDialog(
             onDismissRequest = { editName = false },
             title = { Text("Your name") },
-            text = { androidx.compose.material3.OutlinedTextField(name, { name = it.take(30) }, singleLine = true, placeholder = { Text("What should Friday call you?") }) },
+            text = { app.openfriday.ui.common.GlassField(name, { name = it.take(30) }, singleLine = true, placeholder = { Text("What should Friday call you?") }) },
             confirmButton = { TextButton(onClick = { vm.setUserName(name); editName = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { editName = false }) { Text("Cancel") } },
         )

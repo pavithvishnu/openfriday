@@ -28,7 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import app.openfriday.ui.common.GlassButton as OutlinedButton
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -86,7 +86,7 @@ fun OnboardingScreen(onDone: () -> Unit, onOpenBackup: () -> Unit, vm: SettingsV
         Text("A few steps to set things up. Everything stays on this phone; only the encrypted backup goes to your Google Drive.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         var name by remember(s.userName) { mutableStateOf(s.userName) }
-        androidx.compose.material3.OutlinedTextField(
+        app.openfriday.ui.common.GlassField(
             value = name,
             onValueChange = { name = it.take(30); vm.setUserName(name) },
             label = { Text("Your name") },
