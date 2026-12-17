@@ -139,6 +139,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("health") { HealthScreen(nav) }
             composable("reminders") { RemindersScreen(nav) }
             composable("fitness") { app.openfriday.health.ui.FitnessScreen(nav) }
+            composable("health_detail/{metric}") { app.openfriday.health.ui.HealthDetailScreen(nav, it.arguments?.getString("metric")) }
             composable("lab_reports") { app.openfriday.health.ui.LabReportsScreen(nav) }
             composable("inbox?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "todo" })) {
                 app.openfriday.life.InboxScreen(nav, it.arguments?.getString("tab") ?: "todo")

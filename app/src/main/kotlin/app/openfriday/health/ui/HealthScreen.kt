@@ -157,7 +157,7 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                     HealthViewModel.Access.GRANTED -> {
                         val today = vm.today(days)
                         val water = maxOf(today?.hydrationMl ?: 0.0, logs.filter { it.type == "WATER" }.sumOf { it.value })
-                        item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) }
+                        item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) { nav.navigate("health_detail/$it") } }
                         item { QuickLog(onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
                         item { WeeklyTile(vm) }
                         item { SleepCoachTile(days, goals.sleepMin) }
@@ -325,7 +325,7 @@ val moodFaces = listOf("😣", "🙁", "😐", "🙂", "😄")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore: Int?, readiness: String?, water: Double) {
+private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore: Int?, readiness: String?, water: Double, open: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val sc = readinessScore
     // Hero colours follow readiness: green when rested, amber when so-so, coral when run down.
@@ -376,13 +376,13 @@ private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore:
         val T = app.openfriday.ui.common.TileColors
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             app.openfriday.ui.common.TileRow {
-                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = T.Green, art = Icons.AutoMirrored.Outlined.DirectionsWalk) {
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = T.Green, art = Icons.AutoMirrored.Outlined.DirectionsWalk, onClick = { open("steps") }) {
                     Spacer(Modifier.height(14.dp))
                     app.openfriday.ui.common.TileValue("%,d".format(steps), "of %,d".format(goals.steps), big = false)
                     Spacer(Modifier.height(10.dp))
                     app.openfriday.ui.common.TileBar(steps.toFloat() / goals.steps, Color.White)
                 }
-                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Sleep", color = T.Indigo, art = Icons.Outlined.Bedtime) {
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Sleep", color = T.Indigo, art = Icons.Outlined.Bedtime, onClick = { open("sleep") }) {
                     Spacer(Modifier.height(14.dp))
                     app.openfriday.ui.common.TileValue(d?.sleepMin?.let { formatMinutes(it) } ?: "–", d?.sleepScore?.let { "${SleepScore.label(it)} · $it" } ?: "last night", big = false)
                     Spacer(Modifier.height(10.dp))
@@ -390,15 +390,16 @@ private fun TodayCard(d: HealthDailyEntity?, goals: HealthGoals, readinessScore:
                 }
             }
             app.openfriday.ui.common.TileRow {
-                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Water", color = T.Sky, art = Icons.Outlined.WaterDrop) {
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Water", color = T.Sky, art = Icons.Outlined.WaterDrop, onClick = { open("water") }) {
                     Spacer(Modifier.height(14.dp))
                     app.openfriday.ui.common.TileValue("${"%.1f".format(water / 1000)} L", "of ${"%.1f".format(goals.waterMl / 1000.0)} L", big = false)
                     Spacer(Modifier.height(10.dp))
                     app.openfriday.ui.common.TileBar((water / goals.waterMl).toFloat(), Color.White)
                 }
-                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Heart", color = T.Pink, art = Icons.Outlined.FavoriteBorder) {
+                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxHeight(), title = "Heart", color = T.Pink, art = Icons.Outlined.FavoriteBorder, onClick = { open("heart") }) {
                     Spacer(Modifier.height(14.dp))
-                    app.openfriday.ui.common.TileValue(d?.restingHr?.let { "$it bpm" } ?: "–", "resting", big = false)
+                    app.openfriday.ui.common.TileValue(d?.restingHr?.let { "$it bpm" } ?: d?.avgHr?.let { "$it bpm" } ?: "–", if (d?.restingHr == null && d?.avgHr != null) "average" else "resting", big = false)
+                    d?.hrvMs?.let { Text("HRV %.0f ms".format(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
                 }
             }
         }
@@ -465,7 +466,7 @@ private fun QuickLog(onWater: (Double) -> Unit, onWeight: () -> Unit, onMood: ()
 }
 
 @Composable
-private fun Trend(
+internal fun Trend(
     title: String,
     days: List<HealthDailyEntity>,
     range: Int,

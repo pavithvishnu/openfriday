@@ -157,6 +157,17 @@ class HealthConnectSource @Inject constructor(@ApplicationContext private val co
                 )
             }
         }
+        // Some watches never write a resting heart rate record. Then use the average while asleep, which is close to it.
+        if (has(HeartRateRecord::class)) {
+            for ((d, e) in out.entries.toList()) {
+                if (e.restingHr != null || e.sleepStart == null || e.sleepEnd == null) continue
+                val sleepHr = runCatching {
+                    client.aggregate(androidx.health.connect.client.request.AggregateRequest(setOf(HeartRateRecord.BPM_AVG),
+                        TimeRangeFilter.between(Instant.ofEpochMilli(e.sleepStart), Instant.ofEpochMilli(e.sleepEnd))))[HeartRateRecord.BPM_AVG]
+                }.getOrNull()
+                if (sleepHr != null) out[d] = e.copy(restingHr = sleepHr.toInt())
+            }
+        }
         if (has(HeartRateVariabilityRmssdRecord::class)) {
             readAll(HeartRateVariabilityRmssdRecord::class, range).groupBy { it.time.atZone(zone).toLocalDate() }
                 .forEach { (d, l) -> out[d] = day(d).copy(hrvMs = l.map { it.heartRateVariabilityMillis }.average()) }
@@ -178,6 +189,60 @@ class HealthConnectSource @Inject constructor(@ApplicationContext private val co
                 .forEach { (d, l) -> out[d] = day(d).copy(glucoseMmol = l.maxBy { it.time }.level.inMillimolesPerLiter) }
         }
         return out.values.sortedBy { it.date }
+    }
+
+    /** One day in detail, read live and never stored: steps by hour, heart rate through the day, sleep stages, water entries. */
+    data class Intraday(
+        val hourlySteps: List<Long>,
+        /** Epoch millis to bpm, averaged over 10 minutes. */
+        val heart: List<Pair<Long, Int>>,
+        /** Start, end (epoch millis) and Health Connect stage type of the main sleep. */
+        val stages: List<Triple<Long, Long, Int>>,
+        val water: List<Pair<Long, Double>>,
+        val heartSources: Set<String>,
+        val hasRestingRecord: Boolean,
+    )
+
+    suspend fun intraday(date: LocalDate): Intraday {
+        val g = granted()
+        fun has(c: KClass<out Record>) = HealthPermission.getReadPermission(c) in g
+        val start = date.atStartOfDay(zone).toInstant()
+        val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val range = TimeRangeFilter.between(start, end)
+        val hourly = MutableList(24) { 0L }
+        if (has(StepsRecord::class)) runCatching {
+            client.aggregateGroupByDuration(
+                androidx.health.connect.client.request.AggregateGroupByDurationRequest(setOf(StepsRecord.COUNT_TOTAL), range, java.time.Duration.ofHours(1)),
+            ).forEach { b ->
+                val h = b.startTime.atZone(zone).hour
+                hourly[h] = hourly[h] + (b.result[StepsRecord.COUNT_TOTAL] ?: 0L)
+            }
+        }
+        var heart = emptyList<Pair<Long, Int>>()
+        var sources = emptySet<String>()
+        if (has(HeartRateRecord::class)) runCatching {
+            val recs = readAll(HeartRateRecord::class, range)
+            sources = recs.map { it.metadata.dataOrigin.packageName }.toSet()
+            heart = recs.flatMap { r -> r.samples.map { it.time.toEpochMilli() to it.beatsPerMinute } }
+                .groupBy { it.first / 600_000L }.toSortedMap()
+                .map { (slot, l) -> slot * 600_000L + 300_000L to l.map { it.second }.average().toInt() }
+        }
+        val resting = has(RestingHeartRateRecord::class) && runCatching { readAll(RestingHeartRateRecord::class, range).isNotEmpty() }.getOrDefault(false)
+        var stages = emptyList<Triple<Long, Long, Int>>()
+        if (has(SleepSessionRecord::class)) runCatching {
+            val sleepRange = TimeRangeFilter.between(start.minusSeconds(12 * 3600), end)
+            readAll(SleepSessionRecord::class, sleepRange)
+                .filter { SleepScore.nightOf(it.endTime.atZone(zone).toLocalDateTime()) == date }
+                .maxByOrNull { java.time.Duration.between(it.startTime, it.endTime) }
+                ?.let { s ->
+                    stages = if (s.stages.isNotEmpty()) s.stages.map { Triple(it.startTime.toEpochMilli(), it.endTime.toEpochMilli(), it.stage) }
+                    else listOf(Triple(s.startTime.toEpochMilli(), s.endTime.toEpochMilli(), SleepSessionRecord.STAGE_TYPE_SLEEPING))
+                }
+        }
+        val water = if (has(HydrationRecord::class)) runCatching {
+            readAll(HydrationRecord::class, range).map { it.endTime.toEpochMilli() to it.volume.inMilliliters }.sortedBy { it.first }
+        }.getOrDefault(emptyList()) else emptyList()
+        return Intraday(hourly, heart, stages, water, sources, resting)
     }
 
     suspend fun workouts(from: LocalDate, to: LocalDate): List<WorkoutEntity> {
