@@ -601,7 +601,7 @@ private fun HealthWidget(nav: NavController, vm: TodayViewModel) {
         return
     }
     TileRow {
-        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = TileColors.Green, art = Icons.Outlined.DirectionsWalk, onClick = { nav.switchTab("health") }) {
+        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = TileColors.Green, art = Icons.Outlined.DirectionsWalk, onClick = { nav.navigate("health_detail/steps") }) {
             val steps = h.steps ?: 0
             Text("%,d".format(steps), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             Text("/ 8,000", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
@@ -616,7 +616,7 @@ private fun HealthWidget(nav: NavController, vm: TodayViewModel) {
                 }
             }
         }
-        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Sleep", color = TileColors.Indigo, art = Icons.Outlined.Bedtime, onClick = { nav.switchTab("health") }) {
+        Tile(Modifier.weight(1f).fillMaxHeight(), title = "Sleep", color = TileColors.Indigo, art = Icons.Outlined.Bedtime, onClick = { nav.navigate("health_detail/sleep") }) {
             Spacer(Modifier.height(18.dp))
             Text(h.sleepMin?.let { app.openfriday.health.formatMinutes(it) } ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             Text("last night", style = MaterialTheme.typography.bodySmall)

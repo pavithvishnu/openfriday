@@ -108,7 +108,7 @@ class WaterReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val open = PendingIntent.getActivity(
-            context, 63_000, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "health").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            context, 63_000, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "health_detail/water").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val left = ((goal - drunk) / 1000).coerceAtLeast(0.0)

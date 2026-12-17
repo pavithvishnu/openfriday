@@ -254,7 +254,7 @@ private fun routeLabel(r: String): String = when (r.substringBefore('?').substri
     "money", "transaction" -> "Open Money"
     "invest", "holding" -> "Open Invest"
     "home" -> "Open Home"
-    "health" -> "Open Health"
+    "health", "health_detail" -> "Open Health"
     "bills" -> "Open Bills"
     "renewals" -> "Open Renewals"
     "splits" -> "Open Split expenses"

@@ -275,15 +275,15 @@ class AssistantEngine @Inject constructor(
         }
         is Intent.Sleep -> {
             val d = health.today()
-            if (d?.sleepMin == null) Reply("No sleep data for last night yet. Samsung Health sends it when the watch syncs.", route = "health")
+            if (d?.sleepMin == null) Reply("No sleep data for last night yet. Samsung Health sends it when the watch syncs.", route = "health_detail/sleep")
             else Reply("You slept ${formatMinutes(d.sleepMin)}" + (d.sleepScore?.let { ", score $it (${SleepScore.label(it)})" } ?: "") +
                 ((d.deepMin ?: 0) + (d.remMin ?: 0)).takeIf { it > 0 }?.let { ", with ${formatMinutes(d.deepMin ?: 0)} deep and ${formatMinutes(d.remMin ?: 0)} REM" }.orEmpty() +
-                (health.readiness(d)?.let { ". Readiness ${it.score}: ${it.text}" } ?: "") + ".", route = "health")
+                (health.readiness(d)?.let { ". Readiness ${it.score}: ${it.text}" } ?: "") + ".", route = "health_detail/sleep")
         }
         is Intent.Steps -> {
             val d = health.today()
             val goal = healthPrefs.goalsNow().steps
-            Reply(d?.steps?.let { "%,d steps so far, %d%% of your %,d goal.".format(it, (it * 100 / goal).toInt(), goal) } ?: "No step data today yet.", route = "health")
+            Reply(d?.steps?.let { "%,d steps so far, %d%% of your %,d goal.".format(it, (it * 100 / goal).toInt(), goal) } ?: "No step data today yet.", route = "health_detail/steps")
         }
         is Intent.Heart -> {
             val d = health.today()
@@ -292,7 +292,7 @@ class AssistantEngine @Inject constructor(
                 d?.restingHr?.let { "Resting heart rate $it bpm" + (base?.let { b -> " (your usual is ${b.toInt()})" } ?: "") },
                 d?.hrvMs?.let { "HRV %.0f ms".format(it) },
                 d?.avgHr?.let { "average today $it bpm" },
-            ).joinToString(", ").ifEmpty { "No heart data today yet." } + ".", route = "health")
+            ).joinToString(", ").ifEmpty { "No heart data today yet." } + ".", route = "health_detail/heart")
         }
         is Intent.HealthSummary -> {
             val d = health.today()
