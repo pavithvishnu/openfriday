@@ -156,7 +156,7 @@ fun GlossyFilterChip(
         onClick = onClick, enabled = enabled, shape = Pill, color = Color.Transparent,
         contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, if (selected) Color.White.copy(alpha = 0.30f) else if (dark) Color.White.copy(alpha = 0.14f) else Color(0x1A111827)),
-        modifier = modifier.padding(end = 6.dp).height(38.dp).alpha(if (enabled) 1f else 0.5f),
+        modifier = modifier.padding(end = 6.dp, top = 4.dp, bottom = 4.dp).height(38.dp).alpha(if (enabled) 1f else 0.5f),
     ) {
         Row(
             Modifier.background(if (selected) Brush.verticalGradient(listOf(base.lift(0.2f), base, base.dim(0.15f))) else Brush.verticalGradient(listOf(glass(dark), glass(dark))))
@@ -185,7 +185,7 @@ fun GlassChip(
         color = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.92f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.16f) else Color(0x1A111827)),
-        modifier = modifier.padding(end = 6.dp).height(38.dp),
+        modifier = modifier.padding(end = 6.dp, top = 4.dp, bottom = 4.dp).height(38.dp),
     ) {
         Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (leadingIcon != null) { leadingIcon(); androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp)) }
