@@ -47,6 +47,11 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Newspaper
@@ -247,14 +252,18 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                 IconButton(onClick = { customise = true }) { Icon(Icons.Outlined.Tune, "Customise this page") }
                 IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
             }
-            CategoryRail(
+            app.openfriday.ui.common.ShortcutRail(
                 listOf(
-                    Icons.Outlined.GridView to "Overview", Icons.Outlined.AccountBalanceWallet to "Money",
-                    Icons.Outlined.ShowChart to "Invest", Icons.Outlined.Home to "Home",
-                    Icons.Outlined.FavoriteBorder to "Health", Icons.Outlined.EventNote to "Reminders",
+                    app.openfriday.ui.common.Shortcut("Documents", Icons.Outlined.Description, TileColors.Indigo) { nav.navigate("documents") },
+                    app.openfriday.ui.common.Shortcut("Places", Icons.Outlined.Place, TileColors.Teal) { nav.navigate("places") },
+                    app.openfriday.ui.common.Shortcut("Inbox", Icons.Outlined.Inbox, TileColors.Blue) { nav.navigate("inbox") },
+                    app.openfriday.ui.common.Shortcut("Journal", Icons.Outlined.AutoStories, TileColors.Pink) { nav.navigate("journal") },
+                    app.openfriday.ui.common.Shortcut("Reminders", Icons.Outlined.EventNote, TileColors.Green) { nav.navigate("my_reminders") },
+                    app.openfriday.ui.common.Shortcut("Renewals", Icons.Outlined.Shield, TileColors.Gold) { nav.navigate("renewals") },
+                    app.openfriday.ui.common.Shortcut("Workouts", Icons.Outlined.FitnessCenter, TileColors.Orange) { nav.navigate("fitness") },
+                    app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
+                    app.openfriday.ui.common.Shortcut("Splits", Icons.Outlined.Group, TileColors.Sky) { nav.navigate("splits") },
                 ),
-                selected = 0,
-                onSelect = { i -> when (i) { 1 -> nav.switchTab("money"); 2 -> nav.switchTab("invest"); 3 -> nav.switchTab("home"); 4 -> nav.switchTab("health"); 5 -> nav.navigate("my_reminders") } },
             )
             val bills by vm.billsDue.collectAsState()
             val netWorth by vm.netWorth.collectAsState()
@@ -312,10 +321,7 @@ private fun QuickActions(nav: NavController, vm: TodayViewModel) {
             item { Action("Ask Friday", Icons.Filled.AutoAwesome, TileColors.Purple) { openAssistant(true) } }
             item { Action("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") } }
             item { Action("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") } }
-            item { Action("Inbox", Icons.Outlined.Inbox, TileColors.Indigo) { nav.navigate("inbox") } }
-            item { Action("Journal", Icons.Outlined.AutoStories, TileColors.Pink) { nav.navigate("journal") } }
             item { Action("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") } }
-            item { Action("Renewals", Icons.Outlined.Shield, TileColors.Teal) { nav.navigate("renewals") } }
             scenes.firstOrNull { it.favourite }?.let { sc -> item { Action(sc.name, Icons.Outlined.PlayArrow, TileColors.Gold) { vm.runScene(sc.id, sc.name) } } }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }

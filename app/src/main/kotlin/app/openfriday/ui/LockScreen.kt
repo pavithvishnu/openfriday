@@ -57,7 +57,7 @@ fun LockScreen(onUnlocked: () -> Unit) {
 
     LaunchedEffect(Unit) { if (canAuth == BiometricManager.BIOMETRIC_SUCCESS) prompt() }
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(
             Modifier.fillMaxSize().padding(32.dp),
             verticalArrangement = Arrangement.Center,

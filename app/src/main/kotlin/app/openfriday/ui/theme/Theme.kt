@@ -48,7 +48,8 @@ fun OpenfridayTheme(
         val d = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         base.copy(primary = d.primary, onPrimary = d.onPrimary, primaryContainer = d.primaryContainer, onPrimaryContainer = d.onPrimaryContainer)
     } else base
-    MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
+    // Screens are clear so the app-wide glossy backdrop (ui/common/Backdrop) shows through; dialogs and sheets keep solid containers.
+    MaterialTheme(colorScheme = scheme.copy(background = Color.Transparent, surface = Color.Transparent), typography = AppTypography, content = content)
 }
 
 /** Slightly bolder headings than the Material defaults, for a clearer hierarchy. */

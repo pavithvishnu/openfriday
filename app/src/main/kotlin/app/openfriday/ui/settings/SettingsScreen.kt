@@ -14,6 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +64,8 @@ fun briefTimeLabel(h: Int, m: Int): String = LocalTime.of(h, m).format(DateTimeF
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsViewModel = hiltViewModel()) {
+    fun show(k: String) = section == k
     val s by vm.settings.collectAsState()
     val status by vm.status.collectAsState()
     val scanning by vm.scanning.collectAsState()
@@ -70,14 +81,15 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(vm::exportCsv) }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Settings") }, navigationIcon = {
+        TopAppBar(title = { Text(SettingsSection.entries.firstOrNull { it.key == section }?.title ?: "Settings") }, navigationIcon = {
             IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             status?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) }
+            if (section == null) SettingsHome(nav)
 
-            app.openfriday.ui.common.Group("You") {
+            if (show("look")) app.openfriday.ui.common.Group("You") {
                 ListItem(
                     modifier = Modifier.clickable { editName = true },
                     headlineContent = { Text("Your name") },
@@ -93,7 +105,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                 )
                 SwitchRow("Wallpaper colours", "Match the app's colours to your wallpaper", s.dynamicColour, vm::setDynamicColour)
             }
-            app.openfriday.ui.common.Group("Privacy and security") {
+            if (show("privacy")) app.openfriday.ui.common.Group("Privacy and security") {
                 SwitchRow("App lock", "Fingerprint, face or phone PIN", s.appLockEnabled, vm::setAppLock)
                 ListItem(
                     modifier = Modifier.clickable { pickTimeout = true },
@@ -103,7 +115,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                 SwitchRow("Hide amounts", "Show ₹••• everywhere, for use in public", s.hideAmounts, vm::setHideAmounts)
                 SwitchRow("Block screenshots", "Also hides the app in the recent apps view", s.blockScreenshots, vm::setBlockScreenshots)
             }
-            app.openfriday.ui.common.Group("Morning brief") {
+            if (show("briefs")) app.openfriday.ui.common.Group("Morning brief") {
                 SwitchRow("Morning brief", "A daily summary notification", s.briefEnabled, vm::setBriefEnabled)
                 ListItem(
                     modifier = Modifier.clickable(enabled = s.briefEnabled) { pickTime = true },
@@ -111,13 +123,13 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     supportingContent = { Text(briefTimeLabel(s.briefHour, s.briefMinute)) },
                 )
             }
-            app.openfriday.ui.common.Group("Evening") { EveningSettings() }
-            app.openfriday.ui.common.Group("What's in my brief") {
+            if (show("briefs")) app.openfriday.ui.common.Group("Evening") { EveningSettings() }
+            if (show("briefs")) app.openfriday.ui.common.Group("What's in my brief") {
                 BriefCard.entries.forEach { c ->
                     SwitchRow(c.label, c.description, c in s.briefCards) { vm.toggleBriefCard(c) }
                 }
             }
-            app.openfriday.ui.common.Group("Alerts") {
+            if (show("alerts")) app.openfriday.ui.common.Group("Alerts") {
                 ListItem(
                     modifier = Modifier.clickable { nav.navigate("notification_sounds") },
                     headlineContent = { Text("Notification sounds") },
@@ -134,7 +146,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     },
                 )
             }
-            app.openfriday.ui.common.Group("Sources") {
+            if (show("sources")) app.openfriday.ui.common.Group("Where money data comes from") {
                 ListItem(
                     modifier = Modifier.clickable(enabled = !scanning) {
                         smsPermission.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
@@ -156,36 +168,18 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                     supportingContent = { Text(if (calendarGranted) "On: Friday and the morning brief can read your events" else "Off. Tap to let Friday read your calendar") },
                 )
                 ListItem(
-                    modifier = Modifier.clickable { nav.navigate("my_reminders") },
-                    headlineContent = { Text("Reminders") },
-                    supportingContent = { Text("One-off reminders you set with Friday") },
-                )
-                ListItem(
-                    modifier = Modifier.clickable { nav.navigate("documents") },
-                    headlineContent = { Text("Documents") },
-                    supportingContent = { Text("PAN, RC, licence, insurance photos Friday can answer from") },
-                )
-                ListItem(
-                    modifier = Modifier.clickable { nav.navigate("places") },
-                    headlineContent = { Text("Places") },
-                    supportingContent = { Text("Office, store and more, for reminders when you arrive or leave") },
-                )
-                ListItem(
-                    modifier = Modifier.clickable { nav.navigate("renewals") },
-                    headlineContent = { Text("Renewals") },
-                    supportingContent = { Text("Insurance, PUC, licence and service dates, read from SMS") },
-                )
-                ListItem(
                     modifier = Modifier.clickable { nav.navigate("gmail_alerts") },
                     headlineContent = { Text("Bank email alerts (Gmail)") },
                     supportingContent = { Text("Catches payments of ₹500 or less, which banks no longer send SMS for") },
                 )
+                ListItem(modifier = Modifier.clickable { nav.navigate("inbox") }, headlineContent = { Text("Smart inbox (Gmail)") },
+                    supportingContent = { Text("Parcels, trips, bills and to-dos from your email") })
                 ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
             }
-            app.openfriday.ui.common.Group("Assistant and connected accounts") {
+            if (show("assistant")) app.openfriday.ui.common.Group(null) {
                 app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") }, onOpenConnections = { nav.navigate("connections") })
             }
-            app.openfriday.ui.common.Group("Data") {
+            if (show("data")) app.openfriday.ui.common.Group("Data") {
                 ListItem(
                     modifier = Modifier.clickable { nav.navigate("backup") },
                     headlineContent = { Text("Backup and restore") },
@@ -194,7 +188,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = hiltViewModel()) 
                 ListItem(modifier = Modifier.clickable { export.launch("openfriday-transactions.csv") }, headlineContent = { Text("Export transactions to CSV") })
             }
             androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
-            Text("Openfriday ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
+            if (section == null) Text("Openfriday ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -267,5 +261,42 @@ private fun EveningSettings() {
     SwitchRow("Weekly health summary", "Sunday evenings: steps, sleep and heart rate vs last week", c.weeklyHealth) { save(c.copy(weeklyHealth = it)) }
     FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(19, 20, 21, 22).forEach { h -> FilterChip(c.hour == h, { save(c.copy(hour = h)) }, label = { Text("${h - 12} PM") }) }
+    }
+}
+
+
+enum class SettingsSection(val key: String, val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val color: androidx.compose.ui.graphics.Color) {
+    LOOK("look", "Profile and look", "Your name, theme, wallpaper colours", Icons.Outlined.Palette, app.openfriday.ui.common.TileColors.Purple),
+    PRIVACY("privacy", "Privacy and security", "App lock, hide amounts, screenshots", Icons.Outlined.Lock, app.openfriday.ui.common.TileColors.Teal),
+    BRIEFS("briefs", "Morning and evening briefs", "Time and what's in them", Icons.Outlined.WbSunny, app.openfriday.ui.common.TileColors.Gold),
+    ALERTS("alerts", "Notifications", "Sounds, transaction and bill alerts", Icons.Outlined.Notifications, app.openfriday.ui.common.TileColors.Orange),
+    SOURCES("sources", "Money sources", "Bank SMS, UPI apps, Gmail, calendar, categories", Icons.Outlined.AccountBalance, app.openfriday.ui.common.TileColors.Blue),
+    ASSISTANT("assistant", "Assistant", "Name, voice, wake word, AI, phone actions, connections", Icons.Outlined.AutoAwesome, app.openfriday.ui.common.TileColors.Indigo),
+    DATA("data", "Backup and data", "Google Drive backup, export", Icons.Outlined.CloudUpload, app.openfriday.ui.common.TileColors.Green),
+}
+
+@Composable
+private fun SettingsHome(nav: NavController) {
+    listOf(
+        listOf(SettingsSection.LOOK, SettingsSection.PRIVACY),
+        listOf(SettingsSection.BRIEFS, SettingsSection.ALERTS),
+        listOf(SettingsSection.SOURCES, SettingsSection.ASSISTANT),
+        listOf(SettingsSection.DATA),
+    ).forEach { group ->
+        app.openfriday.ui.common.Group {
+            group.forEach { sec ->
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate("settings?section=${sec.key}") },
+                    leadingContent = {
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(sec.color),
+                            contentAlignment = androidx.compose.ui.Alignment.Center,
+                        ) { Icon(sec.icon, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(22.dp)) }
+                    },
+                    headlineContent = { Text(sec.title) },
+                    supportingContent = { Text(sec.subtitle) },
+                )
+            }
+        }
     }
 }

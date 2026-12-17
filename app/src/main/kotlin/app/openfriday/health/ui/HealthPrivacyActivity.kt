@@ -23,7 +23,7 @@ class HealthPrivacyActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             OpenfridayTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("How Openfriday uses health data", style = MaterialTheme.typography.headlineSmall)
                         Text("Openfriday reads activity, sleep, heart, body and vitals from Health Connect to show daily summaries, trends, your morning brief and your watch tiles.")

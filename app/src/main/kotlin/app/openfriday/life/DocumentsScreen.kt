@@ -1,5 +1,8 @@
 package app.openfriday.life
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.ui.draw.clipToBounds
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -134,17 +137,36 @@ fun DocumentsScreen(nav: NavController) {
             dismissButton = { TextButton(onClick = { pendingUri = null; photo.delete() }) { Text("Cancel") } },
         )
     }
-    viewing?.let { (d, bmp) ->
-        AlertDialog(
-            onDismissRequest = { viewing = null },
-            title = { Text(d.title) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    bmp?.let { Image(it.asImageBitmap(), d.title, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit) }
-                    if (d.text.isNotBlank()) Text(d.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+    viewing?.let { (d, bmp) -> DocViewer(d, bmp) { viewing = null } }
+}
+
+
+/** Full-screen view of a saved document: pinch to zoom, drag to pan, the read text below. */
+@Composable
+private fun DocViewer(d: DocumentVault.Doc, bmp: Bitmap?, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        var scale by remember { mutableStateOf(1f) }
+        var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val state = androidx.compose.foundation.gestures.rememberTransformableState { zoom, pan, _ ->
+            scale = (scale * zoom).coerceIn(1f, 6f); offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+        }
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Black) {
+            Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close", tint = androidx.compose.ui.graphics.Color.White) }
+                    Text(d.title, style = MaterialTheme.typography.titleLarge, color = androidx.compose.ui.graphics.Color.White)
                 }
-            },
-            confirmButton = { TextButton(onClick = { viewing = null }) { Text("Close") } },
-        )
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().transformable(state), contentAlignment = Alignment.Center) {
+                    if (bmp != null) Image(bmp.asImageBitmap(), d.title, Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+                    }, contentScale = ContentScale.Fit)
+                    else Text("Image not found", color = androidx.compose.ui.graphics.Color.White)
+                }
+                if (d.text.isNotBlank()) Column(Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text("Text read from it", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f))
+                    Text(d.text, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
+                }
+            }
+        }
     }
 }

@@ -103,6 +103,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
         }
     }
 
+    app.openfriday.ui.common.Backdrop()
     Scaffold(
         bottomBar = {
             if (tabs.any { it.route == current }) FloatingTabBar(current) { nav.switchTab(it) }
@@ -146,7 +147,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("my_reminders") { app.openfriday.life.RemindersListScreen(nav) }
             composable("add_reminder") { app.openfriday.life.RemindersListScreen(nav, startAdding = true) }
             composable("routines") { app.openfriday.life.RoutinesScreen(nav) }
-            composable("settings") { SettingsScreen(nav) }
+            composable("settings?section={section}", arguments = listOf(navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                SettingsScreen(nav, it.arguments?.getString("section"))
+            }
             composable("voice") { app.openfriday.assistant.VoiceSettingsScreen(nav) }
             composable("connections") { app.openfriday.assistant.ConnectionsScreen(nav) }
             composable("gmail_alerts") { app.openfriday.ui.settings.GmailAlertsScreen(onBack = { nav.popBackStack() }) }
@@ -228,9 +231,9 @@ private fun FloatingTabBar(current: String?, onSelect: (String) -> Unit) {
     ) {
         androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-            color = scheme.surfaceContainerHighest,
+            color = if ((scheme.onSurface.red + scheme.onSurface.green + scheme.onSurface.blue) > 1.5f) androidx.compose.ui.graphics.Color(0xFF2A2440).copy(alpha = 0.92f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.92f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
             shadowElevation = 10.dp,
-            tonalElevation = 3.dp,
             modifier = Modifier.fillMaxWidth().height(68.dp),
         ) {
             androidx.compose.foundation.layout.Row(

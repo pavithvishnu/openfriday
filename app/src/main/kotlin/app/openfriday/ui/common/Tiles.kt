@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -72,15 +73,21 @@ fun Tile(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg = color ?: scheme.surfaceContainer
+    val dark = scheme.isDark()
     val fg = if (color != null) Color.White else scheme.onSurface
+    val shape = RoundedCornerShape(28.dp)
+    // Colour tiles: a glossy fill, lighter at the top with a soft sheen. Plain tiles: frosted glass over the backdrop.
+    val fill: Brush = if (color != null) Brush.verticalGradient(listOf(color.lift(0.16f), color, color.dim(0.14f)))
+        else Brush.verticalGradient(listOf(glass(dark).lift(if (dark) 0.04f else 0f), glass(dark)))
     Surface(
-        modifier = modifier.heightIn(min = minHeight).let { if (onClick != null) it.clip(RoundedCornerShape(28.dp)).clickable(onClick = onClick) else it },
-        shape = RoundedCornerShape(28.dp),
-        color = bg,
+        modifier = modifier.heightIn(min = minHeight).let { if (onClick != null) it.clip(shape).clickable(onClick = onClick) else it },
+        shape = shape,
+        color = Color.Transparent,
         contentColor = fg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (color != null) 0.28f else if (dark) 0.12f else 0.7f), Color.White.copy(alpha = 0.02f)))),
     ) {
-        Box {
+        Box(Modifier.background(fill, shape)) {
+            if (color != null) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent), shape))
             if (art != null && color != null) TileArt(art, Modifier.align(Alignment.TopEnd))
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
                 if (title != null) {
@@ -89,6 +96,51 @@ fun Tile(
                     androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                 }
                 content()
+            }
+        }
+    }
+}
+
+/** Frosted card colour: lets the backdrop glow through a little. */
+fun glass(dark: Boolean) = if (dark) Color(0xFF1B2433).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.82f)
+fun androidx.compose.material3.ColorScheme.isDark() = (onSurface.red + onSurface.green + onSurface.blue) > 1.5f
+fun Color.lift(f: Float) = Color(red + (1 - red) * f, green + (1 - green) * f, blue + (1 - blue) * f, alpha)
+fun Color.dim(f: Float) = Color(red * (1 - f), green * (1 - f), blue * (1 - f), alpha)
+
+/** The whole-app backdrop: deep ocean blue fading to night, with a warm glow on the left (light mode: soft sky to sand). */
+@Composable
+fun Backdrop(modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.isDark()
+    Canvas(modifier.fillMaxSize()) {
+        if (dark) {
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF173A5A), Color(0xFF0F2238), Color(0xFF0A111C), Color(0xFF080B12))))
+            drawRect(Brush.radialGradient(listOf(Color(0xFFB7772A).copy(alpha = 0.30f), Color.Transparent), center = Offset(0f, size.height * 0.42f), radius = size.width * 0.9f))
+            drawRect(Brush.radialGradient(listOf(Color(0xFF2E6FB0).copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width, size.height * 0.08f), radius = size.width * 0.8f))
+        } else {
+            drawRect(Brush.verticalGradient(listOf(Color(0xFFDCE9F7), Color(0xFFEEF2F8), Color(0xFFF6F2EA))))
+            drawRect(Brush.radialGradient(listOf(Color(0xFFFFD9A0).copy(alpha = 0.35f), Color.Transparent), center = Offset(0f, size.height * 0.45f), radius = size.width * 0.9f))
+        }
+    }
+}
+
+/** A labelled shortcut for [ShortcutRail]. */
+class Shortcut(val label: String, val icon: ImageVector, val color: Color, val onClick: () -> Unit)
+
+/** Glass pill holding round, glossy shortcut icons with small labels. */
+@Composable
+fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.isDark()
+    Surface(shape = RoundedCornerShape(30.dp), color = glass(dark), modifier = modifier.fillMaxWidth(),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.10f else 0.6f))) {
+        LazyRow(Modifier.padding(vertical = 10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            itemsIndexed(items) { _, it ->
+                Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = it.onClick).padding(horizontal = 6.dp, vertical = 4.dp).width(64.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(it.color.lift(0.2f), it.color.dim(0.1f)))), contentAlignment = Alignment.Center) {
+                        Icon(it.icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    Text(it.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+                }
             }
         }
     }
@@ -151,7 +203,7 @@ fun Ring(fraction: Float, color: Color, modifier: Modifier = Modifier, stroke: D
 @Composable
 fun CategoryRail(items: List<Pair<ImageVector, String>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(50), color = scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(50), color = glass(scheme.isDark()), modifier = modifier.fillMaxWidth()) {
         LazyRow(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(items) { i, (icon, label) ->
                 val on = i == selected
@@ -172,10 +224,12 @@ fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (title != null) Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))
-        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        val dark = MaterialTheme.colorScheme.isDark()
+        Surface(shape = RoundedCornerShape(26.dp), color = glass(dark), modifier = Modifier.fillMaxWidth(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.08f else 0.6f))) {
             val scheme = MaterialTheme.colorScheme
-            // ListItems paint colorScheme.surface; make that the group colour so rows sit on the card.
-            MaterialTheme(colorScheme = scheme.copy(surface = scheme.surfaceContainer)) {
+            // ListItems paint colorScheme.surface; make it clear so rows sit on the glass card.
+            MaterialTheme(colorScheme = scheme.copy(surface = Color.Transparent)) {
                 Column(Modifier.padding(vertical = 6.dp), content = content)
             }
         }
