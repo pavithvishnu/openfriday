@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -159,6 +160,15 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                         item { TodayCard(today, goals, readiness?.score, readiness?.text?.replaceFirstChar { it.uppercase() }, water) }
                         item { QuickLog(onWater = { vm.logWater(it) }, onWeight = { dialog = "weight" }, onMood = { dialog = "mood" }) }
                         item { WeeklyTile(vm) }
+                        item { SleepCoachTile(days, goals.sleepMin) }
+                        item {
+                            app.openfriday.ui.common.TileRow {
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Workouts and meals", color = app.openfriday.ui.common.TileColors.Orange,
+                                    art = Icons.Outlined.FitnessCenter, onClick = { nav.navigate("fitness") }) { Text("Streaks and meal photos") }
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Lab reports", color = app.openfriday.ui.common.TileColors.Red,
+                                    art = Icons.Outlined.Science, onClick = { nav.navigate("lab_reports") }) { Text("Sugar, cholesterol and more") }
+                            }
+                        }
                         if (!background) item {
                             SectionCard("Keep the watch and brief up to date") {
                                 Text("Allow background access so Openfriday can read new data every few hours without opening the app.")

@@ -273,6 +273,9 @@
             android:name=".health.reminders.WaterReceiver"
             android:exported="false" />
         <receiver
+            android:name=".health.ui.BedtimeReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".life.PlaceReceiver"
             android:exported="false" />
         <service

@@ -137,6 +137,8 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("home") { HomeScreen(nav) }
             composable("health") { HealthScreen(nav) }
             composable("reminders") { RemindersScreen(nav) }
+            composable("fitness") { app.openfriday.health.ui.FitnessScreen(nav) }
+            composable("lab_reports") { app.openfriday.health.ui.LabReportsScreen(nav) }
             composable("my_reminders") { app.openfriday.life.RemindersListScreen(nav) }
             composable("add_reminder") { app.openfriday.life.RemindersListScreen(nav, startAdding = true) }
             composable("routines") { app.openfriday.life.RoutinesScreen(nav) }
