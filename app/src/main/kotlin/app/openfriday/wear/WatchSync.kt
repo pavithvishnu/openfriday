@@ -70,7 +70,7 @@ class WatchSync @Inject constructor(
             nextBillName = bill?.name,
             nextBillPaise = bill?.amountPaise,
             nextBillDue = bill?.nextDue,
-            netWorthPaise = p?.takeIf { it.holdings.isNotEmpty() || it.liabilities.isNotEmpty() }?.netWorthPaise,
+            netWorthPaise = p?.takeIf { it.holdings.isNotEmpty() || it.liabilities.isNotEmpty() || it.cashPaise > 0 }?.netWorthPaise,
             netWorthDayChangePaise = p?.takeIf { it.holdings.isNotEmpty() }?.dayChangePaise,
             steps = h?.steps,
             stepsGoal = healthPrefs.goalsNow().steps,

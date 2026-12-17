@@ -191,7 +191,7 @@ class TodayViewModel @Inject constructor(
             prefs.edit().putBoolean("upcoming_added", true).apply()
         }
     }
-    val netWorth = portfolio.observeState().map { it.takeIf { s -> s.holdings.isNotEmpty() || s.liabilities.isNotEmpty() } }.st(null)
+    val netWorth = portfolio.observeState().map { it.takeIf { s -> s.holdings.isNotEmpty() || s.liabilities.isNotEmpty() || s.cashPaise > 0 } }.st(null)
     val health = health.observeDailySince(LocalDate.now().toString()).map { it.lastOrNull() }.st(null)
     val brief = combine(settings.settings, monthSpent) { s, _ -> s }.mapLatest { briefBuilder.build(it) }.st(null)
     val devices = home.devices.map { all -> all.filter { it.favourite }.take(8) }.st(emptyList())
@@ -582,6 +582,7 @@ private fun NetWorthWidget(nav: NavController, vm: TodayViewModel, modifier: Mod
     Tile(modifier, title = "Net worth", color = TileColors.Purple, art = Icons.Outlined.ShowChart, onClick = { nav.switchTab("invest") }) {
         Spacer(Modifier.height(18.dp))
         Text(money(s.netWorthPaise), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text("Bank ${money(s.cashPaise)} · Investments ${money(s.assetsPaise)}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (s.dayChangePaise != 0L) Text(
             (if (s.dayChangePaise > 0) "▲ " else "▼ ") + money(kotlin.math.abs(s.dayChangePaise)) + " today",
             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,

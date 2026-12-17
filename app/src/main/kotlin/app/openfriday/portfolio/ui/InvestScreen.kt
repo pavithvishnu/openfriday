@@ -137,6 +137,8 @@ fun InvestScreen(nav: NavController, vm: InvestViewModel = hiltViewModel()) {
                         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(app.openfriday.ui.common.TileColors.Purple, app.openfriday.ui.common.TileColors.Indigo))).padding(20.dp)) {
                             Text("Net worth", style = MaterialTheme.typography.labelLarge, color = Color.White)
                             Text(money(state.netWorthPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Text("Bank ${money(state.cashPaise)} · Investments ${money(state.assetsPaise)}" + (if (state.liabilitiesPaise > 0) " · Loans −${money(state.liabilitiesPaise)}" else ""),
+                                style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GainPill("Today", state.dayChangePaise, null)
