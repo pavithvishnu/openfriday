@@ -38,6 +38,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,18 +70,22 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
     val listening by vm.voice.state.collectAsState()
     val level by vm.voice.level.collectAsState()
     val speaking by vm.voice.speaking.collectAsState()
+    val outSystem by vm.voice.outLevel.collectAsState()
+    val outNatural by vm.voice.natural.outLevel.collectAsState()
     val thinking by vm.thinking.collectAsState()
     val muted by vm.muted.collectAsState()
     val partial by vm.voice.partial.collectAsState()
     val caption by vm.caption.collectAsState()
     val isListening = listening == Voice.State.LISTENING
+    val isError = listening == Voice.State.ERROR && !thinking && !speaking
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(Color(0xFF050B16))) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     when {
                         muted -> "Mic off"
+                        isError -> "Can't listen right now · tap to retry"
                         isListening -> "Listening"
                         thinking -> "Thinking"
                         speaking -> "Speaking · tap to interrupt"
@@ -87,7 +96,8 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
                 )
                 Spacer(Modifier.weight(1f))
                 VoiceOrb(
-                    listening = isListening, level = level, speaking = speaking, thinking = thinking,
+                    listening = isListening, level = level, speaking = speaking, outLevel = maxOf(outSystem, outNatural),
+                    thinking = thinking, error = isError,
                     modifier = Modifier.size(320.dp)
                         .clickable(remember { MutableInteractionSource() }, indication = null) { vm.tapOrb() }
                         .semantics { contentDescription = "$name. Tap to talk or interrupt" },
@@ -126,87 +136,354 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 /**
- * Friday's HUD: a blue holographic display drawn in code (our own design, in the spirit of a film AI's interface).
- * Segmented rings turn against each other, data arcs sweep, and a ring of light waves with your voice and
- * with Friday's while it speaks. Turns faster while thinking.
+ * Friday's orb, our own design: an amber 3D energy sphere. Two wireframe shells turn against each other and are
+ * wired together, three orbital rings circle on their own axes, particles drift around a bright core, and short
+ * sparks jump from the core to the shell. Every state blends into the next; nothing resets.
+ *
+ * idle: slow, dim, few particles · listening: brighter, particles fall into the core, moves with the mic ·
+ * thinking: faster, particles circulate, core brightens · speaking: core and shell pulse with Friday's own voice ·
+ * error: dim, slow, the outer ring broken.
  */
 @Composable
-private fun VoiceOrb(listening: Boolean, level: Float, speaking: Boolean, thinking: Boolean, modifier: Modifier) {
-    val t = rememberInfiniteTransition(label = "hud")
-    val clock by t.animateFloat(0f, 1000f, infiniteRepeatable(tween(1_000_000, easing = LinearEasing)), label = "clock")
-    val talk by t.animateFloat(0f, 1f, infiniteRepeatable(tween(180), RepeatMode.Reverse), label = "talk")
-    val amp by animateFloatAsState(
-        when { listening -> 0.15f + level * 0.85f; speaking -> 0.35f + talk * 0.45f; thinking -> 0.2f; else -> 0.08f },
-        tween(90), label = "amp",
-    )
-    val speed by animateFloatAsState(if (thinking) 3.5f else if (listening || speaking) 1.5f else 1f, tween(600), label = "speed")
-    val glow by animateFloatAsState(if (listening || speaking) 1f else 0.8f, tween(300), label = "glow")
-    val phase = remember { floatArrayOf(0f, 0f) }
-    val dt = (clock - phase[1]).let { if (it < 0f || it > 1f) 0.016f else it }
-    phase[1] = clock; phase[0] += dt * speed
-    val sec = phase[0]
+private fun VoiceOrb(listening: Boolean, level: Float, speaking: Boolean, outLevel: Float, thinking: Boolean, error: Boolean, modifier: Modifier) {
+    val ease = tween<Float>(700)
+    val speed by animateFloatAsState(when { error -> 0.15f; thinking -> 1.9f; listening -> 0.75f; speaking -> 0.8f; else -> 0.35f }, ease, label = "speed")
+    val glow by animateFloatAsState(when { error -> 0.32f; thinking -> 1f; listening || speaking -> 0.9f; else -> 0.66f }, ease, label = "glow")
+    val attract by animateFloatAsState(if (listening && !error) 1f else 0f, ease, label = "attract")
+    val swirl by animateFloatAsState(if (thinking && !error) 1f else 0f, ease, label = "swirl")
+    val density by animateFloatAsState(when { error -> 0.25f; listening || thinking || speaking -> 1f; else -> 0.45f }, ease, label = "density")
+    val core by animateFloatAsState(when { error -> 0.6f; thinking -> 1.12f; listening || speaking -> 0.95f; else -> 0.85f }, ease, label = "core")
+    val broken by animateFloatAsState(if (error) 1f else 0f, ease, label = "broken")
+    val mic by rememberUpdatedState(if (listening) level else 0f)
+    val out by rememberUpdatedState(if (speaking) outLevel else 0f)
 
-    val cyan = Color(0xFF29D8FF); val ice = Color(0xFFBDF4FF); val blue = Color(0xFF1E7BFF)
-
-    val draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
-        val c = center
-        val r = size.minDimension / 2f * 0.86f
-        fun a(x: Float) = (x * glow).coerceIn(0f, 1f)
-        fun ring(radius: Float, w: Float, alpha: Float, col: Color = cyan) = drawCircle(col.copy(alpha = a(alpha)), radius, c, style = Stroke(w))
-        fun arc(radius: Float, start: Float, sweep: Float, w: Float, alpha: Float, col: Color = cyan) =
-            drawArc(col.copy(alpha = a(alpha)), start, sweep, false, topLeft = c - Offset(radius, radius), size = Size(radius * 2, radius * 2), style = Stroke(w))
-        fun tick(radius: Float, deg: Float, len: Float, w: Float, alpha: Float, col: Color = ice) {
-            val rad = Math.toRadians(deg.toDouble()).toFloat(); val o = Offset(cos(rad), sin(rad))
-            drawLine(col.copy(alpha = a(alpha)), c + o * radius, c + o * (radius - len), w)
+    val sim = remember { OrbSim() }
+    var frame by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(sim) {
+        var last = 0L
+        while (true) withFrameNanos { now ->
+            val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+            last = now
+            sim.step(dt, speed, attract, swirl, mic, out, thinking = swirl, error = broken)
+            frame = now
         }
-
-        // Soft blue field
-        drawCircle(Brush.radialGradient(listOf(blue.copy(alpha = 0.28f), blue.copy(alpha = 0.08f), Color.Transparent), c, r * 1.2f), r * 1.2f, c)
-        // Outer frame: thin ring and four brackets turning slowly
-        ring(r, 1.5f, 0.55f)
-        for (i in 0 until 4) arc(r * 1.04f, sec * 8f + i * 90f + 20f, 50f, 4f, 0.9f)
-        // Degree ring: a tick every 5°, longer every 30°
-        for (i in 0 until 72) tick(r * 0.95f, i * 5f - sec * 6f, if (i % 6 == 0) r * 0.07f else r * 0.03f, if (i % 6 == 0) 3f else 1.5f, if (i % 6 == 0) 0.9f else 0.5f)
-        // Segmented ring, some segments lit
-        for (i in 0 until 40) {
-            val lit = ((i * 7 + (sec * 3).toInt()) % 9) < 3
-            arc(r * 0.83f, i * 9f + sec * 14f, 6.5f, if (lit) 7f else 5f, if (lit) 0.95f else 0.3f, if (lit) ice else cyan)
-        }
-        // Data arcs that grow and shrink
-        arc(r * 0.76f, -sec * 30f, 60f + 50f * sin(sec * 1.3f), 3f, 0.8f)
-        arc(r * 0.76f, -sec * 30f + 180f, 40f + 30f * cos(sec * 1.7f), 3f, 0.6f)
-        // Voice ring: a circle of light that waves with the sound
-        val path = androidx.compose.ui.graphics.Path()
-        val rv = r * 0.62f
-        for (k in 0..180) {
-            val th = k * 2f
-            val rad = Math.toRadians(th.toDouble()).toFloat()
-            val wobble = sin(rad * 6 + sec * 7f) * 0.5f + sin(rad * 11 - sec * 9f) * 0.3f + sin(rad * 17 + sec * 13f) * 0.2f
-            val rr = rv + wobble * amp * r * 0.14f
-            val p = c + Offset(cos(rad), sin(rad)) * rr
-            if (k == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-        }
-        path.close()
-        drawPath(path, ice.copy(alpha = a(0.95f)), style = Stroke(3.5f))
-        drawPath(path, cyan.copy(alpha = a(0.25f)), style = Stroke(12f))
-        // Inner rings with markers
-        ring(r * 0.48f, 2f, 0.7f)
-        for (i in 0 until 3) {
-            val deg = sec * 40f + i * 120f
-            val rad = Math.toRadians(deg.toDouble()).toFloat()
-            val p = c + Offset(cos(rad), sin(rad)) * (r * 0.48f)
-            drawCircle(ice.copy(alpha = a(1f)), 5f, p)
-        }
-        for (i in 0 until 24) tick(r * 0.42f, i * 15f + sec * 20f, r * 0.04f, 2f, 0.6f, cyan)
-        arc(r * 0.34f, sec * 60f, 250f, 2.5f, 0.85f, ice)
-        // Core
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.95f), ice.copy(alpha = 0.8f), cyan.copy(alpha = 0.35f), Color.Transparent), c, r * 0.26f * (1f + amp * 0.25f)), r * 0.26f * (1f + amp * 0.25f), c)
     }
-    // A blurred copy underneath makes the lines glow like a hologram.
+
+    val primary = Color(0xFFFF9D32); val secondary = Color(0xFFFFB347); val highlight = Color(0xFFFFD18A); val deep = Color(0xFFE87516)
+
+    fun pass(glowPass: Boolean): androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+        frame // redraw every frame
+        val c = center
+        val r = size.minDimension / 2f * 0.55f
+        val g = glow
+        fun a(x: Float) = (x * g).coerceIn(0f, 1f)
+        val w = (if (glowPass) 2.2f else 1f) * (r / 160f).coerceAtLeast(1f) // line widths follow the screen density
+        val energy = sim.energy
+        val wave = sim.out * 0.07f + sim.mic * 0.05f
+
+        // Background field
+        if (glowPass) drawCircle(Brush.radialGradient(listOf(deep.copy(alpha = a(0.30f)), deep.copy(alpha = a(0.08f)), Color.Transparent), c, r * 1.9f), r * 1.9f, c)
+
+        // Flat outer rings: fine ticks and a segmented ring, turning slowly (broken in the error state)
+        if (!glowPass) {
+            drawCircle(secondary.copy(alpha = a(0.28f)), r * 1.62f, c, style = Stroke(r * 0.035f,
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(1.6f, r * 0.05f), sim.time * 9f)))
+        }
+        val seg = 12
+        for (i in 0 until seg) {
+            val gap = if (broken > 0f && i % 3 == 0) broken else 0f
+            val sweep = (360f / seg) * (0.62f - 0.45f * gap)
+            drawArc(primary.copy(alpha = a(0.45f * (1f - gap * 0.7f))), i * 360f / seg - sim.time * 6f, sweep, false,
+                topLeft = c - Offset(r * 1.5f, r * 1.5f), size = Size(r * 3f, r * 3f), style = Stroke(1.6f * w))
+        }
+
+        // Shells: project once
+        sim.project()
+        val px = sim.px; val py = sim.py; val pz = sim.pz
+        fun sx(i: Int) = c.x + px[i] * r
+        fun sy(i: Int) = c.y + py[i] * r
+        // Wires from inner to outer shell (they slide as the shells turn against each other)
+        for ((k, o) in OrbSim.SPOKES.withIndex()) {
+            val i = OrbSim.OUTER_N + k
+            val d = ((pz[i] + pz[o]) / 2f + 1.2f) / 2.4f
+            drawLine(deep.copy(alpha = a(0.10f + 0.30f * d)), Offset(sx(i), sy(i)), Offset(sx(o), sy(o)), 1f * w)
+        }
+        // Outer shell edges
+        val e = OrbSim.OUTER_EDGES
+        var k = 0
+        while (k < e.size) {
+            val i = e[k]; val j = e[k + 1]; k += 2
+            val d = ((pz[i] + pz[j]) / 2f + 1.2f) / 2.4f
+            drawLine(secondary.copy(alpha = a(0.12f + 0.6f * d * d)), Offset(sx(i), sy(i)), Offset(sx(j), sy(j)), (0.8f + 0.9f * d) * w)
+        }
+        // Inner shell edges
+        val ie = OrbSim.INNER_EDGES
+        k = 0
+        while (k < ie.size) {
+            val i = OrbSim.OUTER_N + ie[k]; val j = OrbSim.OUTER_N + ie[k + 1]; k += 2
+            val d = ((pz[i] + pz[j]) / 2f + 1f) / 2f
+            drawLine(primary.copy(alpha = a(0.15f + 0.5f * d)), Offset(sx(i), sy(i)), Offset(sx(j), sy(j)), (0.9f + 0.8f * d) * w)
+        }
+        // Nodes, some lighting up as if computing
+        if (!glowPass) for (i in 0 until OrbSim.OUTER_N + OrbSim.INNER_N) {
+            val d = (pz[i] + 1.2f) / 2.4f
+            val blink = sim.blink(i)
+            drawCircle(highlight.copy(alpha = a((0.2f + 0.7f * d) * (0.45f + 0.55f * blink))), r * (0.012f + 0.02f * blink) * (0.7f + 0.5f * d), Offset(sx(i), sy(i)))
+        }
+
+        // Orbital rings with travelling nodes; the near half is brighter
+        for (o in 0 until OrbSim.RINGS) {
+            val pts = sim.ring(o)
+            val n = pts.size / 3
+            val head = sim.ringHead(o)
+            for (s in 0 until n) {
+                val s2 = (s + 1) % n
+                if (o == 1 && s % 4 >= 2) continue // dashed ring
+                val z = (pts[s * 3 + 2] + pts[s2 * 3 + 2]) / 2f
+                val d = (z / OrbSim.RING_R[o] + 1f) / 2f
+                val trail = ((head - s + n) % n).let { if (it < 10) 1f - it / 10f else 0f }
+                val col = if (trail > 0f) highlight else primary
+                drawLine(col.copy(alpha = a(0.12f + 0.45f * d + 0.4f * trail)),
+                    Offset(c.x + pts[s * 3] * r, c.y + pts[s * 3 + 1] * r), Offset(c.x + pts[s2 * 3] * r, c.y + pts[s2 * 3 + 1] * r),
+                    (1f + 0.8f * d + 1.6f * trail) * w)
+            }
+            val hx = c.x + pts[head * 3] * r; val hy = c.y + pts[head * 3 + 1] * r
+            drawCircle(Color.White.copy(alpha = a(0.9f)), r * 0.028f * w, Offset(hx, hy))
+        }
+
+        // Inner layered rings around the core
+        val coreR = r * 0.30f * core * (1f + energy * 0.35f + wave)
+        drawCircle(highlight.copy(alpha = a(0.35f)), r * 0.44f * (1f + wave), c, style = Stroke(1.2f * w,
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(r * 0.10f, r * 0.05f), -sim.time * 30f)))
+        drawArc(primary.copy(alpha = a(0.6f)), sim.time * 50f, 220f, false, topLeft = c - Offset(r * 0.52f, r * 0.52f), size = Size(r * 1.04f, r * 1.04f), style = Stroke(1.4f * w))
+
+        // Sparks from the core to the shell
+        for (s in sim.sparks) if (s.life > 0f) {
+            val o = s.target
+            val tx = sx(o); val ty = sy(o)
+            val path = androidx.compose.ui.graphics.Path()
+            path.moveTo(c.x, c.y)
+            for (q in 1..6) {
+                val f = q / 6f
+                val jx = if (q == 6) 0f else (sim.rand() - 0.5f) * r * 0.12f
+                val jy = if (q == 6) 0f else (sim.rand() - 0.5f) * r * 0.12f
+                path.lineTo(c.x + (tx - c.x) * f + jx, c.y + (ty - c.y) * f + jy)
+            }
+            drawPath(path, highlight.copy(alpha = a(s.life * 0.9f)), style = Stroke(1.3f * w))
+        }
+
+        // Core: soft halo, hot centre
+        drawCircle(Brush.radialGradient(listOf(primary.copy(alpha = a(0.55f)), deep.copy(alpha = a(0.18f)), Color.Transparent), c, coreR * 2.4f), coreR * 2.4f, c)
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = a(1f)), highlight.copy(alpha = a(0.9f)), primary.copy(alpha = a(0.55f)), Color.Transparent), c, coreR), coreR, c)
+
+        // Particles
+        if (!glowPass) {
+            val shown = (OrbSim.PARTICLES * density).toInt()
+            for (i in 0 until shown) {
+                val x = sim.qx[i]; val y = sim.qy[i]; val z = sim.qz[i]
+                val sc = 7f / (7f - z)
+                val d = (z / 1.7f + 1f) / 2f
+                val fade = sim.qLife[i].coerceAtMost(1f)
+                drawCircle((if (i % 3 == 0) highlight else secondary).copy(alpha = a((0.25f + 0.7f * d) * fade)), r * (0.008f + 0.012f * d) * sc, Offset(c.x + x * r * sc, c.y + y * r * sc))
+            }
+        }
+    }
+    val glowDraw = remember { pass(true) }
+    val sharpDraw = remember { pass(false) }
+    // A blurred copy underneath makes the lines glow.
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().graphicsLayer {
-            renderEffect = android.graphics.RenderEffect.createBlurEffect(22f, 22f, android.graphics.Shader.TileMode.DECAL).asComposeRenderEffect()
-        }, onDraw = draw)
-        Canvas(Modifier.fillMaxSize(), onDraw = draw)
+            renderEffect = android.graphics.RenderEffect.createBlurEffect(18f, 18f, android.graphics.Shader.TileMode.DECAL).asComposeRenderEffect()
+        }, onDraw = glowDraw)
+        Canvas(Modifier.fillMaxSize(), onDraw = sharpDraw)
+    }
+}
+
+/** The orb's moving parts, stepped once per frame. Plain arrays so a frame allocates almost nothing. */
+private class OrbSim {
+    var time = 0f; private set
+    var mic = 0f; private set
+    var out = 0f; private set
+    /** Pulse of the core: breathing when idle, the voice while listening or speaking. */
+    var energy = 0f; private set
+    private var yaw = 0f
+    private var innerYaw = 0f
+    private var tiltWobble = 0f
+    private var rnd = 0x2545F491
+    private var waveAmp = 0f
+
+    val px = FloatArray(OUTER_N + INNER_N); val py = FloatArray(OUTER_N + INNER_N); val pz = FloatArray(OUTER_N + INNER_N)
+    val qx = FloatArray(PARTICLES); val qy = FloatArray(PARTICLES); val qz = FloatArray(PARTICLES); val qLife = FloatArray(PARTICLES)
+    private val ringPts = Array(RINGS) { FloatArray(RING_SEG * 3) }
+    private val ringPhase = FloatArray(RINGS)
+    class Spark { var life = 0f; var target = 0 }
+    val sparks = List(4) { Spark() }
+    private var sparkDue = 1f
+
+    init { for (i in 0 until PARTICLES) spawn(i, 0.6f + rand() * 1.1f).also { qLife[i] = rand() } }
+
+    fun rand(): Float { rnd = rnd xor (rnd shl 13); rnd = rnd xor (rnd ushr 17); rnd = rnd xor (rnd shl 5); return (rnd ushr 8) / 16777216f }
+
+    private fun spawn(i: Int, radius: Float) {
+        val u = rand() * 2f - 1f; val th = rand() * 6.2832f; val s = kotlin.math.sqrt(1f - u * u)
+        qx[i] = s * cos(th) * radius; qy[i] = u * radius; qz[i] = s * sin(th) * radius; qLife[i] = 0f
+    }
+
+    fun step(dt: Float, speed: Float, attract: Float, swirl: Float, micIn: Float, outIn: Float, thinking: Float, error: Float) {
+        time += dt
+        // Smooth the levels: quick rise, slower fall, so the orb reacts without flicker.
+        mic += (micIn - mic) * (if (micIn > mic) 0.45f else 0.12f)
+        out += (outIn - out) * (if (outIn > out) 0.5f else 0.15f)
+        val breath = 0.5f + 0.5f * sin(time * 1.6f)
+        val target = maxOf(mic, out, 0.12f * breath + thinking * 0.25f * (0.5f + 0.5f * sin(time * 6f)))
+        energy += (target - energy) * 0.25f
+        waveAmp = out * 0.07f + mic * 0.05f
+        yaw += dt * speed * 0.55f
+        innerYaw -= dt * speed * 0.9f
+        tiltWobble = sin(time * 0.23f) * 0.12f
+        for (o in 0 until RINGS) ringPhase[o] += dt * speed * RING_SPEED[o]
+
+        // Particles
+        val spin = 0.18f + swirl * 1.7f + mic * 0.3f
+        for (i in 0 until PARTICLES) {
+            var x = qx[i]; var y = qy[i]; var z = qz[i]
+            val len = kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(0.01f)
+            // turn around the vertical axis (circulate while thinking)
+            val ang = spin * dt * (0.6f + (i % 5) * 0.12f)
+            val ca = cos(ang); val sa = sin(ang)
+            val nx = x * ca - z * sa; val nz = x * sa + z * ca; x = nx; z = nz
+            // fall toward the core while listening, faster when you speak louder
+            val pull = attract * (0.35f + mic * 1.4f) * dt
+            // spread out a little with each syllable while speaking
+            val push = out * 0.9f * dt
+            // drift
+            val f = 1f - pull / len + push / len
+            x *= f; y = y * f + sin(time * 0.7f + i) * 0.02f * dt; z *= f
+            qx[i] = x; qy[i] = y; qz[i] = z
+            qLife[i] += dt * 1.5f
+            val nl = kotlin.math.sqrt(x * x + y * y + z * z)
+            if (nl < 0.16f || nl > 1.85f) spawn(i, if (attract > 0.5f) 1.4f + rand() * 0.4f else if (out > 0.2f) 0.35f + rand() * 0.2f else 0.7f + rand() * 1.0f)
+        }
+
+        // Sparks
+        for (s in sparks) if (s.life > 0f) s.life -= dt * 5.5f
+        val rate = (0.25f + thinking * 2.8f + mic * 1.5f + out * 2.5f) * (1f - error * 0.9f)
+        sparkDue -= dt * rate
+        if (sparkDue <= 0f) {
+            sparkDue = 0.6f + rand()
+            sparks.firstOrNull { it.life <= 0f }?.let { it.life = 1f; it.target = (rand() * OUTER_N).toInt().coerceAtMost(OUTER_N - 1) }
+        }
+    }
+
+    /** How lit a node is right now (0..1): a slow travelling pattern, like data moving over the mesh. */
+    fun blink(i: Int): Float {
+        val v = sin(time * 2.2f + i * 2.399f) * sin(time * 0.9f + i * 0.7f)
+        return if (v > 0.55f) (v - 0.55f) / 0.45f else 0f
+    }
+
+    /** Rotates and projects both shells into px/py/pz (in units of the sphere radius). */
+    fun project() {
+        val tilt = 0.42f + tiltWobble
+        val ct = cos(tilt); val st = sin(tilt)
+        fun put(i: Int, x0: Float, y0: Float, z0: Float, yawA: Float, scale: Float) {
+            val disp = 1f + waveAmp * sin(y0 * 7f + time * 8f) * (if (i < OUTER_N) 1f else 0.5f)
+            val cy = cos(yawA); val sy = sin(yawA)
+            val x1 = x0 * cy + z0 * sy; val z1 = -x0 * sy + z0 * cy
+            val y2 = y0 * ct - z1 * st; val z2 = y0 * st + z1 * ct
+            val s = 7f / (7f - z2 * scale * disp)
+            px[i] = x1 * scale * disp * s; py[i] = y2 * scale * disp * s; pz[i] = z2 * scale * disp
+        }
+        for (i in 0 until OUTER_N) put(i, OUTER[i * 3], OUTER[i * 3 + 1], OUTER[i * 3 + 2], yaw, 1f)
+        for (i in 0 until INNER_N) put(OUTER_N + i, INNER[i * 3], INNER[i * 3 + 1], INNER[i * 3 + 2], innerYaw, 0.56f)
+    }
+
+    /** Points of orbital ring [o], projected (x, y, z) in units of the sphere radius. */
+    fun ring(o: Int): FloatArray {
+        val p = ringPts[o]
+        val rad = RING_R[o]
+        val a = RING_TILT[o]; val b = RING_ROLL[o] + time * 0.05f * (o - 1)
+        val ca = cos(a); val sa = sin(a); val cb = cos(b); val sb = sin(b)
+        for (s in 0 until RING_SEG) {
+            val th = s * 6.2832f / RING_SEG
+            val x0 = cos(th) * rad; val y0 = sin(th) * rad
+            val y1 = y0 * ca; val z1 = y0 * sa
+            val x2 = x0 * cb - y1 * sb; val y2 = x0 * sb + y1 * cb
+            val sc = 7f / (7f - z1)
+            p[s * 3] = x2 * sc; p[s * 3 + 1] = y2 * sc; p[s * 3 + 2] = z1
+        }
+        return p
+    }
+
+    fun ringHead(o: Int): Int = (((ringPhase[o] / 6.2832f) % 1f + 1f) % 1f * RING_SEG).toInt().coerceIn(0, RING_SEG - 1)
+
+    companion object {
+        const val PARTICLES = 64
+        const val RINGS = 3
+        const val RING_SEG = 72
+        val RING_R = floatArrayOf(1.14f, 1.24f, 1.34f)
+        private val RING_TILT = floatArrayOf(1.15f, 1.32f, 0.95f)
+        private val RING_ROLL = floatArrayOf(0.35f, -0.6f, 1.4f)
+        private val RING_SPEED = floatArrayOf(0.9f, -0.6f, 0.45f)
+
+        val OUTER: FloatArray; val OUTER_EDGES: IntArray; val OUTER_N: Int
+        val INNER: FloatArray; val INNER_EDGES: IntArray; val INNER_N: Int
+        /** For each inner node, the outer node it is wired to. */
+        val SPOKES: IntArray
+
+        init {
+            val (iv, ifc) = icosahedron()
+            INNER = iv; INNER_N = iv.size / 3; INNER_EDGES = edges(ifc)
+            val (ov, ofc) = subdivide(iv, ifc)
+            OUTER = ov; OUTER_N = ov.size / 3; OUTER_EDGES = edges(ofc)
+            SPOKES = IntArray(INNER_N) { (it * 7 + 3) % OUTER_N }
+        }
+
+        private fun icosahedron(): Pair<FloatArray, IntArray> {
+            val t = (1f + kotlin.math.sqrt(5f)) / 2f
+            val raw = floatArrayOf(-1f, t, 0f, 1f, t, 0f, -1f, -t, 0f, 1f, -t, 0f, 0f, -1f, t, 0f, 1f, t, 0f, -1f, -t, 0f, 1f, -t,
+                t, 0f, -1f, t, 0f, 1f, -t, 0f, -1f, -t, 0f, 1f)
+            normalize(raw)
+            val f = intArrayOf(0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1)
+            return raw to f
+        }
+
+        private fun normalize(v: FloatArray) {
+            for (i in 0 until v.size / 3) {
+                val l = kotlin.math.sqrt(v[i * 3] * v[i * 3] + v[i * 3 + 1] * v[i * 3 + 1] + v[i * 3 + 2] * v[i * 3 + 2])
+                v[i * 3] /= l; v[i * 3 + 1] /= l; v[i * 3 + 2] /= l
+            }
+        }
+
+        private fun subdivide(v: FloatArray, f: IntArray): Pair<FloatArray, IntArray> {
+            val verts = v.toMutableList()
+            val mid = HashMap<Long, Int>()
+            fun m(a: Int, b: Int): Int {
+                val key = minOf(a, b).toLong() * 100000 + maxOf(a, b)
+                return mid.getOrPut(key) {
+                    for (k in 0..2) verts.add((verts[a * 3 + k] + verts[b * 3 + k]) / 2f)
+                    verts.size / 3 - 1
+                }
+            }
+            val out = ArrayList<Int>()
+            for (i in 0 until f.size / 3) {
+                val a = f[i * 3]; val b = f[i * 3 + 1]; val c = f[i * 3 + 2]
+                val ab = m(a, b); val bc = m(b, c); val ca = m(c, a)
+                out += listOf(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca)
+            }
+            val arr = verts.toFloatArray(); normalize(arr)
+            return arr to out.toIntArray()
+        }
+
+        private fun edges(f: IntArray): IntArray {
+            val set = LinkedHashSet<Long>()
+            for (i in 0 until f.size / 3) for (k in 0..2) {
+                val a = f[i * 3 + k]; val b = f[i * 3 + (k + 1) % 3]
+                set.add(minOf(a, b).toLong() * 100000 + maxOf(a, b))
+            }
+            val e = IntArray(set.size * 2)
+            set.forEachIndexed { i, key -> e[i * 2] = (key / 100000).toInt(); e[i * 2 + 1] = (key % 100000).toInt() }
+            return e
+        }
     }
 }

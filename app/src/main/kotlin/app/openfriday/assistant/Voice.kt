@@ -95,6 +95,10 @@ class Voice @Inject constructor(
     val level = MutableStateFlow(0f)
     /** True while a reply is being read aloud. */
     val speaking = MutableStateFlow(false)
+    /** Loudness 0..1 of Friday's own voice while speaking (system voices: a pulse on each word). */
+    val outLevel = MutableStateFlow(0f)
+    @Volatile private var wordAt = 0L
+    @Volatile private var wordLen = 0
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsEngine: String? = null
@@ -241,6 +245,7 @@ class Voice @Inject constructor(
             if (withTimeoutOrNull(5000) { ready.await() } != true) { created.shutdown(); return null }
             created.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
+                override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) { wordAt = System.nanoTime(); wordLen = end - start }
                 override fun onDone(id: String?) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String?) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
@@ -279,8 +284,18 @@ class Voice @Inject constructor(
         val id = UUID.randomUUID().toString()
         val done = CompletableDeferred<Unit>()
         synchronized(pending) { pending[id] = done }
+        wordAt = 0L
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-        withTimeoutOrNull(30_000) { done.await() }
+        // The phone's engines don't share their audio, so each spoken word gives a short swell instead.
+        val pulse = speakScope.launch {
+            while (true) {
+                val since = (System.nanoTime() - wordAt) / 1e9f
+                val word = (0.25f + wordLen.coerceAtMost(10) * 0.05f)
+                outLevel.value = if (wordAt == 0L) 0.3f else (0.18f + word * kotlin.math.exp(-since * 5f) * (0.8f + 0.2f * kotlin.math.sin(since * 40f))).coerceIn(0f, 1f)
+                kotlinx.coroutines.delay(16)
+            }
+        }
+        try { withTimeoutOrNull(30_000) { done.await() } } finally { pulse.cancel(); outLevel.value = 0f }
     }
 
     /** Starts speaking without waiting for the end. */

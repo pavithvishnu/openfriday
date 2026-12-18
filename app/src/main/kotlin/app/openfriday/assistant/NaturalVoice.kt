@@ -47,6 +47,8 @@ class NaturalVoice @Inject constructor(@ApplicationContext private val context: 
     private val lock = Mutex()
     @Volatile private var stopRequested = false
     @Volatile private var track: AudioTrack? = null
+    /** Loudness 0..1 of the audio being played right now, for the voice-mode orb. */
+    val outLevel = MutableStateFlow(0f)
 
     fun isReady() = File(dir, "model.int8.onnx").isFile && File(dir, "voices.bin").isFile && File(dir, "espeak-ng-data").isDirectory
 
@@ -135,10 +137,30 @@ class NaturalVoice @Inject constructor(@ApplicationContext private val context: 
             track = t
             t.play()
             var written = 0
+            // Loudness of every 1/60 s of audio written; a watcher follows the play head so the orb moves with the voice.
+            val window = (rate / 60).coerceAtLeast(1)
+            val envelope = java.util.Collections.synchronizedList(ArrayList<Float>())
+            val watcher = Thread {
+                while (track === t && !stopRequested) {
+                    val i = runCatching { t.playbackHeadPosition }.getOrDefault(0) / window
+                    outLevel.value = if (i < envelope.size) envelope[i] else 0f
+                    try { Thread.sleep(16) } catch (_: InterruptedException) { break }
+                }
+                outLevel.value = 0f
+            }.apply { isDaemon = true; start() }
             runCatching {
                 // Sentence by sentence, so speech starts before the whole reply is generated.
                 val feed = Feed { chunk ->
-                    if (stopRequested) 0 else { t.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING); written += chunk.size; 1 }
+                    if (stopRequested) 0 else {
+                        var k = 0
+                        while (k < chunk.size) {
+                            val end = minOf(chunk.size, k + window); var sum = 0f
+                            for (j in k until end) sum += chunk[j] * chunk[j]
+                            envelope.add((kotlin.math.sqrt(sum / (end - k)) * 4.5f).coerceIn(0f, 1f))
+                            k = end
+                        }
+                        t.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING); written += chunk.size; 1
+                    }
                 }
                 e.generateWithCallback(clean(text), speaker.coerceIn(0, SPEAKERS.size - 1), speed, feed)
             }
@@ -147,8 +169,10 @@ class NaturalVoice @Inject constructor(@ApplicationContext private val context: 
                 val end = System.currentTimeMillis() + 10_000
                 while (!stopRequested && t.playbackHeadPosition < written && System.currentTimeMillis() < end) Thread.sleep(40)
             }
-            runCatching { t.stop(); t.release() }
             track = null
+            watcher.interrupt()
+            outLevel.value = 0f
+            runCatching { t.stop(); t.release() }
             true
         }
     }
