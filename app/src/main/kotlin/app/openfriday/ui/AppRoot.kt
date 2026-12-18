@@ -239,8 +239,6 @@ fun androidx.navigation.NavController.switchTab(route: String) = navigate(route)
 val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 
-private val SuitGold = androidx.compose.ui.graphics.Color(0xFFE9B949)
-
 /** Floating pill tab bar: icons only, a soft pill slides behind the selected tab. */
 @Composable
 private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, onSelect: (String) -> Unit) {
@@ -250,28 +248,28 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Hot-rod red armour with a gold trim (Got asked for suit colours).
+        // Glossy black pill (Got asked for a black bar; only the Friday button wears suit colours).
         androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = androidx.compose.ui.graphics.Color.Transparent,
-            border = androidx.compose.foundation.BorderStroke(1.2.dp, androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(SuitGold.copy(alpha = 0.9f), SuitGold.copy(alpha = 0.35f), SuitGold.copy(alpha = 0.9f)))),
+            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
             shadowElevation = 10.dp,
             modifier = Modifier.weight(1f).height(64.dp),
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxSize()
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFB3191B), androidx.compose.ui.graphics.Color(0xFF7A0E12), androidx.compose.ui.graphics.Color(0xFF4E080B))))
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f), 0.45f to androidx.compose.ui.graphics.Color.Transparent))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF1C1C1E), androidx.compose.ui.graphics.Color(0xFF0A0A0B), androidx.compose.ui.graphics.Color(0xFF000000))))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), 0.45f to androidx.compose.ui.graphics.Color.Transparent))
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { tab ->
                     val selected = current == tab.route
                     val bg by androidx.compose.animation.animateColorAsState(
-                        if (selected) SuitGold else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
+                        if (selected) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
                     )
                     val tint by androidx.compose.animation.animateColorAsState(
-                        if (selected) androidx.compose.ui.graphics.Color(0xFF5A0A0D) else androidx.compose.ui.graphics.Color(0xFFF6DFA8), label = "tabTint",
+                        if (selected) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f), label = "tabTint",
                     )
                     Box(
                         Modifier.weight(if (selected) 1.5f else 1f).fillMaxSize()
