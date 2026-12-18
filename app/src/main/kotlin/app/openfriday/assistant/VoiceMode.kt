@@ -126,90 +126,86 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 /**
- * Openfriday's own orb: rings of golden glyphs turning against each other, an eight-point star at the centre and
- * sparks thrown off the rim. Turns faster while thinking, swells with your voice and pulses while Friday speaks.
+ * Friday's HUD: a blue holographic display drawn in code (our own design, in the spirit of a film AI's interface).
+ * Segmented rings turn against each other, data arcs sweep, and a ring of light waves with your voice and
+ * with Friday's while it speaks. Turns faster while thinking.
  */
 @Composable
 private fun VoiceOrb(listening: Boolean, level: Float, speaking: Boolean, thinking: Boolean, modifier: Modifier) {
-    val t = rememberInfiniteTransition(label = "orb")
+    val t = rememberInfiniteTransition(label = "hud")
     val clock by t.animateFloat(0f, 1000f, infiniteRepeatable(tween(1_000_000, easing = LinearEasing)), label = "clock")
-    val talk by t.animateFloat(0f, 1f, infiniteRepeatable(tween(240), RepeatMode.Reverse), label = "talk")
-    val breathe by t.animateFloat(0.97f, 1.02f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "breathe")
-    val target = when {
-        listening -> 1f + level * 0.12f
-        speaking -> 1.0f + talk * 0.05f
-        else -> breathe
-    }
-    val scale by animateFloatAsState(target, spring(dampingRatio = 0.55f, stiffness = 300f), label = "scale")
-    val speed by animateFloatAsState(if (thinking) 3.2f else if (listening || speaking) 1.6f else 1f, tween(600), label = "speed")
-    val heat by animateFloatAsState(if (listening) 0.8f + level * 0.2f else if (speaking) 0.85f + talk * 0.15f else 0.75f, tween(150), label = "heat")
-    // Seconds that run faster while thinking.
+    val talk by t.animateFloat(0f, 1f, infiniteRepeatable(tween(180), RepeatMode.Reverse), label = "talk")
+    val amp by animateFloatAsState(
+        when { listening -> 0.15f + level * 0.85f; speaking -> 0.35f + talk * 0.45f; thinking -> 0.2f; else -> 0.08f },
+        tween(90), label = "amp",
+    )
+    val speed by animateFloatAsState(if (thinking) 3.5f else if (listening || speaking) 1.5f else 1f, tween(600), label = "speed")
+    val glow by animateFloatAsState(if (listening || speaking) 1f else 0.8f, tween(300), label = "glow")
     val phase = remember { floatArrayOf(0f, 0f) }
     val dt = (clock - phase[1]).let { if (it < 0f || it > 1f) 0.016f else it }
     phase[1] = clock; phase[0] += dt * speed
     val sec = phase[0]
 
-    val gold = Color(0xFFFFB13B); val hot = Color(0xFFFFE08A); val deep = Color(0xFFFF7A1A)
-    val sparks = remember { List(150) { i -> floatArrayOf((i * 137.5f) % 360f, (i * 0.618f) % 1f, 0.6f + (i % 7) / 10f) } }
+    val cyan = Color(0xFF29D8FF); val ice = Color(0xFFBDF4FF); val blue = Color(0xFF1E7BFF)
 
     val draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
         val c = center
-        val r = size.minDimension / 2f * 0.80f * scale
-        fun ring(radius: Float, width: Float, alpha: Float) = drawCircle(gold.copy(alpha = alpha * heat), radius, c, style = Stroke(width))
-        fun ticks(radius: Float, count: Int, len: Float, width: Float, rot: Float, alpha: Float, every: Int = 1) = rotate(rot, c) {
-            for (i in 0 until count) {
-                if (i % every != 0) continue
-                val a = Math.toRadians(i * 360.0 / count).toFloat()
-                val o = Offset(cos(a), sin(a))
-                drawLine(hot.copy(alpha = alpha * heat), c + o * radius, c + o * (radius - len), width)
-            }
-        }
-        fun arcs(radius: Float, count: Int, sweep: Float, width: Float, rot: Float, alpha: Float) = rotate(rot, c) {
-            for (i in 0 until count) drawArc(gold.copy(alpha = alpha * heat), i * 360f / count, sweep, false,
-                topLeft = c - Offset(radius, radius), size = Size(radius * 2, radius * 2), style = Stroke(width))
+        val r = size.minDimension / 2f * 0.86f
+        fun a(x: Float) = (x * glow).coerceIn(0f, 1f)
+        fun ring(radius: Float, w: Float, alpha: Float, col: Color = cyan) = drawCircle(col.copy(alpha = a(alpha)), radius, c, style = Stroke(w))
+        fun arc(radius: Float, start: Float, sweep: Float, w: Float, alpha: Float, col: Color = cyan) =
+            drawArc(col.copy(alpha = a(alpha)), start, sweep, false, topLeft = c - Offset(radius, radius), size = Size(radius * 2, radius * 2), style = Stroke(w))
+        fun tick(radius: Float, deg: Float, len: Float, w: Float, alpha: Float, col: Color = ice) {
+            val rad = Math.toRadians(deg.toDouble()).toFloat(); val o = Offset(cos(rad), sin(rad))
+            drawLine(col.copy(alpha = a(alpha)), c + o * radius, c + o * (radius - len), w)
         }
 
-        // Glow
-        drawCircle(Brush.radialGradient(listOf(deep.copy(alpha = 0.45f * heat), deep.copy(alpha = 0.12f * heat), Color.Transparent), c, r * 1.35f), r * 1.35f, c)
-        // Outer rim: double ring with glyph boxes
-        ring(r, 5f, 0.95f); ring(r * 0.94f, 2f, 0.7f)
-        rotate(sec * 18f, c) {
-            for (i in 0 until 24) {
-                val a = Math.toRadians(i * 15.0).toFloat()
-                val p = c + Offset(cos(a), sin(a)) * (r * 0.97f)
-                if (i % 3 == 0) drawRect(hot.copy(alpha = 0.9f * heat), p - Offset(5f, 5f), Size(10f, 10f))
-            }
+        // Soft blue field
+        drawCircle(Brush.radialGradient(listOf(blue.copy(alpha = 0.28f), blue.copy(alpha = 0.08f), Color.Transparent), c, r * 1.2f), r * 1.2f, c)
+        // Outer frame: thin ring and four brackets turning slowly
+        ring(r, 1.5f, 0.55f)
+        for (i in 0 until 4) arc(r * 1.04f, sec * 8f + i * 90f + 20f, 50f, 4f, 0.9f)
+        // Degree ring: a tick every 5°, longer every 30°
+        for (i in 0 until 72) tick(r * 0.95f, i * 5f - sec * 6f, if (i % 6 == 0) r * 0.07f else r * 0.03f, if (i % 6 == 0) 3f else 1.5f, if (i % 6 == 0) 0.9f else 0.5f)
+        // Segmented ring, some segments lit
+        for (i in 0 until 40) {
+            val lit = ((i * 7 + (sec * 3).toInt()) % 9) < 3
+            arc(r * 0.83f, i * 9f + sec * 14f, 6.5f, if (lit) 7f else 5f, if (lit) 0.95f else 0.3f, if (lit) ice else cyan)
         }
-        ticks(r * 0.92f, 120, r * 0.05f, 2f, -sec * 10f, 0.8f)
-        // Middle band: arcs turning the other way, with runes as short bars
-        arcs(r * 0.80f, 6, 38f, 6f, -sec * 26f, 0.9f)
-        arcs(r * 0.74f, 3, 80f, 2f, sec * 40f, 0.7f)
-        ticks(r * 0.70f, 36, r * 0.08f, 4f, sec * 22f, 0.75f, every = 2)
-        ring(r * 0.62f, 3f, 0.8f)
-        // Inner: two squares make an eight-point star, turning slowly
-        for (k in 0..1) rotate(sec * 14f * (if (k == 0) 1 else -1) + k * 45f, c) {
-            val h = r * 0.46f
-            drawRect(gold.copy(alpha = 0.85f * heat), c - Offset(h, h), Size(h * 2, h * 2), style = Stroke(3f))
+        // Data arcs that grow and shrink
+        arc(r * 0.76f, -sec * 30f, 60f + 50f * sin(sec * 1.3f), 3f, 0.8f)
+        arc(r * 0.76f, -sec * 30f + 180f, 40f + 30f * cos(sec * 1.7f), 3f, 0.6f)
+        // Voice ring: a circle of light that waves with the sound
+        val path = androidx.compose.ui.graphics.Path()
+        val rv = r * 0.62f
+        for (k in 0..180) {
+            val th = k * 2f
+            val rad = Math.toRadians(th.toDouble()).toFloat()
+            val wobble = sin(rad * 6 + sec * 7f) * 0.5f + sin(rad * 11 - sec * 9f) * 0.3f + sin(rad * 17 + sec * 13f) * 0.2f
+            val rr = rv + wobble * amp * r * 0.14f
+            val p = c + Offset(cos(rad), sin(rad)) * rr
+            if (k == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
         }
-        ring(r * 0.33f, 2.5f, 0.8f)
-        ticks(r * 0.31f, 24, r * 0.06f, 2f, -sec * 50f, 0.8f)
-        drawCircle(Brush.radialGradient(listOf(hot.copy(alpha = 0.95f * heat), gold.copy(alpha = 0.35f * heat), Color.Transparent), c, r * 0.24f), r * 0.24f, c)
-        // Sparks flung off the rim, faster and brighter when active
-        sparks.forEach { sp ->
-            val life = ((sec * 0.55f * sp[2] + sp[1]) % 1f)
-            val ang = Math.toRadians((sp[0] + sec * 18f).toDouble()).toFloat()
-            val dir = Offset(cos(ang), sin(ang))
-            val tangent = Offset(-dir.y, dir.x)
-            val start = c + dir * r
-            val p = start + tangent * (life * r * 0.45f) + dir * (life * r * (0.1f + 0.3f * sp[1]))
-            val a = (1f - life) * heat
-            drawLine(hot.copy(alpha = a), p, p - tangent * (14f + 26f * (1f - life)), 3.5f * (1f - life) + 1f)
+        path.close()
+        drawPath(path, ice.copy(alpha = a(0.95f)), style = Stroke(3.5f))
+        drawPath(path, cyan.copy(alpha = a(0.25f)), style = Stroke(12f))
+        // Inner rings with markers
+        ring(r * 0.48f, 2f, 0.7f)
+        for (i in 0 until 3) {
+            val deg = sec * 40f + i * 120f
+            val rad = Math.toRadians(deg.toDouble()).toFloat()
+            val p = c + Offset(cos(rad), sin(rad)) * (r * 0.48f)
+            drawCircle(ice.copy(alpha = a(1f)), 5f, p)
         }
+        for (i in 0 until 24) tick(r * 0.42f, i * 15f + sec * 20f, r * 0.04f, 2f, 0.6f, cyan)
+        arc(r * 0.34f, sec * 60f, 250f, 2.5f, 0.85f, ice)
+        // Core
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.95f), ice.copy(alpha = 0.8f), cyan.copy(alpha = 0.35f), Color.Transparent), c, r * 0.26f * (1f + amp * 0.25f)), r * 0.26f * (1f + amp * 0.25f), c)
     }
-    // A blurred copy underneath gives the lines their fiery glow.
+    // A blurred copy underneath makes the lines glow like a hologram.
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().graphicsLayer {
-            renderEffect = android.graphics.RenderEffect.createBlurEffect(28f, 28f, android.graphics.Shader.TileMode.DECAL).asComposeRenderEffect()
+            renderEffect = android.graphics.RenderEffect.createBlurEffect(22f, 22f, android.graphics.Shader.TileMode.DECAL).asComposeRenderEffect()
         }, onDraw = draw)
         Canvas(Modifier.fillMaxSize(), onDraw = draw)
     }
