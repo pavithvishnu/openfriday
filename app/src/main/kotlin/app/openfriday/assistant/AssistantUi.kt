@@ -113,6 +113,11 @@ class AssistantViewModel @Inject constructor(
     val close = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val lines = MutableStateFlow(listOf(ChatLine(false, greeting("", "Friday"))))
     val thinking = MutableStateFlow(false)
+    /** Full-screen voice conversation: keeps listening after each answer until closed or muted. */
+    val voiceMode = MutableStateFlow(false)
+    val muted = MutableStateFlow(false)
+    /** The latest reply, shown as a caption in voice mode. */
+    val caption = MutableStateFlow("")
     val speak = voice.prefs.map { it.speakReplies }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val assistantName = voice.prefs.map { it.name }.stateIn(viewModelScope, SharingStarted.Eagerly, "Friday")
     /** Intent URIs to open (Google Maps), for the screen to launch. */
@@ -153,11 +158,17 @@ class AssistantViewModel @Inject constructor(
             val r = engine.handle(text)
             thinking.value = false
             lines.value = lines.value + ChatLine(false, r.text, r.route, r.confirm, r.usedModel, r.links, r.draft)
+            caption.value = r.text
             persist()
             r.permission?.let { askPermission.tryEmit(it to text) }
             if (r.closeSheet) { kotlinx.coroutines.delay(600); voice.stop(); close.tryEmit(Unit); return@launch }
             r.launch?.let { launches.tryEmit(it) }
-            if (spoken) {
+            if (spoken && voiceMode.value) {
+                // Voice mode always speaks and keeps the conversation going, unless it left the app or needs a tap.
+                voice.speakAndWait(r.text.take(600))
+                if (voiceMode.value && r.launch == null && r.confirm == null && !muted.value) { kotlinx.coroutines.delay(200); voiceTurn() }
+                else if (r.launch != null || r.confirm != null) voiceMode.value = false
+            } else if (spoken) {
                 if (speak.value) voice.speakAndWait(r.text.take(400))
                 // Conversation mode: listen again for a follow-up, unless we just left the app for Maps.
                 if ((voice.prefs.first().followUp || r.draft != null) && r.launch == null && r.confirm == null) {
@@ -198,6 +209,30 @@ class AssistantViewModel @Inject constructor(
     }
 
     fun listen() = voice.listen { text -> if (text != null) send(text, spoken = true) }
+
+    private var quietTurns = 0
+
+    /** One voice-mode turn. Silence twice in a row pauses it (tap the orb to carry on). */
+    fun voiceTurn() {
+        if (!voiceMode.value || muted.value) return
+        voice.listen { text ->
+            if (!voiceMode.value) return@listen
+            if (text.isNullOrBlank()) { if (++quietTurns < 2 && !muted.value) voiceTurn() }
+            else { quietTurns = 0; send(text, spoken = true) }
+        }
+    }
+
+    fun openVoiceMode() { voiceMode.value = true; muted.value = false; quietTurns = 0; caption.value = ""; voiceTurn() }
+    fun closeVoiceMode() { voiceMode.value = false; voice.stop(); voice.stopSpeaking() }
+    fun toggleMute() {
+        muted.value = !muted.value
+        if (muted.value) voice.stop() else { quietTurns = 0; voiceTurn() }
+    }
+    /** Tap on the orb: interrupt speech, or start listening again. */
+    fun tapOrb() {
+        if (voice.speaking.value) voice.stopSpeaking()
+        else if (voice.state.value != Voice.State.LISTENING && !thinking.value) { muted.value = false; quietTurns = 0; voiceTurn() }
+    }
 
     fun setSpeak(on: Boolean) = viewModelScope.launch { voice.update { it[VoicePrefs.SPEAK] = on }; if (!on) voice.stopSpeaking() }
 }
@@ -329,9 +364,10 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
     val scheme = MaterialTheme.colorScheme
     var text by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) vm.listen() }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) vm.openVoiceMode() }
+    val voiceMode by vm.voiceMode.collectAsState()
     fun startListening() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.listen()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.openVoiceMode()
         else mic.launch(Manifest.permission.RECORD_AUDIO)
     }
     LaunchedEffect(Unit) { if (ScreenAsk.shared != null) vm.askShared() else if (startVoice) startListening() }
@@ -355,13 +391,14 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
         }
     }
     val isListening = listening == Voice.State.LISTENING
+    if (voiceMode) VoiceModeScreen(vm, name, onKeyboard = { vm.closeVoiceMode() }, onClose = { vm.closeVoiceMode() })
     val suggestions = androidx.compose.runtime.remember { suggestionsNow() }
     fun useSuggestion(sug: String) {
         if (sug.endsWith(" to")) text = "$sug " else vm.send(sug)
     }
 
     ModalBottomSheet(
-        onDismissRequest = { vm.voice.stop(); onDismiss() },
+        onDismissRequest = { vm.closeVoiceMode(); onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = scheme.surfaceContainerLow,
     ) {

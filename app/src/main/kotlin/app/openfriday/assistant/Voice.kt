@@ -88,6 +88,10 @@ class Voice @Inject constructor(
 
     val state = MutableStateFlow(State.IDLE)
     val partial = MutableStateFlow("")
+    /** Microphone loudness 0..1 while listening, for the voice-mode orb. */
+    val level = MutableStateFlow(0f)
+    /** True while a reply is being read aloud. */
+    val speaking = MutableStateFlow(false)
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsEngine: String? = null
@@ -148,7 +152,7 @@ class Voice @Inject constructor(
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { state.value = State.LISTENING }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { level.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
@@ -187,6 +191,7 @@ class Voice @Inject constructor(
     fun stop() {
         recognizer?.let { runCatching { it.stopListening() } }
         release()
+        level.value = 0f
         state.value = State.IDLE
     }
 
@@ -210,6 +215,7 @@ class Voice @Inject constructor(
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String?) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
                 override fun onError(id: String?, errorCode: Int) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
+                override fun onStop(id: String?, interrupted: Boolean) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
             })
             tts = created
             ttsEngine = p.engine
@@ -233,6 +239,11 @@ class Voice @Inject constructor(
 
     /** Speaks and returns when finished (or after a timeout). */
     suspend fun speakAndWait(text: String) {
+        speaking.value = true
+        try { speakAndWaitInner(text) } finally { speaking.value = false }
+    }
+
+    private suspend fun speakAndWaitInner(text: String) {
         naturalSpeaker()?.let { (sid, rate) -> if (natural.speak(text, sid, rate)) return }
         val t = engine() ?: return
         val id = UUID.randomUUID().toString()
@@ -250,7 +261,7 @@ class Voice @Inject constructor(
 
     private val speakScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
-    fun stopSpeaking() { tts?.stop(); natural.stop() }
+    fun stopSpeaking() { tts?.stop(); natural.stop(); speaking.value = false }
 
     /** Installed text-to-speech engines (Samsung, Google, …). */
     suspend fun engines(): List<TtsEngine> {
