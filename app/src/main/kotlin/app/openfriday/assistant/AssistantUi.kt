@@ -8,6 +8,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color as C
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -205,22 +209,32 @@ private fun greeting(name: String, me: String) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    // Suit colours: a glossy red disc with a gold rim, an arc-reactor glow in the middle and the oF mark in gold.
+    // "Arc core" (Got's pick): a red disc with a gold rim, a ring of ten cyan segments and a bright core. Our own artwork.
     Surface(
         shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
-        modifier = modifier.size(56.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) }),
-    ) {
-        Box(
-            Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFFD32023), androidx.compose.ui.graphics.Color(0xFF8E1116), androidx.compose.ui.graphics.Color(0xFF560A0D))))
-                .border(2.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFFFFE08A), androidx.compose.ui.graphics.Color(0xFFC8912E), androidx.compose.ui.graphics.Color(0xFFFFD36B))), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.radialGradient(
-                listOf(androidx.compose.ui.graphics.Color(0xFFB8F4FF).copy(alpha = 0.9f), androidx.compose.ui.graphics.Color(0xFF2FB8F5).copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.Transparent), radius = 70f)))
-            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.26f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
-            Icon(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.ic_stat_friday), "Assistant (hold to talk)",
-                tint = androidx.compose.ui.graphics.Color(0xFFFFD36B), modifier = Modifier.size(30.dp))
-        }
+        modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) })
+            .semantics { contentDescription = "Assistant (hold to talk)" },
+    ) { ArcCore(Modifier.fillMaxSize()) }
+}
+
+@Composable
+fun ArcCore(modifier: Modifier = Modifier) {
+    val cyan = C(0xFFB8F4FF)
+    val gold = androidx.compose.ui.graphics.Brush.linearGradient(listOf(C(0xFFFFE08A), C(0xFFC8912E), C(0xFFFFD36B)))
+    androidx.compose.foundation.Canvas(modifier) {
+        val r = size.minDimension / 2
+        val u = r / 47f // drawn on a 100-unit disc
+        drawCircle(androidx.compose.ui.graphics.Brush.linearGradient(listOf(C(0xFFD32023), C(0xFF8E1116), C(0xFF560A0D)), start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(size.width, size.height)), r)
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(C(0xFF7FE8FF).copy(alpha = 0.55f), C(0xFF2FB8F5).copy(alpha = 0.25f), C.Transparent), center = center, radius = 34 * u), 34 * u)
+        val seg = androidx.compose.ui.graphics.drawscope.Stroke(width = 6 * u)
+        val box = androidx.compose.ui.geometry.Size(48 * u, 48 * u)
+        val tl = androidx.compose.ui.geometry.Offset(center.x - 24 * u, center.y - 24 * u)
+        for (i in 0 until 10) drawArc(cyan, i * 36f, 26f, false, tl, box, style = seg)
+        drawCircle(gold, 31 * u, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f * u))
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(C.White, cyan, C(0xFF2FB8F5).copy(alpha = 0.6f), C.Transparent), center = center, radius = 11 * u), 11 * u)
+        drawCircle(C.White, 6 * u)
+        drawCircle(androidx.compose.ui.graphics.Brush.verticalGradient(0f to C.White.copy(alpha = 0.26f), 0.5f to C.Transparent), r)
+        drawCircle(gold, r - 1.5f * u, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3 * u))
     }
 }
 

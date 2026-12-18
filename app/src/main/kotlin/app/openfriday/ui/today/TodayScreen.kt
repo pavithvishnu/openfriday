@@ -12,6 +12,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.clickable
+import app.openfriday.ui.common.isDark
+import app.openfriday.ui.common.lift
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -389,20 +391,38 @@ private fun BriefWidget(vm: TodayViewModel) {
         // One swipeable card per item, with page dots, so the brief stays the same size however much it says.
         val pager = androidx.compose.foundation.pager.rememberPagerState { b.lines.size }
         var open by remember { mutableStateOf<String?>(null) }
-        androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth()) { i ->
-            val line = b.lines[i]
-            val (icon, tint) = briefIcon(line, scheme)
-            Tile(Modifier.fillMaxWidth().height(116.dp), title = briefTitle(line), color = tint, art = icon, onClick = { open = line }) {
-                Text(briefBody(line), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (b.lines.size > 1) {
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                repeat(b.lines.size) { i ->
-                    val on = pager.currentPage == i
-                    Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 16.dp else 6.dp).clip(CircleShape)
-                        .background(if (on) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f)))
+        // One frosted glass card (like Samsung Health's top card); each item swipes inside it, with the page dots at its foot.
+        val dark = scheme.isDark()
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.6f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color(0x14111827)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(bottom = 12.dp)) {
+                androidx.compose.foundation.pager.HorizontalPager(pager, modifier = Modifier.fillMaxWidth()) { i ->
+                    val line = b.lines[i]
+                    val (icon, tint) = briefIcon(line, scheme)
+                    Column(Modifier.fillMaxWidth().height(104.dp).clickable { open = line }.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(26.dp).clip(CircleShape).background(tint.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                                Icon(icon, null, Modifier.size(16.dp), tint = tint.lift(0.35f))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(briefTitle(line), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(briefBody(line), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (b.lines.size > 1) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        repeat(b.lines.size) { i ->
+                            val on = pager.currentPage == i
+                            Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 16.dp else 6.dp).clip(CircleShape)
+                                .background(if (on) scheme.onSurface else scheme.onSurface.copy(alpha = 0.3f)))
+                        }
+                    }
                 }
             }
         }

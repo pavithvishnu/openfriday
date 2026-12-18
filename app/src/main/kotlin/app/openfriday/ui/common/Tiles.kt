@@ -143,16 +143,16 @@ fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
     val fg = MaterialTheme.colorScheme.onSurface
     Surface(shape = RoundedCornerShape(30.dp), color = glass(dark).copy(alpha = if (dark) 0.55f else 0.85f), modifier = modifier.fillMaxWidth(),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color(0x14111827))) {
-        LazyRow(Modifier.padding(vertical = 6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyRow(Modifier.padding(vertical = 4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(items) { _, it ->
                 Box(
-                    Modifier.size(width = 62.dp, height = 50.dp).clip(RoundedCornerShape(22.dp))
+                    Modifier.size(width = 60.dp, height = 40.dp).clip(RoundedCornerShape(20.dp))
                         .background(if (it.selected) fg.copy(alpha = if (dark) 0.14f else 0.08f) else Color.Transparent)
                         .clickable(onClickLabel = it.label, onClick = it.onClick)
                         .semantics { contentDescription = it.label },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(it.icon, null, tint = fg.copy(alpha = if (it.selected) 1f else 0.85f), modifier = Modifier.size(26.dp))
+                    Icon(it.icon, null, tint = fg.copy(alpha = if (it.selected) 1f else 0.85f), modifier = Modifier.size(22.dp))
                 }
             }
         }

@@ -109,7 +109,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
       Box(Modifier.fillMaxSize()) {
        androidx.compose.runtime.CompositionLocalProvider(
            LocalOpenAssistant provides { voice -> assistant = voice },
-           app.openfriday.ui.common.LocalBarInset provides (if (onTab) 92.dp else 0.dp),
+           app.openfriday.ui.common.LocalBarInset provides (if (onTab) 78.dp else 0.dp),
        ) {
         NavHost(
             navController = nav,
@@ -245,7 +245,7 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
     // The pill and Friday's round button sit side by side, so nothing floats over the screen's content.
     androidx.compose.foundation.layout.Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Glossy black pill (Got asked for a black bar; only the Friday button wears suit colours).
@@ -254,13 +254,13 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
             color = androidx.compose.ui.graphics.Color.Transparent,
             border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
             shadowElevation = 10.dp,
-            modifier = Modifier.weight(1f).height(64.dp),
+            modifier = Modifier.weight(1f).height(54.dp),
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxSize()
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF1C1C1E), androidx.compose.ui.graphics.Color(0xFF0A0A0B), androidx.compose.ui.graphics.Color(0xFF000000))))
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), 0.45f to androidx.compose.ui.graphics.Color.Transparent))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { tab ->
@@ -279,7 +279,7 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
                             .animateContentSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(if (selected) 27.dp else 25.dp))
+                        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(if (selected) 24.dp else 22.dp))
                     }
                 }
             }
