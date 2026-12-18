@@ -1,30 +1,29 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Openfriday "oF" wave mark: our own artwork. -->
-    <group android:pivotX="56" android:pivotY="54" android:scaleX="1.0" android:scaleY="1.0" android:translateX="-2">
-        <path android:pathData="M44.2,48.6 A10,10 0 1,0 47.07,65.07 C53,59 55,44 60,40 Q63,37 68,37 L82,37" android:strokeWidth="7.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000">
+    <!-- Openfriday oF wave mark (concept 03): our own artwork. -->
+    <group android:pivotX="55.5" android:pivotY="53.4" android:scaleX="0.76" android:scaleY="0.76" android:translateX="-1.50" android:translateY="0.60">
+        <path android:pathData="M37.61,52.52 A13.2,13.2 0 1,0 34.49,72.19 C42.99,66.89 53,33 66,32.8" android:strokeWidth="8" android:fillColor="#00000000">
           <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="30" android:startY="70" android:endX="84" android:endY="36">
-                <item android:offset="0" android:color="#FF2F5BEA" />
-                <item android:offset="0.6" android:color="#FF2E9BF0" />
-                <item android:offset="1" android:color="#FF2FD4F5" />
-            </gradient>
+                <gradient android:type="linear" android:startX="16" android:startY="76" android:endX="96" android:endY="30">
+                <item android:offset="0" android:color="#FF2F5BEA" /><item android:offset="0.55" android:color="#FF2E9BF0" /><item android:offset="1" android:color="#FF2FD4F5" /></gradient>
           </aapt:attr>
         </path>
-        <path android:pathData="M58.5,53 L74,53" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000">
-          <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="56" android:startY="72" android:endX="76" android:endY="52">
-                <item android:offset="0" android:color="#FFF0442E" />
-                <item android:offset="1" android:color="#FFFF8A3D" />
-            </gradient>
+        <path android:pathData="M64,28.8 L97,28.8 L90.8,36.8 L64,36.8 Z">
+          <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="16" android:startY="76" android:endX="96" android:endY="30">
+                <item android:offset="0" android:color="#FF2F5BEA" /><item android:offset="0.55" android:color="#FF2E9BF0" /><item android:offset="1" android:color="#FF2FD4F5" /></gradient>
           </aapt:attr>
         </path>
-        <path android:pathData="M56.5,60.5 L65,71" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000">
-          <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="56" android:startY="72" android:endX="76" android:endY="52">
-                <item android:offset="0" android:color="#FFF0442E" />
-                <item android:offset="1" android:color="#FFFF8A3D" />
-            </gradient>
+        <path android:pathData="M58,49 L86,49 L80,57 L56.5,57 Z">
+          <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="58" android:startY="78" android:endX="84" android:endY="48">
+                <item android:offset="0" android:color="#FFF0442E" /><item android:offset="1" android:color="#FFFF8A3D" /></gradient>
+          </aapt:attr>
+        </path>
+        <path android:pathData="M53.5,63 L62,63 L70.5,78 L61.5,78 Z">
+          <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="58" android:startY="78" android:endX="84" android:endY="48">
+                <item android:offset="0" android:color="#FFF0442E" /><item android:offset="1" android:color="#FFFF8A3D" /></gradient>
           </aapt:attr>
         </path>
     </group>

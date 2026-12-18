@@ -1,11 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
-    <!-- Status bar icon: Friday's "oF" wave mark in one colour (the system tints it). -->
-    <group android:translateX="-26" android:translateY="-24">
-        <group>
-            <path android:pathData="M44.2,48.6 A10,10 0 1,0 47.07,65.07 C53,59 55,44 60,40 Q63,37 68,37 L82,37" android:strokeColor="#FFFFFFFF" android:strokeWidth="7.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
-            <path android:pathData="M58.5,53 L74,53" android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
-            <path android:pathData="M56.5,60.5 L65,71" android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
-        </group>
+    android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Status bar and button mark in one colour (tinted by the system). Openfriday oF wave mark (concept 03): our own artwork. -->
+    <group android:pivotX="55.5" android:pivotY="53.4" android:scaleX="1.2" android:scaleY="1.2" android:translateX="-1.50" android:translateY="0.60">
+        <path android:pathData="M37.61,52.52 A13.2,13.2 0 1,0 34.49,72.19 C42.99,66.89 53,33 66,32.8" android:strokeWidth="8" android:fillColor="#00000000" android:strokeColor="#FFFFFFFF">
+        </path>
+        <path android:pathData="M64,28.8 L97,28.8 L90.8,36.8 L64,36.8 Z" android:fillColor="#FFFFFFFF">
+        </path>
+        <path android:pathData="M58,49 L86,49 L80,57 L56.5,57 Z" android:fillColor="#FFFFFFFF">
+        </path>
+        <path android:pathData="M53.5,63 L62,63 L70.5,78 L61.5,78 Z" android:fillColor="#FFFFFFFF">
+        </path>
     </group>
 </vector>
