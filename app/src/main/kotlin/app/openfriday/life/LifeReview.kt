@@ -59,8 +59,8 @@ fun LifeReviewScreen(nav: NavController, vm: LifeReviewViewModel = hiltViewModel
             items(wide.map { it to next() }) { (r, c) -> ReviewTile(r, c, Modifier.fillMaxWidth()) }
             items(small.chunked(2).map { row -> row.map { it to next() } }) { row ->
                 androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    // A lone last tile takes the full width instead of leaving a gap.
                     row.forEach { (r, c) -> ReviewTile(r, c, Modifier.weight(1f)) }
-                    if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 }
             }
         }

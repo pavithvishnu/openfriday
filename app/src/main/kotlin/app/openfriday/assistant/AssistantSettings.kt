@@ -207,7 +207,7 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
         else -> when {
             prefs.wakeWord && wakeRunning -> "Listening offline. A notification stays while it's on."
             prefs.wakeWord -> "On, but paused. Open the app to resume (needed after a restart)."
-            else -> "Hands-free, offline. Keeps the mic listening in the background, because Android reserves the low-power hotword chip Bixby and Google use for system apps."
+            else -> "Hands-free and offline. Keeps the mic listening in the background, so it uses more battery."
         }
     }
     ListItem(

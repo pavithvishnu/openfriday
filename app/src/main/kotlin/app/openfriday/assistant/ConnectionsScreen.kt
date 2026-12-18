@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import app.openfriday.ui.common.GlossyExtendedFab as ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.openfriday.ui.common.GlassListItem as ListItem
@@ -136,11 +135,8 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                 IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             })
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add MCP server") })
-        },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 180.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 120.dp)) {
             item { Header("Cloud AI") }
             item {
                 Text(
@@ -203,9 +199,14 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
+            item {
+                Button(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Icon(Icons.Filled.Add, null); Text("Add MCP server", Modifier.padding(start = 6.dp))
+                }
+            }
             busy?.let { b -> item { Text(b, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) } }
             signIn?.let { m -> item { Text(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary) } }
-            if (servers.isEmpty()) item { app.openfriday.ui.common.EmptyState("No MCP servers yet. Tap Add MCP server to connect one.") }
+            if (servers.isEmpty()) item { app.openfriday.ui.common.EmptyState("No MCP servers yet. Tap Add MCP server above to connect one.") }
             items(servers, key = { it.id }) { s ->
                 ListItem(
                     modifier = Modifier.clickable { vm.showTools(s) },

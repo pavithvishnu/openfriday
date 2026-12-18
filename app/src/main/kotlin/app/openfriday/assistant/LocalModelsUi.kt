@@ -149,18 +149,23 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clickable { editHome = true },
             headlineContent = { Text((homeUrl ?: "No server yet") + if (prefs.brain == CloudBrain.Provider.LOCAL.id) "  ✓ In use" else "") },
             supportingContent = {
-                Text(when {
-                    homeUrl == null -> "Ollama, LM Studio, llama.cpp or any OpenAI-compatible server on your Wi-Fi. Only your question and the chat go to it, like a cloud model."
-                    homeModels == null -> "Checking…"
-                    homeModels!!.isEmpty() -> "Can't reach it, or it lists no models. Check the address and that the server listens on your network (Ollama: OLLAMA_HOST=0.0.0.0)."
-                    else -> "${homeModels!!.size} models: " + homeModels!!.take(4).joinToString()
-                })
-            },
-            trailingContent = {
-                when {
-                    homeUrl == null -> Button(onClick = { editHome = true }) { Text("+ Add server") }
-                    !homeModels.isNullOrEmpty() && prefs.brain != CloudBrain.Provider.LOCAL.id -> TextButton(onClick = { onUse(CloudBrain.Provider.LOCAL) }) { Text("Use") }
-                    else -> TextButton(onClick = { editHome = true }) { Text("Edit") }
+                Column {
+                    Text(when {
+                        homeUrl == null -> "Ollama, LM Studio, llama.cpp or any OpenAI-compatible server on your Wi-Fi. Only your question and the chat go to it, like a cloud model."
+                        homeModels == null -> "Checking…"
+                        homeModels!!.isEmpty() -> "Can't reach it, or it lists no models. Check the address and that the server listens on your network (Ollama: OLLAMA_HOST=0.0.0.0)."
+                        else -> "${homeModels!!.size} models: " + homeModels!!.take(4).joinToString()
+                    })
+                    Row(Modifier.padding(top = 8.dp)) {
+                        when {
+                            homeUrl == null -> Button(onClick = { editHome = true }) { Text("+ Add server") }
+                            !homeModels.isNullOrEmpty() && prefs.brain != CloudBrain.Provider.LOCAL.id -> {
+                                Button(onClick = { onUse(CloudBrain.Provider.LOCAL) }) { Text("Use") }
+                                TextButton(onClick = { editHome = true }) { Text("Edit") }
+                            }
+                            else -> TextButton(onClick = { editHome = true }) { Text("Edit") }
+                        }
+                    }
                 }
             },
         )

@@ -31,6 +31,7 @@ import androidx.lifecycle.viewModelScope
 import app.openfriday.ui.common.GlossyRadio as RadioButton
 import app.openfriday.ui.common.PillTextButton as TextButton
 import app.openfriday.ui.settings.SwitchRow
+import app.openfriday.ui.common.GlossySwitch as Switch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -108,7 +109,7 @@ fun SmartsSettings(onOpenConnections: () -> Unit, vm: SmartsSettingsViewModel = 
             Text(if (agentOn) "On. Say “book an Uber home”. ${prefs.name} asks before paying or sending, and bank, UPI and health screens never go to a cloud AI."
                 else "Off. Lets ${prefs.name} tap through apps for you. Tap, then Installed apps → Openfriday.")
         },
-        trailingContent = { Text(if (agentOn) "On" else "Off", color = MaterialTheme.colorScheme.primary) },
+        trailingContent = { Switch(agentOn, { vm.openAgentSettings() }) },
     )
     SwitchRow("Proactive nudges", "Morning heads-ups when something stands out", nudges.enabled) { vm.setNudge("on", it) }
     if (nudges.enabled) {
