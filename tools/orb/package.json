@@ -1,0 +1,8 @@
+{
+  "name": "openfriday-orb",
+  "private": true,
+  "description": "Friday's holographic voice orb (three.js). Build: npm i && npm run build",
+  "scripts": { "build": "esbuild src/main.js --bundle --minify --format=iife --outfile=../../app/src/main/assets/orb/orb.js" },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

@@ -79,3 +79,6 @@
 -keep class com.google.mediapipe.** { *; }
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 -dontwarn com.google.mediapipe.**
+
+# WebView bridge for the voice orb
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
