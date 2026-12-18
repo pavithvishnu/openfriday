@@ -60,3 +60,15 @@ class SpentComplicationService : SummaryComplicationService() {
         ShortTextComplicationData.Builder(plain(compactRupees(s.spentTodayPaise, s.hideAmounts)), plain("Spent today"))
             .setTitle(plain("Today")).setTapAction(tap("add")).build()
 }
+
+/** A one-tap "Ask Friday" on the watch face. */
+class AskComplicationService : SuspendingComplicationDataSourceService() {
+    private fun data(): ComplicationData = ShortTextComplicationData.Builder(plain("Ask"), plain("Ask Friday"))
+        .setTitle(plain("Friday"))
+        .setTapAction(PendingIntent.getActivity(this, 7001,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SCREEN, "ask").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        .build()
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData = data()
+    override fun getPreviewData(type: ComplicationType): ComplicationData = data()
+}

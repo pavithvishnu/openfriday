@@ -74,6 +74,12 @@ class AssistantEngine @Inject constructor(
     private val shopping: app.openfriday.life.ShoppingStore,
     private val habits: app.openfriday.life.HabitStore,
     private val watchSync: dagger.Lazy<app.openfriday.wear.WatchSync>,
+    private val memory: FridayMemory,
+    private val smarts: Smarts,
+    private val hub: NotificationHub,
+    private val screen: ScreenAsk,
+    private val models: ModelChoice,
+    private val language: Language,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -84,6 +90,10 @@ class AssistantEngine @Inject constructor(
         val usedModel: Boolean = false,
         val launch: String? = null,
         val links: List<Pair<String, String>> = emptyList(),
+        /** A message reply waiting for the person's yes. */
+        val draft: NotificationHub.Draft? = null,
+        /** A permission the sheet should ask for, then send the question again. */
+        val permission: String? = null,
     )
     data class PendingAction(val deviceId: String, val command: StCommand, val question: String)
 
@@ -110,11 +120,21 @@ class AssistantEngine @Inject constructor(
         else -> null
     }
 
-    suspend fun handle(input: String, fromWatch: Boolean = false): Reply {
+    suspend fun handle(original: String, fromWatch: Boolean = false): Reply {
+        val lang = voice.prefs.first().language
+        if (lang == "en") return handleEnglish(original, fromWatch)
+        // Tamil, Hindi or Malayalam: understand in English, answer in the person's language.
+        val input = language.toEnglish(original, lang)
+        val r = handleEnglish(input, fromWatch)
+        return r.copy(text = language.fromEnglish(r.text, lang))
+    }
+
+    private suspend fun handleEnglish(input: String, fromWatch: Boolean): Reply {
         // Forget the thread after 10 quiet minutes.
         if (System.currentTimeMillis() - lastAt > 10 * 60_000) reset()
         lastAt = System.currentTimeMillis()
         val name = voice.prefs.first().name
+        multiStep(input, name, fromWatch)?.let { return it }
         var intent = RuleParser.parse(input, name)
         // Follow-ups: "what about tomorrow?", "and last month?", "in Mumbai?"
         if (intent is Intent.Open) {
@@ -126,6 +146,13 @@ class AssistantEngine @Inject constructor(
             }
         }
         var usedModel = false
+        // Something the person asked Friday to remember.
+        if (intent is Intent.Open && Regex("""^(?:what|where|when|which|who|how)\b|\?$""").containsMatchIn(input.lowercase().trim())) {
+            memory.recall(input)?.let { f ->
+                history.addLast(input to f.text); lastIntent = intent
+                return Reply("You told me: ${f.text}.")
+            }
+        }
         if (intent is Intent.Open) {
             val devices = runCatching { home.allDevices().map { it.name } }.getOrDefault(emptyList())
             val scenes = runCatching { home.allScenes().map { it.name } }.getOrDefault(emptyList())
@@ -140,6 +167,51 @@ class AssistantEngine @Inject constructor(
         history.addLast(input to reply.text)
         while (history.size > 6) history.removeFirst()
         return if (usedModel) reply.copy(usedModel = true) else reply
+    }
+
+    /**
+     * "Log 300 lunch, split it with Ravi and remind him Friday": runs each step in turn when every step is a
+     * command Friday knows. "It" becomes the last amount and "him/her/them" the people in the last split.
+     */
+    private suspend fun multiStep(input: String, name: String, fromWatch: Boolean): Reply? {
+        val parts = MultiStep.parts(input) ?: return null
+        var amount: Long? = null
+        var people = emptyList<String>()
+        var share: Long? = null
+        val intents = mutableListOf<Intent>()
+        for (raw in parts) {
+            val part = MultiStep.remindPerson(MultiStep.withAmount(raw, amount), people, share)
+            val i = RuleParser.parse(part, name)
+            if (i is Intent.Open || i is Intent.Help) return null
+            when (i) {
+                is Intent.AddExpense -> amount = i.amountPaise
+                is Intent.Split -> { amount = i.amountPaise; people = i.people.map { p -> p.replaceFirstChar(Char::uppercase) }; share = i.amountPaise / (i.people.size + 1) }
+                else -> {}
+            }
+            intents += i
+        }
+        hidden = settings.current().hideAmounts
+        val replies = intents.map { runCatching { run(it, fromWatch) }.getOrElse { e -> Reply("That step didn't work: ${e.message}") } }
+        val r = Reply(replies.joinToString(" ") { it.text }, route = replies.lastOrNull { it.route != null }?.route,
+            confirm = replies.firstNotNullOfOrNull { it.confirm }, draft = replies.firstNotNullOfOrNull { it.draft })
+        history.addLast(input to r.text); while (history.size > 6) history.removeFirst()
+        lastIntent = intents.last()
+        return r
+    }
+
+    /** Explains text shared to Friday ("text:…") or a shared picture ("file:…"). */
+    suspend fun explainShared(shared: String): Reply = runCatching {
+        val text = when {
+            shared.startsWith("file:") -> screen.textOf(java.io.File(shared.removePrefix("file:")))
+            else -> shared.removePrefix("text:")
+        }
+        Reply(screen.explain(text), usedModel = true)
+    }.getOrElse { Reply("I couldn't read that: ${it.message}") }
+
+    /** Sends the reply the person just approved on screen. */
+    fun sendDraft(d: NotificationHub.Draft): Reply {
+        hub.pending = null
+        return if (hub.send(d)) Reply("Sent to ${d.note.title}.") else Reply("${d.note.app} didn't accept the reply. Open the chat to send it yourself.")
     }
 
     /** Runs a confirmed sensitive action. */
@@ -402,7 +474,49 @@ class AssistantEngine @Inject constructor(
         is Intent.Parcels -> Reply(inbox.parcelAnswer(), route = "inbox?tab=parcels")
         is Intent.Trips -> Reply(inbox.tripAnswer(), route = "inbox?tab=trips")
         is Intent.Phone -> phone.run(intent).let { Reply(it.text, launch = it.launch) }
+        is Intent.RememberFact -> { val f = memory.remember(intent.text); Reply("Got it. I'll remember: ${f.text}.") }
+        is Intent.ForgetFact -> memory.forget(intent.text)?.let { Reply("Forgotten: ${it.text}.") } ?: Reply("I don't have anything saved about that.")
+        is Intent.ListFacts -> memory.all().let { l ->
+            Reply(if (l.isEmpty()) "Nothing yet. Say \"remember that\" and then what to keep." else "I remember: " + l.take(8).joinToString("; ") { it.text } + ".", route = "settings?section=assistant")
+        }
+        is Intent.Notifications -> Reply(hub.summary(intent.importantOnly))
+        is Intent.ReplyTo -> replyTo(intent)
+        is Intent.SendDraft -> hub.pending?.let { sendDraft(it) } ?: Reply("There's no reply waiting to send.")
+        is Intent.CancelDraft -> { hub.pending = null; Reply("Okay, not sent.") }
+        is Intent.ScreenWhat -> when {
+            !screen.canReadScreenshots() -> Reply("To read your screen, take a screenshot and allow me to see your photos. Or share anything to Friday from the Share menu.", permission = ScreenAsk.PERMISSION)
+            else -> screen.latestScreenshot()?.let { uri -> Reply(screen.explain(screen.textOf(uri)), usedModel = true) }
+                ?: Reply("Take a screenshot first (power and volume down), then ask me again. You can also share anything to Friday from the Share menu.")
+        }
+        is Intent.Driving -> {
+            hub.driving.value = intent.on
+            Reply(if (intent.on) "Driving mode on. I'll read new messages aloud and keep answers short. Say \"reply to\" and a name to answer, and I'll check with you before sending."
+                else "Driving mode off.")
+        }
+        is Intent.LifeReview -> smarts.weekReview().let { l -> Reply(l.take(5).joinToString(". ") { "${it.label}: ${it.value}" } + ".", route = "life_review") }
+        is Intent.SwitchModel -> models.chooseByName(intent.name)?.let { Reply("Switched. ${it.label} will answer from now on.") }
+            ?: Reply("I couldn't find that model. Add its key in Settings → Connections, or pick one from the model button at the top.", route = "connections")
+        is Intent.WhichModel -> Reply("Built-in commands run on the phone. Everything else goes to ${models.current()}.")
+        is Intent.Language -> {
+            voice.update { it[VoicePrefs.LANGUAGE] = intent.code }
+            val ready = language.prepare(intent.code)
+            Reply(if (intent.code == "en") "Okay, English from now on." else "Okay, ${language.label(intent.code)} from now on." +
+                if (!ready) " The offline language pack is still downloading, so some answers may stay in English for a bit." else "")
+        }
+        is Intent.Across -> smarts.across(intent.kind).let { (t, r) -> Reply(t, route = r) }
         is Intent.Open -> open(intent.text)
+    }
+
+    /** Drafts a reply to the latest message from someone. Nothing is sent until the person says yes. */
+    private suspend fun replyTo(i: Intent.ReplyTo): Reply {
+        val note = hub.replyTarget(i.who)
+            ?: return Reply("I don't see a recent message from ${i.who.replaceFirstChar(Char::uppercase)} that I can reply to. Notification access must be on, and the message still in your notifications.")
+        val text = i.message?.replaceFirstChar(Char::uppercase) ?: nano.generate(
+            "Write a short, friendly reply (one sentence, no quotes) to this message from ${note.title}: \"${note.text.take(400)}\"", temperature = 0.4f, maxTokens = 60,
+        )?.trim()?.trim('"') ?: return Reply("What should I say to ${note.title}? Say \"reply to ${i.who} saying\" and the message.")
+        val d = NotificationHub.Draft(note, text)
+        hub.pending = d
+        return Reply("Reply to ${note.title} on ${note.app}: \"$text\". Send it?", draft = d)
     }
 
     private fun whenLabel(ms: Long): String {
@@ -659,6 +773,8 @@ class AssistantEngine @Inject constructor(
     }
 
     private suspend fun contextSummary(): String = buildString {
+        memory.all().take(12).takeIf { it.isNotEmpty() }?.let { appendLine("Things the person asked you to remember: " + it.joinToString("; ") { f -> f.text }) }
+        runCatching { append(smarts.contextLines()) }
         val (mFrom, mTo) = range(Period.MONTH)
         appendLine("Spent this month: ${Money.formatInr(transactions.spent(mFrom, mTo), false)}; by category: " +
             transactions.byCategory(mFrom, mTo).filter { it.totalPaise > 0 }.take(6).joinToString { "${it.name ?: "Other"} ${Money.formatInr(it.totalPaise, false)}" })

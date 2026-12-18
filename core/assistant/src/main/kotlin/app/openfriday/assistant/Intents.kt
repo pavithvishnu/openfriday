@@ -13,6 +13,8 @@ enum class NewsScope { TOP, LOCAL, NATIONAL, WORLD, TOPIC }
 
 enum class PhoneKind { DND_ON, DND_OFF, CALL, ALARM, TIMER, TORCH_ON, TORCH_OFF, SILENT, VIBRATE, RING, WIFI, BLUETOOTH }
 
+enum class AcrossKind { FUEL_SINCE_SERVICE, SLEEP_WORKOUT, MOOD_SLEEP, WEEKEND_SPEND }
+
 enum class DeviceAction { ON, OFF, TOGGLE, LEVEL, TEMPERATURE, LOCK, UNLOCK, OPEN, CLOSE, STATUS }
 
 /** What the person asked for. Every intent maps to one tool the phone runs on local data. */
@@ -74,6 +76,27 @@ sealed interface Intent {
     data class Phone(val kind: PhoneKind, val who: String? = null, val seconds: Int? = null, val time: java.time.LocalTime? = null) : Intent
 
     // Lists, habits and check-ins
+    /** Personal memory: "remember that my locker code is 4512", "what's my locker code", "forget my locker code". */
+    data class RememberFact(val text: String) : Intent
+    data class ForgetFact(val text: String) : Intent
+    data object ListFacts : Intent
+    /** "What did I miss", "summarise my notifications", "anything important". */
+    data class Notifications(val importantOnly: Boolean) : Intent
+    /** "Reply to Ravi saying I'll be there in 10"; [message] null asks Friday to draft one. Nothing is sent without a yes. */
+    data class ReplyTo(val who: String, val message: String?) : Intent
+    data object SendDraft : Intent
+    data object CancelDraft : Intent
+    /** "What's this?", "explain my screen": reads the latest screenshot on the phone. */
+    data object ScreenWhat : Intent
+    data class Driving(val on: Boolean) : Intent
+    data object LifeReview : Intent
+    /** "Switch to Claude Sonnet", "use the on-device model". */
+    data class SwitchModel(val name: String) : Intent
+    data object WhichModel : Intent
+    /** "Talk to me in Tamil", "reply in English". */
+    data class Language(val code: String) : Intent
+    /** Questions that join data from several places: fuel since the last service, sleep on workout days. */
+    data class Across(val kind: AcrossKind) : Intent
     data class ShoppingAdd(val items: List<String>) : Intent
     data object ShoppingShow : Intent
     data class HabitDone(val name: String) : Intent
@@ -110,6 +133,7 @@ object RuleParser {
     /** [assistantName] is the wake word, stripped from the start of the request. */
     /** Journal, parcels, trips and phone actions. Before the home rules, so "turn on the torch" isn't a SmartThings device. */
     private fun phoneOrJournal(t: String, now: java.time.LocalDateTime): Intent? {
+        assistantExtras(t)?.let { return it }
         lists(t)?.let { return it }
         Regex("""^(?:dear diary|journal(?: entry)?|diary|add to (?:my )?(?:journal|diary)|note (?:in|to) (?:my )?(?:journal|diary)|log (?:in|to) (?:my )?(?:journal|diary)|(?:write|put) (?:in|to) (?:my )?(?:journal|diary))(?: that)?[:,]?\s+(.{3,})$""").find(t)?.let { return Intent.JournalAdd(it.groupValues[1].trim()) }
         if (Regex("""^(?:read|show|summari[sz]e|open)\s+(?:me\s+)?(?:my\s+)?(?:journal|diary)|^(?:my\s+)?(?:journal|diary)(?:\s+summary)?$|^how was my week in my journal|^weekly journal""").containsMatchIn(t)) return Intent.JournalSummary
@@ -143,6 +167,44 @@ object RuleParser {
             val who = m.groupValues[1].removePrefix("my ").trim()
             if (who.isNotEmpty() && who !in setOf("it a day", "me", "back")) return Intent.Phone(PhoneKind.CALL, who = who)
         }
+        return null
+    }
+
+    /** Memory, notifications, replies, screen, driving, review, models and language. */
+    private fun assistantExtras(t: String): Intent? {
+        if (Regex("""^(?:yes,? |ok,? |okay,? )?(?:send it|send that|send the reply|send now|yes send(?: it)?|go ahead and send(?: it)?)$""").containsMatchIn(t)) return Intent.SendDraft
+        if (Regex("""^(?:don'?t send(?: it)?|cancel (?:the )?(?:reply|message|draft)|no,? don'?t send)$""").containsMatchIn(t)) return Intent.CancelDraft
+        Regex("""^(?:remember|note|keep in mind|don'?t forget)(?: that)?[:,]?\s+(.{4,})$""").find(t)?.let { m ->
+            val body = m.groupValues[1]
+            if (!Regex("""^(?:to |(?:this|my current|current|the current) (?:place|location|spot))""").containsMatchIn(body)) return Intent.RememberFact(body.trim())
+        }
+        Regex("""^forget (?:that |about )?(?:my |the )?(.{3,})$""").find(t)?.let { return Intent.ForgetFact(it.groupValues[1].trim()) }
+        if (Regex("""^what (?:do you|did i ask you to) remember|^what have you remembered|^(?:show|list) (?:my )?(?:memories|what you remember)""").containsMatchIn(t)) return Intent.ListFacts
+        if (Regex("""^(?:what did i miss|any(?:thing)? (?:important|new) (?:in )?(?:my )?notifications?|(?:summari[sz]e|read|show|check)(?: me)? (?:my )?notifications|my notifications|(?:any|important) notifications|anything important)""").containsMatchIn(t))
+            return Intent.Notifications(importantOnly = "important" in t)
+        Regex("""^(?:reply|respond|answer|text back|message back|write back)(?: to)? ([a-z][a-z .'-]*?)(?:\s+on\s+(?:whatsapp|telegram|signal|messages|sms|gmail|email))?(?:\s*(?:saying|that|with|:|,)\s*(.+))?$""").find(t)?.let { m ->
+            val who = m.groupValues[1].trim()
+            if (who.isNotEmpty() && who !in setOf("it", "this", "that", "them")) return Intent.ReplyTo(who, m.groupValues[2].trim().ifBlank { null })
+        }
+        if (Regex("""^(?:what(?:'s| is) (?:this|on (?:my|the) screen)|explain (?:this|my screen|the screen|this screenshot|my screenshot)|read (?:my|the) screen|what am i looking at|summari[sz]e (?:this|my) (?:screen|screenshot))$""").containsMatchIn(t)) return Intent.ScreenWhat
+        Regex("""^(?:(?:turn|switch) (on|off) driving mode|driving mode (on|off)|(start|stop|end|exit) driving mode|(i'?m driving|i am driving|i'?m done driving|i'?ve parked|i have parked))$""").find(t)?.let { m ->
+            val w = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty()
+            return Intent.Driving(w == "on" || w == "start" || (w.contains("driving") && !w.contains("done")))
+        }
+        if (Regex("""^(?:my |show (?:me )?(?:my )?|weekly |do (?:my |a )?)?(?:weekly )?(?:life )?review$|^how was my week$|^(?:my )?week in review$""").containsMatchIn(t)) return Intent.LifeReview
+        if (Regex("""^(?:which|what) (?:ai )?(?:model|ai|llm)\b.*\b(?:using|running|on|answering|are you)\b|^which model$""").containsMatchIn(t)) return Intent.WhichModel
+        Regex("""^(?:switch|change|swap)(?: the)?(?: ai| model| ai model)?(?: to)? (.+?)(?: model)?$|^use (.+?)(?: model| ai)(?: for answers)?$|^use (claude.*|gemini.*|on-?device.*|nano)$""").find(t)?.let { m ->
+            val name = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty().trim()
+            if (Regex("""\b(?:claude|gemini|opus|sonnet|haiku|fable|flash|pro|nano|on-?device|offline|local)\b""").containsMatchIn(name)) return Intent.SwitchModel(name)
+        }
+        Regex("""^(?:talk|speak|reply|answer|respond)(?: to me)? in (english|hindi|tamil|malayalam)$|^(?:switch|change)(?: the)? language to (english|hindi|tamil|malayalam)$|^(english|hindi|tamil|malayalam) (?:please|mode)$""").find(t)?.let { m ->
+            val l = m.groupValues.drop(1).first { it.isNotEmpty() }
+            return Intent.Language(when (l) { "hindi" -> "hi"; "tamil" -> "ta"; "malayalam" -> "ml"; else -> "en" })
+        }
+        if (Regex("""\b(?:fuel|petrol|diesel)\b.*\bsince (?:my |the )?last service\b|\bsince (?:my |the )?last service\b.*\b(?:fuel|petrol|diesel|spent)""").containsMatchIn(t)) return Intent.Across(AcrossKind.FUEL_SINCE_SERVICE)
+        if (Regex("""\bsleep\b.*\b(?:on|after) (?:workout|gym|exercise|training|run) days\b|\b(?:workout|gym|exercise) days?\b.*\bsleep\b|does (?:working out|exercise|the gym) help (?:my )?sleep""").containsMatchIn(t)) return Intent.Across(AcrossKind.SLEEP_WORKOUT)
+        if (Regex("""\b(?:mood|energy)\b.*\b(?:sleep|slept)\b|\bsleep\b.*\b(?:mood|energy)\b""").containsMatchIn(t)) return Intent.Across(AcrossKind.MOOD_SLEEP)
+        if (Regex("""\bspend(?:ing)?\b.*\b(?:weekends?|weekdays?)\b|\b(?:weekends?|weekdays?)\b.*\bspend""").containsMatchIn(t)) return Intent.Across(AcrossKind.WEEKEND_SPEND)
         return null
     }
 

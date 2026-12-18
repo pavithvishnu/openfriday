@@ -37,7 +37,7 @@ class AssistActivity : FragmentActivity() {
             OpenfridayTheme(mode = settings.themeMode, dynamic = settings.dynamicColour) {
                 CompositionLocalProvider(LocalHideAmounts provides settings.hideAmounts) {
                     AssistantSheet(
-                        startVoice = true,
+                        startVoice = !intent.getBooleanExtra(EXTRA_SHARED, false),
                         onNavigate = { route ->
                             startActivity(
                                 Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route)
@@ -52,8 +52,11 @@ class AssistActivity : FragmentActivity() {
         }
     }
 
+    companion object { const val EXTRA_SHARED = "shared" }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         recreate()
     }
 }

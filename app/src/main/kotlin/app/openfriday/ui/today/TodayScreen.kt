@@ -1,6 +1,7 @@
 package app.openfriday.ui.today
 
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.DirectionsCar
@@ -286,6 +287,7 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                     app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
                     app.openfriday.ui.common.Shortcut("Splits", Icons.Outlined.Group, TileColors.Sky) { nav.navigate("splits") },
                     app.openfriday.ui.common.Shortcut("Habits", Icons.Outlined.LocalFireDepartment, TileColors.Orange) { nav.navigate("habits") },
+                    app.openfriday.ui.common.Shortcut("Week", Icons.Outlined.Insights, TileColors.Indigo) { nav.navigate("life_review") },
                     app.openfriday.ui.common.Shortcut("Shopping", Icons.Outlined.ShoppingCart, TileColors.Green) { nav.navigate("shopping") },
                     app.openfriday.ui.common.Shortcut("Warranties", Icons.Outlined.VerifiedUser, TileColors.Indigo) { nav.navigate("warranties") },
                     app.openfriday.ui.common.Shortcut("Vehicles", Icons.Outlined.DirectionsCar, TileColors.Teal) { nav.navigate("vehicles") },

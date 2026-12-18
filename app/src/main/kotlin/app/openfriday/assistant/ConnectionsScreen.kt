@@ -125,6 +125,8 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
     var adding by remember { mutableStateOf(false) }
     var keyFor by remember { mutableStateOf<CloudBrain.Provider?>(null) }
     var editModel by remember { mutableStateOf(false) }
+    var pickModel by remember { mutableStateOf(false) }
+    if (pickModel) ModelPickerSheet(onDismiss = { pickModel = false })
     val provider = CloudBrain.Provider.of(prefs.brain)
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
@@ -175,7 +177,8 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
             }
             if (provider != null) item {
                 ListItem(
-                    modifier = Modifier.clickable { editModel = true },
+                    modifier = Modifier.clickable { pickModel = true },
+                    trailingContent = { TextButton(onClick = { editModel = true }) { Text("Type a name") } },
                     headlineContent = { Text("Model") },
                     supportingContent = {
                         Text(prefs.brainModel ?: when (provider) {

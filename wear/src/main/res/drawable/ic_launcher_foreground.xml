@@ -1,7 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <!-- Openfriday "oF" wave mark: our own artwork. -->
-    <group android:pivotX="56" android:pivotY="54" android:scaleX="1.18" android:scaleY="1.18" android:translateX="-2">
+    <group android:pivotX="56" android:pivotY="54" android:scaleX="1.0" android:scaleY="1.0" android:translateX="-2">
         <path android:pathData="M44.2,48.6 A10,10 0 1,0 47.07,65.07 C53,59 55,44 60,40 Q63,37 68,37 L82,37" android:strokeWidth="7.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000">
           <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="30" android:startY="70" android:endX="84" android:endY="36">

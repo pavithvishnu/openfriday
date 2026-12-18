@@ -111,6 +111,7 @@ class EveningWorker @AssistedInject constructor(
     private val scheduler: EveningScheduler,
     private val builder: EveningBuilder,
     private val notifier: Notifier,
+    private val smarts: app.openfriday.assistant.Smarts,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val c = scheduler.config()
@@ -125,6 +126,7 @@ class EveningWorker @AssistedInject constructor(
                 bigText = l.joinToString("\n") { "${it.label}: ${it.value}" + (it.change?.let { ch -> " ($ch)" } ?: "") },
             )
         }
+        if (LocalDate.now(TimeRange.zone).dayOfWeek == DayOfWeek.SUNDAY) runCatching { smarts.weeklyReviewNotification() }
         scheduler.reschedule(ExistingWorkPolicy.APPEND_OR_REPLACE, LocalDateTime.now().plusMinutes(5))
         return Result.success()
     }

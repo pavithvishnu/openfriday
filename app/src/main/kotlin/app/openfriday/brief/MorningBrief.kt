@@ -179,6 +179,7 @@ class MorningBriefWorker @AssistedInject constructor(
     private val scheduler: MorningBriefScheduler,
     private val healthRepo: app.openfriday.health.data.HealthRepository,
     private val healthSource: app.openfriday.health.data.HealthConnectSource,
+    private val smarts: app.openfriday.assistant.Smarts,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val s = settings.current()
@@ -191,6 +192,7 @@ class MorningBriefWorker @AssistedInject constructor(
                 route = "today", bigText = brief.lines.joinToString("\n"),
             )
         }
+        runCatching { smarts.morningNudges() }
         // Book tomorrow. Using a one-time job each day keeps the time exact to the minute Got chose.
         // APPEND_OR_REPLACE queues it behind this run instead of cancelling it; starting from a few minutes ahead
         // avoids a second brief today if this run fired a moment early.

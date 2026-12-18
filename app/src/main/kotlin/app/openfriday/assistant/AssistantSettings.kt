@@ -260,6 +260,7 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
             })
         },
     )
+    SmartsSettings(onOpenConnections)
     ListItem(
         modifier = Modifier.clickable { onOpenHome() },
         headlineContent = { Text("SmartThings") },

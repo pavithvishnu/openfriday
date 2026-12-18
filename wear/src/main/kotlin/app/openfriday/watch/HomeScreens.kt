@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,14 +99,30 @@ fun AskScreen() {
     }.onFailure { status = "Speech input isn't available" }
 
     LaunchedEffect(Unit) { if (question == null) listen() }
-    LaunchedEffect(answer) { if (answer != null) status = null }
+    // Spoken answers through the watch speaker (or connected earbuds), unless turned off.
+    val prefs = remember { context.getSharedPreferences("ask", android.content.Context.MODE_PRIVATE) }
+    var speakOn by remember { mutableStateOf(prefs.getBoolean("speak", true)) }
+    val tts = remember { arrayOfNulls<android.speech.tts.TextToSpeech>(1) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        tts[0] = android.speech.tts.TextToSpeech(context) { ok -> if (ok == android.speech.tts.TextToSpeech.SUCCESS) tts[0]?.language = java.util.Locale("en", "IN") }
+        onDispose { tts[0]?.shutdown() }
+    }
+    LaunchedEffect(answer) {
+        if (answer != null) status = null
+        val a = answer
+        if (a != null && question != null && speakOn) tts[0]?.speak(a.take(300), android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "answer")
+    }
 
     ScreenScaffold(scrollState = state) { pad ->
         ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth()) {
             question?.let { q -> item { Text("“$q”", style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) } }
             status?.let { item { Text(it, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) } }
             answer?.takeIf { question != null }?.let { a -> item { Text(a, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(4.dp)) } }
-            item { Button(onClick = { listen() }, modifier = Modifier.fillMaxWidth(), label = { Text(if (question == null) "Speak" else "Ask again") }) }
+            item { Button(onClick = { tts[0]?.stop(); listen() }, modifier = Modifier.fillMaxWidth(), label = { Text(if (question == null) "Speak" else "Ask again") }) }
+            item {
+                Button(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) tts[0]?.stop() },
+                    modifier = Modifier.fillMaxWidth(), label = { Text(if (speakOn) "Spoken answers: on" else "Spoken answers: off") })
+            }
         }
     }
 }

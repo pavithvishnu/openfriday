@@ -48,6 +48,8 @@ data class VoicePrefs(
     val brain: String? = null,
     /** Model name for [brain]; null uses the default. */
     val brainModel: String? = null,
+    /** Language Friday listens and answers in: en, hi, ta or ml. Commands are understood after translating to English. */
+    val language: String = "en",
 ) {
     companion object {
         val SPEAK = booleanPreferencesKey("speak_replies")
@@ -61,6 +63,7 @@ data class VoicePrefs(
         val HOME_CITY = stringPreferencesKey("home_city")
         val BRAIN = stringPreferencesKey("cloud_brain")
         val BRAIN_MODEL = stringPreferencesKey("cloud_brain_model")
+        val LANGUAGE = stringPreferencesKey("assistant_language")
     }
 }
 
@@ -98,8 +101,15 @@ class Voice @Inject constructor(
             homeCity = it[VoicePrefs.HOME_CITY]?.takeIf { c -> c.isNotBlank() },
             brain = it[VoicePrefs.BRAIN],
             brainModel = it[VoicePrefs.BRAIN_MODEL]?.takeIf { m -> m.isNotBlank() },
+            language = it[VoicePrefs.LANGUAGE] ?: "en",
         )
     }
+
+    /** The current [VoicePrefs.language], kept here so listening (which can't suspend) can use it. */
+    @Volatile var language: String = "en"
+        private set
+
+    init { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).launch { prefs.collect { language = it.language } } }
 
     suspend fun update(change: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.assistantStore.edit { change(it) }
@@ -138,7 +148,7 @@ class Voice @Inject constructor(
         })
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "$language-IN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         })
@@ -154,7 +164,7 @@ class Voice @Inject constructor(
 
     /** A ready engine with the saved voice, speed and pitch applied. */
     private suspend fun engine(): TextToSpeech? {
-        val p = prefs.first().let { if (it.engine == NATURAL) it.copy(engine = null, voice = null) else it }
+        val p = prefs.first().let { if (it.engine == NATURAL || it.language != "en") it.copy(engine = if (it.language != "en") null else it.engine.takeUnless { e -> e == NATURAL }, voice = null) else it }
         val existing = tts
         val t = if (existing != null && ttsEngine == p.engine) existing else {
             existing?.shutdown()
@@ -174,7 +184,7 @@ class Voice @Inject constructor(
             created
         }
         val chosen = p.voice?.let { name -> runCatching { t.voices?.firstOrNull { it.name == name } }.getOrNull() }
-        if (chosen != null) t.voice = chosen else t.language = Locale("en", "IN")
+        if (chosen != null) t.voice = chosen else t.language = Locale(p.language, "IN")
         t.setSpeechRate(p.rate)
         t.setPitch(p.pitch)
         return t
@@ -183,7 +193,7 @@ class Voice @Inject constructor(
     /** True when the natural (Kokoro) voice is chosen and downloaded. */
     private suspend fun naturalSpeaker(): Pair<Int, Float>? {
         val p = prefs.first()
-        if (p.engine != NATURAL || !natural.isReady()) return null
+        if (p.engine != NATURAL || p.language != "en" || !natural.isReady()) return null
         return (p.voice?.toIntOrNull() ?: 1) to p.rate
     }
 

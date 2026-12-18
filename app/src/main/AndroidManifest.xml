@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- "What's this?": read the latest screenshot, only when asked. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -236,6 +238,24 @@
         <!-- Health Connect shows this when Got taps the privacy policy link on the permission screen. -->
         <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
         <!-- Quick assistant over other apps. Digital assistant gesture (swipe from a bottom corner or hold Home). -->
+        <activity
+            android:name=".assistant.ShareToFridayActivity"
+            android:exported="true"
+            android:label="Ask Friday"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".assistant.AssistActivity"
             android:exported="true"

@@ -160,6 +160,73 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
         Result("I used several tools but couldn't finish. Try asking in a simpler way.", used)
     }
 
+    /** One model the person can pick. [provider] null means on-device Gemini Nano. */
+    data class ModelOption(val provider: Provider?, val id: String?, val label: String)
+
+    private val modelCache = HashMap<Provider, List<ModelOption>>()
+
+    /**
+     * The models the person's key can use, read live from the provider (Gemini models API or Anthropic's models list),
+     * newest first. Falls back to a short built-in list when offline. Only the key is sent.
+     */
+    suspend fun models(p: Provider, refresh: Boolean = false): List<ModelOption> {
+        if (!refresh) modelCache[p]?.let { return it }
+        val live = runCatching { if (p == Provider.GEMINI) geminiModels() else claudeModels() }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val list = live ?: fallbackModels(p)
+        if (live != null) modelCache[p] = list
+        return list
+    }
+
+    private fun fallbackModels(p: Provider) = when (p) {
+        Provider.GEMINI -> listOf(DEFAULT_GEMINI).map { ModelOption(p, it, it) }
+        Provider.CLAUDE -> listOf(
+            "claude-opus-5-5" to "Claude Opus 5.5", "claude-sonnet-5-5" to "Claude Sonnet 5.5",
+            "claude-haiku-5-5" to "Claude Haiku 5.5", "claude-fable-5-2" to "Claude Fable 5.2",
+        ).map { (id, l) -> ModelOption(p, id, l) }
+    }
+
+    private suspend fun geminiModels(): List<ModelOption> = withContext(Dispatchers.IO) {
+        val key = secrets.secret(keyName(Provider.GEMINI)) ?: return@withContext emptyList()
+        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
+            .header("x-goog-api-key", key).get().build()
+        val text = http.newCall(req).execute().use { r -> check(r.isSuccessful) { "HTTP ${r.code}" }; r.body?.string().orEmpty() }
+        json.parseToJsonElement(text).jsonObject["models"]?.jsonArray.orEmpty().mapNotNull { m ->
+            val o = m.jsonObject
+            val id = o["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") ?: return@mapNotNull null
+            val methods = o["supportedGenerationMethods"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
+            if ("generateContent" !in methods || !id.startsWith("gemini")) return@mapNotNull null
+            if (Regex("embedding|tts|image|audio|live|robotics|computer").containsMatchIn(id)) return@mapNotNull null
+            ModelOption(Provider.GEMINI, id, o["displayName"]?.jsonPrimitive?.contentOrNull ?: id)
+        }.sortedByDescending { it.id }
+    }
+
+    private suspend fun claudeModels(): List<ModelOption> = withContext(Dispatchers.IO) {
+        val key = secrets.secret(keyName(Provider.CLAUDE)) ?: return@withContext emptyList()
+        val client = AnthropicOkHttpClient.builder().apiKey(key).build()
+        try {
+            client.models().list().autoPager().asSequence().take(40).map { ModelOption(Provider.CLAUDE, it.id(), it.displayName()) }.toList()
+        } finally { client.close() }
+    }
+
+    /** A short answer with no tools and no web search: used to translate and draft text the person already chose to send. */
+    suspend fun complete(provider: Provider, model: String?, system: String, input: String): String = when (provider) {
+        Provider.CLAUDE -> claude(model?.ifBlank { null } ?: DEFAULT_CLAUDE, system, emptyList(), input, emptyList()) { _, _ -> "" }.text
+        Provider.GEMINI -> withContext(Dispatchers.IO) {
+            val key = secrets.secret(keyName(Provider.GEMINI)) ?: error("No Gemini key")
+            val m = model?.takeIf { it.startsWith("gemini") } ?: DEFAULT_GEMINI
+            val body = buildJsonObject {
+                put("systemInstruction", buildJsonObject { put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) }) })
+                put("contents", buildJsonArray { add(content("user", input)) })
+            }
+            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent")
+                .header("x-goog-api-key", key).post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val text = http.newCall(req).execute().use { r -> val t = r.body?.string().orEmpty(); check(r.isSuccessful) { geminiError(r.code, t) }; t }
+            val cand = json.parseToJsonElement(text).jsonObject["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+            cand?.get("content")?.jsonObject?.get("parts")?.jsonArray.orEmpty().map { it.jsonObject }
+                .mapNotNull { p -> p["text"]?.jsonPrimitive?.contentOrNull.takeIf { p["thought"] == null } }.joinToString("").trim()
+        }
+    }
+
     fun canSearchWeb() = hasKey(Provider.GEMINI)
 
     /** One Google-grounded answer from Gemini, with the pages it used. Only [question] is sent. */

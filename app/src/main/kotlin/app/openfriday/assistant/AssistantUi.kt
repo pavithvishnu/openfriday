@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -87,6 +88,7 @@ data class ChatLine(
     val confirm: AssistantEngine.PendingAction? = null,
     val model: Boolean = false,
     val links: List<Pair<String, String>> = emptyList(),
+    val draft: NotificationHub.Draft? = null,
 )
 
 @HiltViewModel
@@ -96,7 +98,12 @@ class AssistantViewModel @Inject constructor(
     val voice: Voice,
     val nano: GeminiNano,
     private val settings: app.openfriday.core.settings.SettingsRepository,
+    models: ModelChoice,
 ) : ViewModel() {
+    /** The model that answers open questions, shown on the chip in the header. */
+    val modelLabel = models.label.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    /** A permission to ask for, and the question to send again once granted. */
+    val askPermission = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 1)
     val lines = MutableStateFlow(listOf(ChatLine(false, greeting("", "Friday"))))
     val thinking = MutableStateFlow(false)
     val speak = voice.prefs.map { it.speakReplies }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -138,13 +145,14 @@ class AssistantViewModel @Inject constructor(
             thinking.value = true
             val r = engine.handle(text)
             thinking.value = false
-            lines.value = lines.value + ChatLine(false, r.text, r.route, r.confirm, r.usedModel, r.links)
+            lines.value = lines.value + ChatLine(false, r.text, r.route, r.confirm, r.usedModel, r.links, r.draft)
             persist()
+            r.permission?.let { askPermission.tryEmit(it to text) }
             r.launch?.let { launches.tryEmit(it) }
             if (spoken) {
                 if (speak.value) voice.speakAndWait(r.text.take(400))
                 // Conversation mode: listen again for a follow-up, unless we just left the app for Maps.
-                if (voice.prefs.first().followUp && r.launch == null && r.confirm == null) {
+                if ((voice.prefs.first().followUp || r.draft != null) && r.launch == null && r.confirm == null) {
                     kotlinx.coroutines.delay(250)
                     followUp()
                 }
@@ -158,6 +166,27 @@ class AssistantViewModel @Inject constructor(
     fun confirm(a: AssistantEngine.PendingAction) = viewModelScope.launch {
         val r = engine.confirm(a)
         lines.value = lines.value.map { if (it.confirm == a) it.copy(confirm = null) else it } + ChatLine(false, r.text)
+    }
+
+    fun sendDraft(d: NotificationHub.Draft) {
+        val r = engine.sendDraft(d)
+        lines.value = lines.value.map { if (it.draft == d) it.copy(draft = null) else it } + ChatLine(false, r.text)
+    }
+
+    fun cancelDraft(d: NotificationHub.Draft) = send("don't send")
+
+    /** Something shared to Friday from another app. */
+    fun askShared() {
+        val s = ScreenAsk.shared ?: return
+        ScreenAsk.shared = null
+        lines.value = lines.value + ChatLine(true, if (s.startsWith("file:")) "What's in this picture?" else "Explain this: " + s.removePrefix("text:").take(120))
+        viewModelScope.launch {
+            thinking.value = true
+            val r = engine.explainShared(s)
+            thinking.value = false
+            lines.value = lines.value + ChatLine(false, r.text, model = r.usedModel)
+            if (speak.value) voice.speak(r.text.take(400))
+        }
     }
 
     fun listen() = voice.listen { text -> if (text != null) send(text, spoken = true) }
@@ -257,6 +286,7 @@ private fun routeLabel(r: String): String = when (r.substringBefore('?').substri
     "health", "health_detail" -> "Open Health"
     "shopping" -> "Open shopping list"
     "habits" -> "Open Habits"
+    "life_review" -> "Week in review"
     "mood" -> "Open Mood"
     "bills" -> "Open Bills"
     "renewals" -> "Open Renewals"
@@ -286,7 +316,13 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.listen()
         else mic.launch(Manifest.permission.RECORD_AUDIO)
     }
-    LaunchedEffect(Unit) { if (startVoice) startListening() }
+    LaunchedEffect(Unit) { if (ScreenAsk.shared != null) vm.askShared() else if (startVoice) startListening() }
+    var retry by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> retry?.let { q -> if (ok) vm.send(q) }; retry = null }
+    LaunchedEffect(Unit) { vm.askPermission.collect { (perm, q) -> retry = q; permLauncher.launch(perm) } }
+    var picking by androidx.compose.runtime.remember { mutableStateOf(false) }
+    val modelLabel by vm.modelLabel.collectAsState()
+    if (picking) ModelPickerSheet(onDismiss = { picking = false }, onKeys = { onNavigate("connections"); onDismiss() })
     // Free the microphone from the wake-word listener while the sheet is open.
     androidx.compose.runtime.DisposableEffect(Unit) {
         WakeControl.holds.value += 1
@@ -331,6 +367,10 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                         Text(status, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                     }
                 }
+                if (modelLabel.isNotEmpty()) app.openfriday.ui.common.GlassChip(
+                    onClick = { picking = true }, label = { Text(modelLabel, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                    shape = RoundedCornerShape(50), modifier = Modifier.widthIn(max = 132.dp),
+                )
                 IconButton(onClick = { vm.setSpeak(!speak) }) { Icon(if (speak) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff, "Spoken replies") }
                 IconButton(onClick = { vm.voice.stop(); vm.voice.stopSpeaking(); vm.newChat() }) { Icon(Icons.Outlined.AddComment, "New conversation") }
             }
@@ -370,6 +410,12 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                                         },
                                     )
                                 }
+                                l.draft?.let { d ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                        app.openfriday.ui.common.GlossyButton(onClick = { vm.sendDraft(d) }, modifier = Modifier.height(34.dp)) { Text("Send") }
+                                        app.openfriday.ui.common.GlassButton(onClick = { vm.cancelDraft(d) }, modifier = Modifier.height(34.dp)) { Text("Don't send") }
+                                    }
+                                }
                                 if (l.confirm != null || l.route != null || l.model) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                                         l.confirm?.let { a -> app.openfriday.ui.common.GlossyButton(onClick = { vm.confirm(a) }, modifier = Modifier.height(34.dp)) { Text("Yes, do it") } }
@@ -377,7 +423,7 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                                             app.openfriday.ui.common.GlassButton(onClick = { onNavigate(r); onDismiss() }, modifier = Modifier.height(34.dp),
                                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) { Text(routeLabel(r) + " →", style = MaterialTheme.typography.labelLarge) }
                                         }
-                                        if (l.model) Text("✦ on-device AI", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                        if (l.model) Text(if (modelLabel == "On-device" || modelLabel.isEmpty()) "✦ on-device AI" else "✦ AI", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                                     }
                                 }
                             }
