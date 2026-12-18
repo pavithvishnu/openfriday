@@ -55,6 +55,8 @@ data class VoicePrefs(
         val SPEAK = booleanPreferencesKey("speak_replies")
         val ENGINE = stringPreferencesKey("tts_engine")
         val VOICE = stringPreferencesKey("tts_voice")
+        /** Voice for a detected language: ta, hi, ml, or [INDIAN_ENGLISH] for Tanglish (the phone engine's voice name). */
+        fun voiceFor(lang: String) = stringPreferencesKey("tts_voice_$lang")
         val RATE = floatPreferencesKey("tts_rate")
         val PITCH = floatPreferencesKey("tts_pitch")
         val WAKE = booleanPreferencesKey("wake_word")
@@ -213,7 +215,8 @@ class Voice @Inject constructor(
             ttsEngine = p.engine
             created
         }
-        val chosen = p.voice?.let { name -> runCatching { t.voices?.firstOrNull { it.name == name } }.getOrNull() }
+        val wanted = if (plain) context.assistantStore.data.first()[VoicePrefs.voiceFor(spoken)] else p.voice
+        val chosen = wanted?.let { name -> runCatching { t.voices?.firstOrNull { it.name == name } }.getOrNull() }
         if (chosen != null) t.voice = chosen
         else if (t.setLanguage(Locale(lang, "IN")) < TextToSpeech.LANG_AVAILABLE) t.setLanguage(Locale("en", "IN")) // voice data missing: speak English rather than nothing
         t.setSpeechRate(p.rate)
@@ -267,6 +270,52 @@ class Voice @Inject constructor(
             .map { v ->
                 TtsVoice(v.name, "${v.locale.getDisplayCountry(Locale.ENGLISH).ifEmpty { "English" }} · ${shortName(v.name)}", !v.isNetworkConnectionRequired)
             }
+    }
+
+    /** The phone engine's voices for one language (ta, hi, ml, or [INDIAN_ENGLISH]), Indian ones first. Includes ones still to download. */
+    suspend fun voicesFor(lang: String): List<TtsVoice> {
+        val t = systemTts() ?: return emptyList()
+        val code = if (lang == INDIAN_ENGLISH) "en" else lang
+        return runCatching { t.voices.orEmpty() }.getOrDefault(emptySet())
+            .filter { it.locale.language == code && (code != "en" || it.locale.country == "IN") }
+            .sortedWith(compareBy({ it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }, { it.isNetworkConnectionRequired }, { it.name }))
+            .map { v ->
+                val missing = v.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+                TtsVoice(v.name, prettyVoice(v.name) + if (missing) " · not downloaded" else "", !v.isNetworkConnectionRequired)
+            }
+    }
+
+    suspend fun setVoiceFor(lang: String, name: String?) {
+        context.assistantStore.edit { if (name == null) it.remove(VoicePrefs.voiceFor(lang)) else it[VoicePrefs.voiceFor(lang)] = name }
+    }
+
+    suspend fun voiceFor(lang: String): String? = context.assistantStore.data.first()[VoicePrefs.voiceFor(lang)]
+
+    /** Plays a sample in that voice. */
+    suspend fun preview(lang: String, name: String?, sample: String) {
+        val t = systemTts() ?: return
+        val code = if (lang == INDIAN_ENGLISH) "en" else lang
+        val v = name?.let { n -> runCatching { t.voices?.firstOrNull { it.name == n } }.getOrNull() }
+        if (v != null) t.voice = v else t.setLanguage(Locale(code, "IN"))
+        t.speak(sample, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+    }
+
+    private var listTts: TextToSpeech? = null
+
+    /** The phone's default speech engine (usually Google), used for Indian languages. */
+    private suspend fun systemTts(): TextToSpeech? {
+        listTts?.let { return it }
+        val ready = CompletableDeferred<Boolean>()
+        val t = TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }
+        if (withTimeoutOrNull(5000) { ready.await() } != true) { t.shutdown(); return null }
+        listTts = t
+        return t
+    }
+
+    /** "ta-in-x-tag-local" → "Voice TAG · offline". */
+    private fun prettyVoice(name: String): String {
+        val tag = Regex("""x-([a-z]{3})""").find(name)?.groupValues?.get(1)?.uppercase() ?: name.substringAfterLast('#')
+        return "Voice $tag · " + if (name.contains("network")) "online" else "offline"
     }
 
     private fun shortName(name: String) = name.substringAfterLast('#').removePrefix("en-").removePrefix("en_").replace("-local", "").replace("-network", " (online)")

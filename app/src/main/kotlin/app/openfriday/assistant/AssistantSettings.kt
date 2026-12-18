@@ -287,8 +287,32 @@ class VoiceSettingsViewModel @Inject constructor(
         if (voice.natural.download()) { voice.natural.warmup(); test() }
     }
     val voices = MutableStateFlow<List<TtsVoice>?>(null)
+    /** Voices per detected language, and the chosen one for each. */
+    val langVoices = MutableStateFlow<Map<String, List<TtsVoice>>>(emptyMap())
+    val langChosen = MutableStateFlow<Map<String, String?>>(emptyMap())
 
-    init { reload() }
+    init { reload(); loadLang() }
+
+    private fun loadLang() = viewModelScope.launch {
+        val langs = listOf(INDIAN_ENGLISH, "ta", "hi", "ml")
+        langVoices.value = langs.associateWith { voice.voicesFor(it) }
+        langChosen.value = langs.associateWith { voice.voiceFor(it) }
+    }
+
+    fun setLangVoice(lang: String, name: String?) = viewModelScope.launch {
+        voice.setVoiceFor(lang, name)
+        langChosen.value = langChosen.value + (lang to name)
+        voice.preview(lang, name, sample(lang))
+    }
+
+    fun previewLang(lang: String, name: String?) = viewModelScope.launch { voice.preview(lang, name, sample(lang)) }
+
+    private fun sample(lang: String) = when (lang) {
+        "ta" -> "வணக்கம்! இந்த மாதம் உங்கள் பட்ஜெட்டில் பன்னிரண்டாயிரம் ரூபாய் மீதம் உள்ளது."
+        "hi" -> "नमस्ते! इस महीने आपके बजट में बारह हज़ार रुपये बचे हैं।"
+        "ml" -> "നമസ്കാരം! ഈ മാസം നിങ്ങളുടെ ബജറ്റിൽ പന്ത്രണ്ടായിരം രൂപ ബാക്കിയുണ്ട്."
+        else -> "Vanakkam! Inniku unga budget-la twelve thousand rupees irukku."
+    }
 
     private fun reload() = viewModelScope.launch {
         engines.value = voice.engines()
@@ -323,6 +347,8 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
     val engines by vm.engines.collectAsState()
     val voices by vm.voices.collectAsState()
     val naturalState by vm.naturalState.collectAsState()
+    val langVoices by vm.langVoices.collectAsState()
+    val langChosen by vm.langChosen.collectAsState()
     val isNatural = prefs.engine == NATURAL
     var rate by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(1f) }
@@ -393,6 +419,43 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
                     headlineContent = { Text(v.label) },
                     supportingContent = { if (!v.offline) Text("Needs internet") },
                     leadingContent = { RadioButton(prefs.voice == v.name, { vm.setVoice(v.name) }) },
+                )
+            }
+            item { Header("Indian language voices") }
+            item {
+                Text("Used when you talk to ${prefs.name} in that language. Tap one to hear it. Voices marked not downloaded install from Get more voices → Google → Install voice data.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(listOf(INDIAN_ENGLISH to "English (India), also for Tanglish", "ta" to "Tamil", "hi" to "Hindi", "ml" to "Malayalam")) { (lang, label) ->
+                val list = langVoices[lang].orEmpty()
+                val chosen = langChosen[lang]
+                var open by remember { mutableStateOf(false) }
+                ListItem(
+                    modifier = Modifier.clickable { open = true },
+                    headlineContent = { Text(label) },
+                    supportingContent = { Text(list.firstOrNull { it.name == chosen }?.label ?: if (list.isEmpty()) "No voices on this phone yet" else "Default") },
+                )
+                if (open) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { open = false },
+                    title = { Text("$label voice") },
+                    text = {
+                        LazyColumn {
+                            item {
+                                Row(Modifier.fillMaxWidth().clickable { vm.setLangVoice(lang, null) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(chosen == null, { vm.setLangVoice(lang, null) }); Text("Default", Modifier.padding(start = 8.dp))
+                                }
+                            }
+                            items(list) { v ->
+                                Row(Modifier.fillMaxWidth().clickable { vm.setLangVoice(lang, v.name) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(chosen == v.name, { vm.setLangVoice(lang, v.name) }); Text(v.label, Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
+                    dismissButton = { TextButton(onClick = {
+                        runCatching { context.startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }) { Text("Get more") } },
                 )
             }
             item {
