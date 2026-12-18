@@ -81,6 +81,8 @@ class AssistantEngine @Inject constructor(
     private val models: ModelChoice,
     private val language: Language,
     private val onDevice: OnDevice,
+    private val local: LocalModels,
+    private val search: LocalSearch,
     private val agent: PhoneAgent,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
@@ -143,6 +145,20 @@ class AssistantEngine @Inject constructor(
         lastAt = System.currentTimeMillis()
         val name = voice.prefs.first().name
         multiStep(input, name, fromWatch)?.let { return it }
+        visionRequest(input)?.let { (mode, say) ->
+            val i = android.content.Intent(context, app.openfriday.ui.MainActivity::class.java)
+                .putExtra(app.openfriday.ui.MainActivity.EXTRA_ROUTE, "vision?mode=$mode")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            return Reply(say, launch = i.toUri(android.content.Intent.URI_INTENT_SCHEME), closeSheet = true)
+        }
+        searchRequest(input)?.let { q ->
+            val hits = search.search(q)
+            val rep = if (hits.isEmpty()) Reply("I didn't find anything about \"$q\" in your journal, documents or what you've told me." +
+                if (!search.smart) " Download EmbeddingGemma in Settings → Connections to search by meaning." else "")
+            else Reply(hits.joinToString("\n") { h -> "• ${h.title} (${h.source}): ${h.text.replace(Regex("\\s+"), " ").take(140)}" }, route = hits.first().route.ifBlank { null })
+            history.addLast(input to rep.text)
+            return rep
+        }
         var intent = RuleParser.parse(input, name)
         // Follow-ups: "what about tomorrow?", "and last month?", "in Mumbai?"
         if (intent is Intent.Open) {
@@ -160,6 +176,11 @@ class AssistantEngine @Inject constructor(
                 history.addLast(input to f.text); lastIntent = intent
                 return Reply("You told me: ${f.text}.")
             }
+        }
+        // The small FunctionGemma command model, when downloaded: quick offline phone actions the rules missed.
+        if (intent is Intent.Open && local.has(LocalModels.COMMANDS)) commandModel(input)?.let { rep ->
+            history.addLast(input to rep.text); lastIntent = intent
+            return rep.copy(usedModel = true)
         }
         if (intent is Intent.Open) {
             val devices = runCatching { home.allDevices().map { it.name } }.getOrDefault(emptyList())
@@ -759,6 +780,67 @@ class AssistantEngine @Inject constructor(
             }
             Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources)
         }.getOrElse { Reply("${provider.label} couldn't answer: ${it.message ?: "unknown error"}") }
+    }
+
+    /** "What's this?", "count my squats", "read my mood from my face": opens the camera vision screen. */
+    private fun visionRequest(input: String): Pair<String, String>? {
+        val t = input.lowercase().trim().removeSuffix("?")
+        if (Regex("""^(?:what(?:'s| is) this|what am i looking at|what do you see|identify this|scan this object|look at this)$""").containsMatchIn(t)) return "OBJECTS" to "Opening the camera. Point it at the thing."
+        Regex("""^(?:count|track) (?:my )?(squats?|push-?ups?)""").find(t)?.let { return "REPS" to "Opening the rep counter. Stand side-on so I can see you." }
+        if (Regex("""(?:mood|feeling|expression) from (?:my )?face|read my (?:face|expression)|how do i look""").containsMatchIn(t)) return "MOOD" to "Opening the front camera."
+        return null
+    }
+
+    /** "Search my notes for the car", "what did I write about Goa", "find the document about insurance". */
+    private fun searchRequest(input: String): String? {
+        val t = input.lowercase().trim().removeSuffix("?")
+        Regex("""^(?:search|find|look for|look up)\s+(?:in\s+)?(?:my\s+)?(?:notes|journal|diary|documents|docs|memory|stuff|things)\s+(?:for|about)\s+(.{2,})$""").find(t)?.let { return it.groupValues[1] }
+        Regex("""^(?:search|find|look for)\s+(.{2,}?)\s+in\s+my\s+(?:notes|journal|diary|documents|docs|stuff|things)$""").find(t)?.let { return it.groupValues[1] }
+        Regex("""^what did i (?:write|note|say|journal) about\s+(.{2,})$""").find(t)?.let { return it.groupValues[1] }
+        Regex("""^find (?:the |my )?(?:document|doc|paper|note)s? (?:about|for|on)\s+(.{2,})$""").find(t)?.let { return it.groupValues[1] }
+        return null
+    }
+
+    /** FunctionGemma "Mobile Actions": the functions it was tuned on, turned into Friday's own actions. Anything that sends or saves opens a screen for the person to finish. */
+    private suspend fun commandModel(input: String): Reply? {
+        val tools = listOf(
+            LocalModels.ToolSpec("turn_on_flashlight", "Turns the flashlight on."),
+            LocalModels.ToolSpec("turn_off_flashlight", "Turns the flashlight off."),
+            LocalModels.ToolSpec("open_wifi_settings", "Opens the Wi-Fi settings."),
+            LocalModels.ToolSpec("show_map", "Shows a location on the map.", mapOf("query" to "The place to show"), listOf("query")),
+            LocalModels.ToolSpec("create_contact", "Creates a contact.", mapOf("first_name" to "First name", "last_name" to "Last name", "phone_number" to "Phone number", "email" to "Email address"), listOf("first_name")),
+            LocalModels.ToolSpec("send_email", "Writes an email.", mapOf("to" to "Recipient email address", "subject" to "Subject", "body" to "Body"), listOf("to")),
+            LocalModels.ToolSpec("create_calendar_event", "Creates a calendar event.", mapOf("title" to "Event title", "datetime" to "Date and time, YYYY-MM-DDTHH:MM:SS"), listOf("title")),
+        )
+        val (name, args) = local.callTool(input, tools) ?: return null
+        fun a(k: String) = args[k]?.toString()?.trim().orEmpty()
+        fun uri(i: android.content.Intent) = i.toUri(android.content.Intent.URI_INTENT_SCHEME)
+        return when (name) {
+            "turn_on_flashlight" -> run(Intent.Phone(PhoneKind.TORCH_ON), false)
+            "turn_off_flashlight" -> run(Intent.Phone(PhoneKind.TORCH_OFF), false)
+            "open_wifi_settings" -> run(Intent.Phone(PhoneKind.WIFI), false)
+            "show_map" -> a("query").takeIf { it.isNotBlank() }?.let { q ->
+                Reply("Showing $q on the map.", launch = uri(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(q)))))
+            }
+            "create_contact" -> Reply("Here's a new contact for ${listOf(a("first_name"), a("last_name")).filter { it.isNotBlank() }.joinToString(" ")}. Check it and tap Save.",
+                launch = uri(android.content.Intent(android.content.Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).apply {
+                    putExtra(android.provider.ContactsContract.Intents.Insert.NAME, listOf(a("first_name"), a("last_name")).filter { it.isNotBlank() }.joinToString(" "))
+                    if (a("phone_number").isNotBlank()) putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, a("phone_number"))
+                    if (a("email").isNotBlank()) putExtra(android.provider.ContactsContract.Intents.Insert.EMAIL, a("email"))
+                }))
+            "send_email" -> Reply("Here's the email, ready for you to check and send.",
+                launch = uri(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + a("to"))).apply {
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, a("subject")); putExtra(android.content.Intent.EXTRA_TEXT, a("body"))
+                }))
+            "create_calendar_event" -> {
+                val start = runCatching { java.time.LocalDateTime.parse(a("datetime").take(19)).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
+                Reply("Here's the event. Check it and tap Save.", launch = uri(android.content.Intent(android.content.Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI).apply {
+                    putExtra(android.provider.CalendarContract.Events.TITLE, a("title"))
+                    start?.let { putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, it); putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, it + 3_600_000) }
+                }))
+            }
+            else -> null
+        }
     }
 
     private suspend fun open(text: String): Reply {

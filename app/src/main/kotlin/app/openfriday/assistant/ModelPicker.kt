@@ -61,7 +61,7 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
 
     /** On-device first, then every model each saved key can use. */
     suspend fun options(refresh: Boolean = false): List<CloudBrain.ModelOption> =
-        listOf(onDevice) + local.installed().map { CloudBrain.ModelOption(null, "$OFFLINE_PREFIX$it", local.label(it)) } +
+        listOf(onDevice) + local.installedChat().map { CloudBrain.ModelOption(null, "$OFFLINE_PREFIX$it", local.label(it)) } +
             CloudBrain.Provider.entries.filter { brain.hasKey(it) }.flatMap { runCatching { brain.models(it, refresh) }.getOrDefault(emptyList()) }
 
     suspend fun choose(o: CloudBrain.ModelOption) = voice.update {

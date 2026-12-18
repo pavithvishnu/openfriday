@@ -66,6 +66,8 @@ data class VoicePrefs(
         val BRAIN = stringPreferencesKey("cloud_brain")
         val BRAIN_MODEL = stringPreferencesKey("cloud_brain_model")
         val LANGUAGE = stringPreferencesKey("assistant_language")
+        /** "phone" (the phone's speech service, default), "moonshine" or "whisper" (offline). */
+        val ASR = stringPreferencesKey("asr_engine")
     }
 }
 
@@ -83,6 +85,7 @@ const val INDIAN_ENGLISH = "en-in"
 class Voice @Inject constructor(
     @ApplicationContext private val context: Context,
     val natural: NaturalVoice,
+    val offlineAsr: OfflineAsr,
 ) {
     enum class State { IDLE, LISTENING, ERROR }
 
@@ -119,7 +122,28 @@ class Voice @Inject constructor(
     @Volatile var language: String = "en"
         private set
 
-    init { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).launch { prefs.collect { language = it.language } } }
+    @Volatile var asr: String = "phone"
+        private set
+
+    private val asrScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private var asrJob: kotlinx.coroutines.Job? = null
+
+    init {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).launch { prefs.collect { language = it.language } }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).launch { context.assistantStore.data.collect { asr = it[VoicePrefs.ASR] ?: "phone" } }
+    }
+
+    private fun offlineModel(): OfflineAsr.Model? = OfflineAsr.Model.entries.firstOrNull { it.id == asr && offlineAsr.isReady(it) }
+
+    /** Offline recognition with Moonshine or Whisper. */
+    private fun listenOffline(m: OfflineAsr.Model, onResult: (String?) -> Unit) {
+        partial.value = ""
+        asrJob = asrScope.launch {
+            val text = offlineAsr.listenOnce(m, onLevel = { level.value = it }, onStart = { state.value = State.LISTENING })
+            state.value = State.IDLE
+            onResult(text)
+        }
+    }
 
     suspend fun update(change: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.assistantStore.edit { change(it) }
@@ -134,6 +158,7 @@ class Voice @Inject constructor(
     /** Must be called on the main thread. [onResult] gets the final text, or null on error/no speech. */
     fun listen(onResult: (String?) -> Unit) {
         stop()
+        offlineModel()?.let { listenOffline(it, onResult); return }
         // The phone's speech service with language detection across the four languages; the private on-device
         // recognizer is the fallback when there is no speech service.
         listenWith(!SpeechRecognizer.isRecognitionAvailable(context) && onDevice, onResult)
@@ -160,6 +185,10 @@ class Voice @Inject constructor(
                 // Language pack missing on the on-device recognizer: try the phone's speech service once.
                 if (local && error in setOf(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_CLIENT)
                     && SpeechRecognizer.isRecognitionAvailable(context)) { listenWith(false, onResult); return }
+                // No internet for the phone's speech service: use a downloaded offline model instead.
+                if (error in setOf(SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER)) {
+                    OfflineAsr.Model.entries.firstOrNull { offlineAsr.isReady(it) }?.let { listenOffline(it, onResult); return }
+                }
                 state.value = State.IDLE; onResult(null)
             }
             override fun onResults(results: Bundle?) {
@@ -189,6 +218,7 @@ class Voice @Inject constructor(
     }
 
     fun stop() {
+        asrJob?.cancel(); asrJob = null
         recognizer?.let { runCatching { it.stopListening() } }
         release()
         level.value = 0f

@@ -74,3 +74,8 @@
 -keep class com.google.ai.edge.litertlm.** { *; }
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn com.google.ai.edge.**
+
+# MediaPipe vision tasks (camera vision): native code and protobuf-lite options read by reflection.
+-keep class com.google.mediapipe.** { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+-dontwarn com.google.mediapipe.**

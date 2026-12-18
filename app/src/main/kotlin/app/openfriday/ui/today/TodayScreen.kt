@@ -60,6 +60,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Dashboard
@@ -287,6 +288,7 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                     app.openfriday.ui.common.Shortcut("Renewals", Icons.Outlined.Shield, TileColors.Gold) { nav.navigate("renewals") },
                     app.openfriday.ui.common.Shortcut("Workouts", Icons.Outlined.FitnessCenter, TileColors.Orange) { nav.navigate("fitness") },
                     app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
+                    app.openfriday.ui.common.Shortcut("Camera vision", Icons.Outlined.CenterFocusWeak, TileColors.Teal) { nav.navigate("vision") },
                     app.openfriday.ui.common.Shortcut("Splits", Icons.Outlined.Group, TileColors.Sky) { nav.navigate("splits") },
                     app.openfriday.ui.common.Shortcut("Habits", Icons.Outlined.LocalFireDepartment, TileColors.Orange) { nav.navigate("habits") },
                     app.openfriday.ui.common.Shortcut("Week", Icons.Outlined.Insights, TileColors.Indigo) { nav.navigate("life_review") },

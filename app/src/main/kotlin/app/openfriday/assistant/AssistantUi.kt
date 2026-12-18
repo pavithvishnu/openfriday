@@ -161,7 +161,7 @@ class AssistantViewModel @Inject constructor(
             caption.value = r.text
             persist()
             r.permission?.let { askPermission.tryEmit(it to text) }
-            if (r.closeSheet) { kotlinx.coroutines.delay(600); voice.stop(); close.tryEmit(Unit); return@launch }
+            if (r.closeSheet) { r.launch?.let { launches.tryEmit(it) }; kotlinx.coroutines.delay(600); voiceMode.value = false; voice.stop(); close.tryEmit(Unit); return@launch }
             r.launch?.let { launches.tryEmit(it) }
             if (spoken && voiceMode.value) {
                 // Voice mode always speaks and keeps the conversation going, unless it left the app or needs a tap.
@@ -391,7 +391,8 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
         }
     }
     val isListening = listening == Voice.State.LISTENING
-    if (voiceMode) VoiceModeScreen(vm, name, onKeyboard = { vm.closeVoiceMode() }, onClose = { vm.closeVoiceMode() })
+    // Opened by voice (digital assistant gesture, wake word, holding the Friday button): ✕ closes everything; the keyboard drops to the chat.
+    if (voiceMode) VoiceModeScreen(vm, name, onKeyboard = { vm.closeVoiceMode() }, onClose = { vm.closeVoiceMode(); if (startVoice) onDismiss() })
     val suggestions = androidx.compose.runtime.remember { suggestionsNow() }
     fun useSuggestion(sug: String) {
         if (sug.endsWith(" to")) text = "$sug " else vm.send(sug)

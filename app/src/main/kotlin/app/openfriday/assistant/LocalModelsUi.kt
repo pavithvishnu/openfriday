@@ -65,7 +65,7 @@ class LocalModelsViewModel @Inject constructor(
         testHome()
     }
 
-    fun download(s: LocalModels.Spec) { error.value = null; local.download(s) }
+    fun download(s: LocalModels.Spec) = viewModelScope.launch { error.value = null; runCatching { local.download(s) }.onFailure { error.value = it.message ?: "Download didn't start." } }
     fun cancel(id: String) = local.cancel(id)
     fun delete(id: String) { local.delete(id); installed.value = local.installed() }
     fun use(id: String) = viewModelScope.launch { choice.choose(CloudBrain.ModelOption(null, ModelChoice.OFFLINE_PREFIX + id, local.label(id))) }
@@ -115,7 +115,7 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
             val inUse = have && prefs.brain == OnDevice.OFFLINE && prefs.brainModel == s.id
             ListItem(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                headlineContent = { Text(if (inUse) "${s.label}  ✓ In use" else if (have) "${s.label}  · Downloaded" else s.label) },
+                headlineContent = { Text(if (inUse) "${s.label}  ✓ In use" else if (have) "${s.label}  · ${if (s.kind == LocalModels.Kind.CHAT) "Downloaded" else "On"}" else s.label) },
                 supportingContent = {
                     Column {
                         Text("${gb(s.bytes)} · ${s.note}" + if (s.gated && !hasToken) " · needs a Hugging Face token" else "")
@@ -126,7 +126,7 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
                     when {
                         p != null -> TextButton(onClick = { vm.cancel(s.id) }) { Text("Cancel") }
                         have -> Row {
-                            if (!inUse) TextButton(onClick = { vm.use(s.id) }) { Text("Use") }
+                            if (!inUse && s.kind == LocalModels.Kind.CHAT) TextButton(onClick = { vm.use(s.id) }) { Text("Use") }
                             TextButton(onClick = { vm.delete(s.id) }) { Text("Delete") }
                         }
                         else -> TextButton(onClick = { if (s.gated && !hasToken) editToken = true else vm.download(s) }) { Text("Download") }

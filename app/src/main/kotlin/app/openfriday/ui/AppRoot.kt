@@ -171,6 +171,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("cards") { app.openfriday.expenses.ui.CardsScreen(nav) }
             composable("networth_history") { app.openfriday.portfolio.ui.NetWorthHistoryScreen(nav) }
             composable("documents") { app.openfriday.life.DocumentsScreen(nav) }
+            composable("vision?mode={mode}", arguments = listOf(androidx.navigation.navArgument("mode") { nullable = true; defaultValue = null })) { e ->
+                app.openfriday.vision.VisionScreen(nav, e.arguments?.getString("mode"))
+            }
             composable("places") { app.openfriday.life.PlacesScreen(nav) }
             composable("camera/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 app.openfriday.home.camera.CameraScreen(nav, it.arguments?.getLong("id") ?: 0L)

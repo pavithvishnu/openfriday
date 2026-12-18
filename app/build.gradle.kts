@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "68").toInt()
-        versionName = "0.18.17"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "69").toInt()
+        versionName = "0.19.0"
     }
 
     signingConfigs {
@@ -97,6 +97,10 @@ dependencies {
     implementation(libs.vosk.android)
     implementation(libs.sherpa.onnx) { artifact { type = "aar" } }
     implementation(libs.commons.compress)
+    implementation(libs.mediapipe.vision) { exclude(group = "com.google.ai.edge.litert", module = "litert") }
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     implementation(libs.health.connect)
     implementation(libs.play.services.wearable)
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }

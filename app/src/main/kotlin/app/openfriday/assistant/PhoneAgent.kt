@@ -90,7 +90,7 @@ class PhoneAgent @Inject constructor(
         val p = voice.prefs.first()
         val prov = CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) }
         fun remote(pr: CloudBrain.Provider, m: String?) = Driver(pr.label, pr == CloudBrain.Provider.LOCAL) { sys, input -> brain.complete(pr, m, sys, input) }
-        val offlineId = (if (p.brain == OnDevice.OFFLINE) p.brainModel else null) ?: local.installed().firstOrNull()
+        val offlineId = (if (p.brain == OnDevice.OFFLINE) p.brainModel else null) ?: local.installedChat().firstOrNull()
         val offline = offlineId?.let { id -> Driver(local.label(id), true) { sys, input -> local.generate(id, "$sys\n\n$input", 0.1f, 200) } }
         val home = if (brain.hasKey(CloudBrain.Provider.LOCAL)) remote(CloudBrain.Provider.LOCAL, if (prov == CloudBrain.Provider.LOCAL) p.brainModel else null) else null
         val main = when {

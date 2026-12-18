@@ -32,17 +32,37 @@ class LocalModels @Inject constructor(
     @ApplicationContext private val context: Context,
     private val secrets: DatabaseKeyStore,
 ) {
-    data class Spec(val id: String, val label: String, val repo: String, val file: String, val commit: String, val bytes: Long, val minRamGb: Int, val note: String, val gated: Boolean)
+    enum class Kind { CHAT, COMMAND, EMBED }
+
+    /** [file] blank: the phone looks the file up in the repo when downloading. [vision]: can look at photos. */
+    data class Spec(
+        val id: String, val label: String, val repo: String, val file: String, val commit: String, val bytes: Long, val minRamGb: Int, val note: String, val gated: Boolean,
+        val kind: Kind = Kind.CHAT, val vision: Boolean = false,
+    )
 
     /** From Google AI Edge Gallery's model list (Dec 2026). Gemma models need a free Hugging Face token after accepting Google's licence. */
     val catalog = listOf(
-        Spec("gemma-4-e2b", "Gemma 4 E2B", "litert-community/gemma-4-E2B-it-litert-lm", "gemma-4-E2B-it.litertlm", "6e5c4f1e395deb959c494953478fa5cec4b8008f", 2_588_147_712, 8, "Good all-rounder, fast", true),
-        Spec("gemma-4-e4b", "Gemma 4 E4B", "litert-community/gemma-4-E4B-it-litert-lm", "gemma-4-E4B-it.litertlm", "28299f30ee4d43294517a4ac93abd6163412f07f", 3_659_530_240, 12, "Smartest offline choice, slower", true),
-        Spec("gemma-3n-e2b", "Gemma 3n E2B", "google/gemma-3n-E2B-it-litert-lm", "gemma-3n-E2B-it-int4.litertlm", "ba9ca88da013b537b6ed38108be609b8db1c3a16", 3_655_827_456, 8, "Previous Gemma, steady", true),
+        Spec("gemma-4-e2b", "Gemma 4 E2B", "litert-community/gemma-4-E2B-it-litert-lm", "gemma-4-E2B-it.litertlm", "6e5c4f1e395deb959c494953478fa5cec4b8008f", 2_588_147_712, 8, "Best for using apps for you; sees photos", true, vision = true),
+        Spec("gemma-4-e4b", "Gemma 4 E4B", "litert-community/gemma-4-E4B-it-litert-lm", "gemma-4-E4B-it.litertlm", "28299f30ee4d43294517a4ac93abd6163412f07f", 3_659_530_240, 12, "Smartest offline choice, slower; sees photos", true, vision = true),
+        Spec("gemma-3n-e2b", "Gemma 3n E2B", "google/gemma-3n-E2B-it-litert-lm", "gemma-3n-E2B-it-int4.litertlm", "ba9ca88da013b537b6ed38108be609b8db1c3a16", 3_655_827_456, 8, "Previous Gemma, steady; sees photos", true, vision = true),
+        Spec("gemma-3n-e4b", "Gemma 3n E4B", "google/gemma-3n-E4B-it-litert-lm", "gemma-3n-E4B-it-int4.litertlm", "297ed75955702dec3503e00c2c2ecbbf475300bc", 4_919_541_760, 12, "Bigger Gemma 3n; sees photos", true, vision = true),
+        Spec("phi-4-mini", "Phi-4 mini", "litert-community/Phi-4-mini-instruct", "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm", "054f4e2694a86f81a129a40596e08b8d74770a9d", 3_910_090_752, 8, "Microsoft's 3.8B, good at reasoning; no token needed", false),
+        Spec("qwen3-0.6b", "Qwen3 0.6B", "litert-community/Qwen3-0.6B", "", "main", 650_000_000, 4, "Very small and quick; file found on download", false),
+        Spec("gemma3-270m", "Gemma 3 270M", "litert-community/gemma-3-270m-it", "", "main", 300_000_000, 4, "Tiniest Gemma, simple replies; file found on download", true),
         Spec("gemma3-1b", "Gemma 3 1B", "litert-community/Gemma3-1B-IT", "gemma3-1b-it-int4.litertlm", "42d538a932e8d5b12e6b3b455f5572560bd60b2c", 584_417_280, 6, "Tiny and quick, basic answers", true),
         Spec("qwen2.5-1.5b", "Qwen 2.5 1.5B", "litert-community/Qwen2.5-1.5B-Instruct", "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm", "19edb84c69a0212f29a6ef17ba0d6f278b6a1614", 1_597_931_520, 6, "No token needed", false),
         Spec("deepseek-r1-1.5b", "DeepSeek R1 Distill 1.5B", "litert-community/DeepSeek-R1-Distill-Qwen-1.5B", "DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm", "e34bb88632342d1f9640bad579a45134eb1cf988", 1_833_451_520, 6, "Thinks step by step, slower; no token needed", false),
+        // Helpers, not chat models.
+        Spec(COMMANDS, "FunctionGemma 270M (Mobile Actions)", "litert-community/functiongemma-270m-ft-mobile-actions", "mobile_actions_q8_ekv1024.litertlm", "38942192c9b723af836d489074823ff33d4a3e7a", 288_964_608, 4, "Understands phone commands offline in a blink (torch, Wi-Fi, maps, contacts, calendar, email)", true, kind = Kind.COMMAND),
+        Spec(EMBED, "EmbeddingGemma 2", "litert-community/embeddinggemma-2-740m-litert-lm", "embeddinggemma-2-740m.litertlm", "86b903a293f96d042bb92e1b7af333d94114458f", 484_622_336, 4, "Search your journal, documents and notes by meaning", true, kind = Kind.EMBED),
     )
+
+    fun spec(id: String) = catalog.firstOrNull { it.id == id }
+    /** Installed models that can chat (the helpers above are left out). */
+    fun installedChat(): List<String> = installed().filter { (spec(it)?.kind ?: Kind.CHAT) == Kind.CHAT }
+    fun has(id: String) = id in installed()
+    /** An installed model that can look at photos, preferring the chosen one. */
+    fun visionModel(preferred: String?): String? = installed().filter { spec(it)?.vision == true }.let { v -> v.firstOrNull { it == preferred } ?: v.firstOrNull() }
 
     private val dir get() = File(context.getExternalFilesDir(null), "models").apply { mkdirs() }
     fun fileOf(id: String) = File(dir, "$id.litertlm")
@@ -57,10 +77,11 @@ class LocalModels @Inject constructor(
     private val prefs get() = context.getSharedPreferences("local_models", Context.MODE_PRIVATE)
 
     /** Starts a system download (survives the app closing; shows in the notification shade). */
-    fun download(s: Spec) {
+    suspend fun download(s: Spec) {
         val target = File(dir, "${s.id}.part")
         target.delete()
-        val req = DownloadManager.Request(Uri.parse("https://huggingface.co/${s.repo}/resolve/${s.commit}/${s.file}?download=true"))
+        val file = s.file.ifBlank { findFile(s.repo) ?: error("No .litertlm file found in huggingface.co/${s.repo}") }
+        val req = DownloadManager.Request(Uri.parse("https://huggingface.co/${s.repo}/resolve/${s.commit}/$file?download=true"))
             .setTitle("Openfriday: ${s.label}")
             .setDescription("Offline AI model")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -69,6 +90,18 @@ class LocalModels @Inject constructor(
         secrets.secret(TOKEN)?.let { req.addRequestHeader("Authorization", "Bearer $it") }
         prefs.edit().putLong("dl_${s.id}", dm.enqueue(req)).apply()
         progress.value = progress.value + (s.id to 0f)
+    }
+
+    /** Looks up the model file in a Hugging Face repo (the smallest int8/int4 .litertlm, preferring a 4096 context). */
+    private suspend fun findFile(repo: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = java.net.URL("https://huggingface.co/api/models/$repo/tree/main").openConnection() as java.net.HttpURLConnection
+            secrets.secret(TOKEN)?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            c.connectTimeout = 15_000; c.readTimeout = 15_000
+            val arr = org.json.JSONArray(c.inputStream.bufferedReader().readText())
+            val files = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("path").endsWith(".litertlm") }
+            files.sortedWith(compareBy({ !it.optString("path").contains("4096") }, { it.optLong("size", Long.MAX_VALUE) })).firstOrNull()?.optString("path")
+        }.onFailure { android.util.Log.w("LocalModels", "file lookup failed for $repo", it) }.getOrNull()
     }
 
     /** Updates [progress]; moves finished files into place. Returns an error text for a failed download. */
@@ -112,7 +145,11 @@ class LocalModels @Inject constructor(
         id
     }
 
-    fun delete(id: String) { if (loadedId == id) unload(); fileOf(id).delete() }
+    fun delete(id: String) {
+        if (loadedId?.substringBefore('+') == id) unload()
+        if (id == EMBED) { runCatching { embedder?.close() }; embedder = null }
+        fileOf(id).delete()
+    }
 
     private val lock = Mutex()
     private var engine: Engine? = null
@@ -135,6 +172,80 @@ class LocalModels @Inject constructor(
 
     private var cpuOnly = false
 
+    private var embedder: com.google.ai.edge.litertlm.EmbeddingEngine? = null
+
+    /** Meaning vectors for [texts] with EmbeddingGemma (null when it isn't downloaded or fails). Normalised, so a dot product is the similarity. */
+    suspend fun embed(texts: List<String>): List<FloatArray>? = withContext(Dispatchers.Default) {
+        val file = fileOf(EMBED)
+        if (!file.exists() || texts.isEmpty()) return@withContext null
+        lock.withLock {
+            runCatching {
+                val e = embedder ?: com.google.ai.edge.litertlm.EmbeddingEngine(
+                    com.google.ai.edge.litertlm.EmbeddingEngineConfig(file.absolutePath, Backend.CPU()),
+                ).also { it.initialize(); embedder = it }
+                val opts = com.google.ai.edge.litertlm.EmbeddingOptions(true)
+                texts.chunked(16).flatMap { chunk ->
+                    e.computeEmbeddingBatch(chunk.map { listOf(com.google.ai.edge.litertlm.InputData.Text(it.take(1500))) }, opts).map { it.embedding }
+                }
+            }.onFailure { android.util.Log.w("LocalModels", "embedding failed", it) }.getOrNull()
+        }
+    }
+
+    /** A tool the command model may call: name, description and parameter names → descriptions. */
+    data class ToolSpec(val name: String, val description: String, val params: Map<String, String> = emptyMap(), val required: List<String> = emptyList())
+
+    /** Runs the FunctionGemma command model and returns the function it chose, or null. */
+    suspend fun callTool(text: String, tools: List<ToolSpec>): Pair<String, Map<String, Any?>>? = withContext(Dispatchers.Default) {
+        val file = fileOf(COMMANDS)
+        if (!file.exists()) return@withContext null
+        lock.withLock {
+            runCatching {
+                if (loadedId != COMMANDS || engine == null) {
+                    unload()
+                    engine = Engine(EngineConfig(file.absolutePath, Backend.CPU(), cacheDir = context.cacheDir.absolutePath)).also { it.initialize() }
+                    loadedId = COMMANDS
+                }
+                val providers = tools.map { t ->
+                    com.google.ai.edge.litertlm.tool(object : com.google.ai.edge.litertlm.OpenApiTool {
+                        override fun getToolDescriptionJsonString(): String = org.json.JSONObject().apply {
+                            put("name", t.name); put("description", t.description)
+                            put("parameters", org.json.JSONObject().apply {
+                                put("type", "object")
+                                put("properties", org.json.JSONObject().apply { t.params.forEach { (k, d) -> put(k, org.json.JSONObject().put("type", "string").put("description", d)) } })
+                                put("required", org.json.JSONArray(t.required))
+                            })
+                        }.toString()
+                        override fun execute(paramsJsonString: String): String = "{}"
+                    })
+                }
+                val conv = engine!!.createConversation(ConversationConfig(
+                    systemInstruction = Contents.of("You are a model that can do function calling with the following functions"),
+                    tools = providers, samplerConfig = SamplerConfig(1, 1.0, 0.0, 0), automaticToolCalling = false, maxOutputToken = 128,
+                ))
+                conv.use { c -> c.sendMessage(text).toolCalls.firstOrNull()?.let { it.name to it.arguments } }
+            }.onFailure { android.util.Log.w("LocalModels", "command model failed", it) }.getOrNull()
+        }
+    }
+
+    /** Asks a vision model about a photo (JPEG/PNG bytes). */
+    suspend fun askImage(id: String, image: ByteArray, question: String): String? = withContext(Dispatchers.Default) {
+        val file = fileOf(id)
+        if (!file.exists()) return@withContext null
+        lock.withLock {
+            runCatching {
+                if (loadedId != "$id+vision" || engine == null) {
+                    unload()
+                    engine = Engine(EngineConfig(file.absolutePath, Backend.GPU(), visionBackend = Backend.GPU(), cacheDir = context.cacheDir.absolutePath)).also { it.initialize() }
+                    loadedId = "$id+vision"
+                }
+                engine!!.createConversation(ConversationConfig(samplerConfig = SamplerConfig(40, 0.95, 0.3, 0), maxOutputToken = 300)).use { c ->
+                    c.sendMessage(Contents.of(Content.ImageBytes(image), Content.Text(question))).contents.contents
+                        .filterIsInstance<Content.Text>().joinToString("") { it.text }.trim().ifBlank { null }
+                }
+            }.onFailure { android.util.Log.w("LocalModels", "image question failed on $id", it) }.getOrNull()
+        }
+    }
+
     private fun run(id: String, file: java.io.File, prompt: String, temperature: Float, maxTokens: Int, cpu: Boolean): String? = runCatching {
         if (loadedId != id || engine == null) {
             unload()
@@ -149,7 +260,7 @@ class LocalModels @Inject constructor(
         }
     }.onFailure { android.util.Log.w("LocalModels", "generate failed for $id on ${if (cpu) "CPU" else "GPU"} (prompt ${prompt.length} chars)", it) }.getOrNull()
 
-    private companion object { const val TOKEN = "hf_token" }
+    companion object { private const val TOKEN = "hf_token"; const val COMMANDS = "functiongemma-mobile-actions"; const val EMBED = "embeddinggemma-2" }
 }
 
 /**

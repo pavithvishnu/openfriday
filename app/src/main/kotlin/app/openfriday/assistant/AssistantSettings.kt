@@ -281,6 +281,26 @@ class VoiceSettingsViewModel @Inject constructor(
     val prefs = voice.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePrefs())
     val engines = MutableStateFlow<List<TtsEngine>>(emptyList())
     val naturalState = voice.natural.state
+    val asrProgress = voice.offlineAsr.progress
+    val asrChoice = MutableStateFlow(voice.asr)
+    val asrReady = MutableStateFlow(OfflineAsr.Model.entries.associate { it.id to voice.offlineAsr.isReady(it) })
+    val asrError = MutableStateFlow<String?>(null)
+
+    fun chooseAsr(id: String) = viewModelScope.launch {
+        asrError.value = null
+        val m = OfflineAsr.Model.entries.firstOrNull { it.id == id }
+        if (m != null && !voice.offlineAsr.isReady(m)) {
+            if (!voice.offlineAsr.download(m)) { asrError.value = "${m.label} didn't download. Check your connection."; return@launch }
+            asrReady.value = OfflineAsr.Model.entries.associate { it.id to voice.offlineAsr.isReady(it) }
+        }
+        voice.update { it[VoicePrefs.ASR] = id }
+        asrChoice.value = id
+    }
+    fun deleteAsr(m: OfflineAsr.Model) = viewModelScope.launch {
+        if (asrChoice.value == m.id) { voice.update { it[VoicePrefs.ASR] = "phone" }; asrChoice.value = "phone" }
+        voice.offlineAsr.delete(m)
+        asrReady.value = OfflineAsr.Model.entries.associate { it.id to voice.offlineAsr.isReady(it) }
+    }
 
     fun downloadNatural() = viewModelScope.launch {
         if (voice.natural.download()) { voice.natural.warmup(); test() }
@@ -419,6 +439,39 @@ fun VoiceSettingsScreen(nav: NavController, vm: VoiceSettingsViewModel = hiltVie
                     supportingContent = { if (!v.offline) Text("Needs internet") },
                     leadingContent = { RadioButton(prefs.voice == v.name, { vm.setVoice(v.name) }) },
                 )
+            }
+            item { Header("Speech recognition") }
+            item {
+                val choice by vm.asrChoice.collectAsState()
+                val ready by vm.asrReady.collectAsState()
+                val progress by vm.asrProgress.collectAsState()
+                val err by vm.asrError.collectAsState()
+                Column {
+                    ListItem(
+                        modifier = Modifier.clickable { vm.chooseAsr("phone") },
+                        headlineContent = { Text("Phone's speech service") },
+                        supportingContent = { Text("Best accuracy and all four languages. Needs internet for Tamil, Hindi and Malayalam.") },
+                        leadingContent = { RadioButton(choice == "phone", { vm.chooseAsr("phone") }) },
+                    )
+                    OfflineAsr.Model.entries.forEach { m ->
+                        val p = progress[m.id]
+                        ListItem(
+                            modifier = Modifier.clickable(enabled = p == null) { vm.chooseAsr(m.id) },
+                            headlineContent = { Text(m.label + " (offline)") },
+                            supportingContent = {
+                                Column {
+                                    Text(if (ready[m.id] == true) m.note.substringBefore(" ·") + " · downloaded" else m.note)
+                                    if (p != null) androidx.compose.material3.LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                                }
+                            },
+                            leadingContent = { RadioButton(choice == m.id, { vm.chooseAsr(m.id) }, enabled = p == null) },
+                            trailingContent = { if (ready[m.id] == true) TextButton(onClick = { vm.deleteAsr(m) }) { Text("Delete") } },
+                        )
+                    }
+                    Text("A downloaded offline model also steps in by itself when there's no internet.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    err?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+                }
             }
             item { Header("Indian language voices") }
             item {
