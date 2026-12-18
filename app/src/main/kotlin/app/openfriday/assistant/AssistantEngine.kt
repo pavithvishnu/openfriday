@@ -127,7 +127,8 @@ class AssistantEngine @Inject constructor(
     suspend fun handle(original: String, fromWatch: Boolean = false): Reply {
         // The language is picked up from what was said or typed: no setting.
         val lang = language.detect(original)
-        voice.spoken = lang
+        // Tanglish/Hinglish in English letters: answer the same way, read by an Indian English voice.
+        voice.spoken = if (lang == "en" && language.romanised(original)) INDIAN_ENGLISH else lang
         language.warmUp()
         if (lang == "en") return handleEnglish(original, fromWatch)
         // Tamil, Hindi or Malayalam: understand in English, answer in the same language.

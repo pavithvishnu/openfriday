@@ -26,6 +26,23 @@ class Language @Inject constructor(private val nano: GeminiNano, private val onD
         return when { best == 0 -> "en"; best == ta -> "ta"; best == hi -> "hi"; else -> "ml" }
     }
 
+    private val romanWords = setOf(
+        // Tamil
+        "enna", "epdi", "eppadi", "irukka", "irukeenga", "vanakkam", "vanakam", "vanakanda", "naalaiku", "nalaiku", "inniku", "innaiku", "pannu", "pannunga",
+        "sollu", "sollunga", "panna", "venum", "vendam", "yaaru", "enga", "inga", "anga", "romba", "konjam", "seri", "illa", "irukku", "vaanilai", "mapla", "machi", "da", "di", "pandra",
+        // Hindi
+        "kya", "hai", "kaise", "kaisa", "aaj", "kal", "batao", "bata", "karo", "kitna", "kitne", "mera", "mujhe", "nahi", "haan", "acha", "accha", "yaar", "bhai",
+        // Malayalam
+        "entha", "enthu", "evide", "ningal", "sukhamano", "parayu", "innu", "nale", "venam", "alle",
+    )
+
+    /** Tamil, Hindi or Malayalam written in English letters ("vanakkam, epdi irukka"). */
+    fun romanised(text: String): Boolean {
+        val w = text.lowercase().split(Regex("[^a-z]+")).filter { it.isNotBlank() }
+        val hits = w.count { it in romanWords }
+        return hits >= 2 || (hits == 1 && w.size <= 3)
+    }
+
     private val warm = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Fetches the Hindi and Tamil packs once, on Wi-Fi, so the first non-English request doesn't wait. */

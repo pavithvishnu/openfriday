@@ -73,6 +73,9 @@ data class TtsVoice(val name: String, val label: String, val offline: Boolean)
 /** Engine id for the built-in natural voice, stored in [VoicePrefs.engine]. */
 const val NATURAL = "openfriday.natural"
 
+/** [Voice.spoken] for Tamil, Hindi or Malayalam written in English letters: read by an Indian English voice. */
+const val INDIAN_ENGLISH = "en-in"
+
 /** On-device speech to text (Android's on-device recogniser when present) and spoken replies. */
 @Singleton
 class Voice @Inject constructor(
@@ -189,8 +192,9 @@ class Voice @Inject constructor(
 
     /** A ready engine with the saved voice, speed and pitch applied. */
     private suspend fun engine(): TextToSpeech? {
-        val lang = spoken
-        val p = prefs.first().let { if (it.engine == NATURAL || lang != "en") it.copy(engine = if (lang != "en") null else it.engine.takeUnless { e -> e == NATURAL }, voice = if (lang != "en") null else it.voice) else it }
+        val lang = if (spoken == INDIAN_ENGLISH) "en" else spoken
+        val plain = spoken != "en" // another language, or Indian English for Tanglish: the phone's engine, no saved voice
+        val p = prefs.first().let { if (it.engine == NATURAL || plain) it.copy(engine = if (plain) null else it.engine.takeUnless { e -> e == NATURAL }, voice = if (plain) null else it.voice) else it }
         val existing = tts
         val t = if (existing != null && ttsEngine == p.engine) existing else {
             existing?.shutdown()
