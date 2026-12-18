@@ -105,6 +105,9 @@ class PhoneAgent @Inject constructor(
     private suspend fun loop(goal: String): String {
         val svc = FridayAgentService.instance ?: return "Turn on Openfriday under Accessibility → Installed apps first."
         val (main, privateDriver) = drivers()
+        // Google only lets Gemini Nano run while Openfriday itself is on screen, so it can't drive other apps.
+        if (main?.label == "Gemini Nano") return "Gemini Nano only works while Openfriday is on screen, so it can't use other apps. " +
+            "Pick an offline model or add a free Gemini key in Settings → Assistant → Cloud AI, then ask again."
         val done = mutableListOf<String>()
         svc.overlay(Overlay("Working on: $goal", null))
         repeat(MAX_STEPS) { step ->
@@ -131,7 +134,11 @@ class PhoneAgent @Inject constructor(
                 appendLine(screen.lines.joinToString("\n"))
             }
             svc.overlay(Overlay("Step ${step + 1}: thinking (${driver.label})…", null))
-            val raw = driver.ask(SYSTEM, input) ?: return "The model didn't answer, so I stopped."
+            // Small offline models sometimes fail on a long screen: retry with a shorter one, then fall back to Gemini Nano.
+            val short = input.lines().take(50).joinToString("\n") { it.take(70) }
+            val raw = driver.ask(SYSTEM, input)
+                ?: driver.ask(SYSTEM, short)
+                ?: return "${driver.label} didn't answer, so I stopped. A free Gemini key (Settings → Assistant → Cloud AI) drives apps much better than small offline models."
             val a = parse(raw) ?: run { done += "(the last reply wasn't a valid action)"; return@repeat }
             val say = a.say.orEmpty()
             when (a.action) {

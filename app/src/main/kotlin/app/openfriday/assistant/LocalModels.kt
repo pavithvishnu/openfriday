@@ -125,21 +125,29 @@ class LocalModels @Inject constructor(
         val file = fileOf(id)
         if (!file.exists()) return@withContext null
         lock.withLock {
-            runCatching {
-                if (loadedId != id) {
-                    unload()
-                    val e = runCatching { Engine(EngineConfig(file.absolutePath, Backend.GPU(), cacheDir = context.cacheDir.absolutePath)).also { it.initialize() } }
-                        .getOrElse { Engine(EngineConfig(file.absolutePath, Backend.CPU(), cacheDir = context.cacheDir.absolutePath)).also { it.initialize() } }
-                    engine = e; loadedId = id
-                }
-                val conv = engine!!.createConversation(ConversationConfig(samplerConfig = SamplerConfig(40, 0.95, temperature.toDouble(), 0), maxOutputToken = maxTokens))
-                conv.use { c ->
-                    c.sendMessage(prompt).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
-                        .replace(Regex("(?s)<think>.*?</think>"), "").trim().ifBlank { null }
-                }
-            }.getOrNull()
+            // GPU first; if loading or answering fails (e.g. while another app is on screen), reload on the CPU and try once more.
+            run(id, file, prompt, temperature, maxTokens, cpu = cpuOnly) ?: if (!cpuOnly) {
+                unload(); cpuOnly = true
+                run(id, file, prompt, temperature, maxTokens, cpu = true)
+            } else null
         }
     }
+
+    private var cpuOnly = false
+
+    private fun run(id: String, file: java.io.File, prompt: String, temperature: Float, maxTokens: Int, cpu: Boolean): String? = runCatching {
+        if (loadedId != id || engine == null) {
+            unload()
+            val backend = if (cpu) Backend.CPU() else Backend.GPU()
+            engine = Engine(EngineConfig(file.absolutePath, backend, cacheDir = context.cacheDir.absolutePath)).also { it.initialize() }
+            loadedId = id
+        }
+        val conv = engine!!.createConversation(ConversationConfig(samplerConfig = SamplerConfig(40, 0.95, temperature.toDouble(), 0), maxOutputToken = maxTokens))
+        conv.use { c ->
+            c.sendMessage(prompt).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+                .replace(Regex("(?s)<think>.*?</think>"), "").trim().ifBlank { null }
+        }
+    }.onFailure { android.util.Log.w("LocalModels", "generate failed for $id on ${if (cpu) "CPU" else "GPU"} (prompt ${prompt.length} chars)", it) }.getOrNull()
 
     private companion object { const val TOKEN = "hf_token" }
 }
@@ -155,5 +163,6 @@ class OnDevice @Inject constructor(private val nano: GeminiNano, private val loc
         if (p.brain == OFFLINE) p.brainModel?.let { id -> local.generate(id, prompt, temperature, maxTokens)?.let { return it } }
         return nano.generate(prompt, temperature, maxTokens)
     }
+    suspend fun generateNano(prompt: String, temperature: Float = 0.2f, maxTokens: Int = 256): String? = nano.generate(prompt, temperature, maxTokens)
     companion object { const val OFFLINE = "offline" }
 }
