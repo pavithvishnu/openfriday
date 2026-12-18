@@ -1,5 +1,11 @@
 package app.openfriday.watch
 
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.sp
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -49,23 +56,42 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SummaryStore.load(this)
         val screen = intent?.getStringExtra(EXTRA_SCREEN)
-        val start = when {
-            screen == "add" -> "add"
-            screen == "ask" -> "ask"
-            screen == "devices" -> "devices"
-            screen != null && (screen.startsWith("toggle:") || screen.startsWith("scene:")) -> "run"
-            else -> "home"
-        }
-        setContent { FridayTheme { AppScaffold { WatchApp(start, screen) } } }
+        setContent { FridayTheme { AppScaffold { WatchApp(routeFor(screen), screen, pending) } } }
+    }
+
+    /** Shortcuts, tiles and complications that reach a running app. */
+    private val pending = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pending.value = intent.getStringExtra(EXTRA_SCREEN)
     }
 
     companion object { const val EXTRA_SCREEN = "screen" }
 }
 
+private fun routeFor(screen: String?) = when {
+    screen == "add" -> "add"
+    screen == "ask" -> "ask"
+    screen == "devices" -> "devices"
+    screen == "habits" -> "habits"
+    screen != null && (screen.startsWith("toggle:") || screen.startsWith("scene:")) -> "run"
+    else -> "home"
+}
+
 @Composable
-private fun WatchApp(start: String, action: String?) {
+private fun WatchApp(start: String, first: String?, pending: kotlinx.coroutines.flow.StateFlow<String?>) {
     val nav = rememberSwipeDismissableNavController()
     val context = LocalContext.current
+    var action by remember { mutableStateOf(first) }
+    val next by pending.collectAsState()
+    LaunchedEffect(next) {
+        val n = next ?: return@LaunchedEffect
+        action = n
+        val route = routeFor(n)
+        if (route != "home") nav.navigate(route) { launchSingleTop = route != "run" } else nav.popBackStack("home", inclusive = false)
+    }
     LaunchedEffect(Unit) {
         SummaryStore.pull(context)
         PhoneLink.requestSync(context)
@@ -112,7 +138,7 @@ private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Un
                     }
                 }
                 sum.nextBillName?.let { bill ->
-                    item { GlossyCard("Next bill", bill.take(18) + (sum.nextBillPaise?.let { p -> " · " + compactRupees(p, h) } ?: ""), Brand.Teal, Modifier.fillMaxWidth()) }
+                    item { GlossyCard("Next bill", bill, Brand.Teal, Modifier.fillMaxWidth(), note = sum.nextBillPaise?.let { p -> compactRupees(p, h) }, valueSize = 15.sp, valueLines = 2) }
                 }
                 sum.netWorthPaise?.let { nw ->
                     val c = sum.netWorthDayChangePaise ?: 0
@@ -124,16 +150,20 @@ private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Un
                         sum.sleepMinutes?.let { GlossyCard("Sleep", "${it / 60}h ${it % 60}m", Brand.Pink, Modifier.weight(1f)) }
                     }
                 }
-                sum.restingHr?.let { hr -> item { GlassChip("$hr bpm", secondary = "Resting heart rate", leading = "❤") } }
+                sum.restingHr?.let { hr -> item { GlassChip("$hr bpm", secondary = "Resting heart rate", icon = Icons.Rounded.Favorite) } }
             }
-            s?.habits?.takeIf { it.isNotEmpty() }?.let { hs ->
+            if (s != null) {
+                val hs = s?.habits.orEmpty()
                 val due = hs.filter { it.dueToday }
-                item { GlassChip("Habits", secondary = "${due.count { it.doneToday }} of ${due.size} today · best streak ${hs.maxOf { it.streak }}", leading = "🔥", onClick = onHabits) }
+                item {
+                    GlassChip("Habits", onClick = onHabits, icon = Icons.Rounded.LocalFireDepartment,
+                        secondary = if (hs.isEmpty()) "Add habits on your phone" else "${due.count { it.doneToday }} of ${due.size} today · best streak ${hs.maxOf { it.streak }}")
+                }
             }
             if (!s?.devices.isNullOrEmpty() || !s?.scenes.isNullOrEmpty()) {
-                item { GlassChip("Home", secondary = "Devices and scenes", leading = "🏠", onClick = onDevices) }
+                item { GlassChip("Home", secondary = "Devices and scenes", icon = Icons.Rounded.Home, onClick = onDevices) }
             }
-            item { GlassChip("Refresh", leading = "↻", onClick = { scope.launch { PhoneLink.requestSync(context) } }) }
+            item { GlassChip("Refresh", icon = Icons.Rounded.Refresh, onClick = { scope.launch { PhoneLink.requestSync(context) } }) }
         }
     }
 }

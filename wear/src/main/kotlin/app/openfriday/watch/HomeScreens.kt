@@ -1,5 +1,8 @@
 package app.openfriday.watch
 
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -49,7 +52,7 @@ fun DevicesScreen() {
             item { Header("Home") }
             status?.let { item { StatusPill(it) } }
             s?.scenes.orEmpty().forEach { sc ->
-                item { GlassChip(sc.name, secondary = "Scene", leading = "✨", onClick = { status = "Running…"; scope.launch { if (!PhoneLink.scene(context, sc.id)) status = "Phone not reachable" } }) }
+                item { GlassChip(sc.name, secondary = "Scene", icon = Icons.Rounded.AutoAwesome, onClick = { status = "Running…"; scope.launch { if (!PhoneLink.scene(context, sc.id)) status = "Phone not reachable" } }) }
             }
             s?.devices.orEmpty().forEach { d ->
                 item {
@@ -123,7 +126,7 @@ fun AskScreen() {
             }
             item { PillButton(if (question == null) "Speak" else "Ask again", onClick = { tts[0]?.stop(); listen() }) }
             item {
-                GlassChip("Spoken answers", leading = "🔊", onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) tts[0]?.stop() },
+                GlassChip("Spoken answers", icon = Icons.AutoMirrored.Rounded.VolumeUp, onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) tts[0]?.stop() },
                     trailing = { GlossyToggle(speakOn) })
             }
         }

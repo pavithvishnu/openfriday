@@ -22,8 +22,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 30
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "13").toInt()
-        versionName = "0.9.0"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "14").toInt()
+        versionName = "0.9.1"
     }
 
     signingConfigs {
@@ -70,6 +70,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.wear.compose.material3)
+    implementation(libs.compose.material.icons)
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.navigation)
     implementation(libs.wear.tiles)

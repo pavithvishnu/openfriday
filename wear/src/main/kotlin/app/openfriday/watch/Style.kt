@@ -78,7 +78,11 @@ private fun Backdrop(content: @Composable () -> Unit) {
         Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF16336E), Brand.Navy, Color(0xFF060B14))))
             .background(Brush.radialGradient(listOf(Brand.Amber.copy(alpha = 0.22f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(380f, 520f), radius = 320f)),
-    ) { content() }
+    ) {
+        content()
+        // Cards scroll under the clock: fade them out at the top edge.
+        Box(Modifier.fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(Color(0xFF0E2350), Color.Transparent))))
+    }
 }
 
 private fun glossy(c: Color) = Brush.verticalGradient(listOf(lerp(c, Color.White, 0.18f), c, lerp(c, Color.Black, 0.25f)))
@@ -89,6 +93,7 @@ private val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f)
 fun GlossyCard(
     title: String, value: String, color: Color, modifier: Modifier = Modifier, note: String? = null,
     shape: Shape = RoundedCornerShape(22.dp), onClick: (() -> Unit)? = null,
+    valueSize: androidx.compose.ui.unit.TextUnit = 18.sp, valueLines: Int = 1,
 ) {
     Box(
         modifier.clip(shape).background(glossy(color)).background(sheen)
@@ -98,7 +103,7 @@ fun GlossyCard(
     ) {
         Column {
             Text(title, fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = valueSize, lineHeight = valueSize * 1.15f, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = valueLines, overflow = TextOverflow.Ellipsis)
             note?.let { Text(it, fontSize = 10.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -114,6 +119,7 @@ fun CardRow(content: @Composable RowScope.() -> Unit) =
 fun GlassChip(
     label: String, modifier: Modifier = Modifier, secondary: String? = null, leading: String? = null,
     selected: Boolean = false, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
     val shape = RoundedCornerShape(26.dp)
     Row(
@@ -124,7 +130,8 @@ fun GlassChip(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        leading?.let { Text(it, fontSize = 16.sp, modifier = Modifier.padding(end = 10.dp)) }
+        icon?.let { androidx.wear.compose.material3.Icon(it, null, Modifier.padding(end = 10.dp).size(18.dp), tint = Color.White) }
+            ?: leading?.let { Text(it, fontSize = 16.sp, color = Color.White, modifier = Modifier.padding(end = 10.dp)) }
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             secondary?.let { Text(it, fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
