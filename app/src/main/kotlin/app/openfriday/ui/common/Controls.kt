@@ -316,7 +316,8 @@ fun GlassListItem(
 /** Snackbars as dark frosted pills, so they don't flash light grey over the dark screens. */
 @Composable
 fun FridaySnackbarHost(state: androidx.compose.material3.SnackbarHostState) {
-    androidx.compose.material3.SnackbarHost(state) { data ->
+    // Sits above the floating tab bar on tab screens.
+    androidx.compose.material3.SnackbarHost(state, Modifier.padding(bottom = LocalBarInset.current)) { data ->
         androidx.compose.material3.Snackbar(
             data, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(20.dp),
             containerColor = Color(0xF01B2433), contentColor = Color.White, actionColor = Color(0xFF8FB2FF),

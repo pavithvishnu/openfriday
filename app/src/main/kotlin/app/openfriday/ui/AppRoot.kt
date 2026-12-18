@@ -266,10 +266,10 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
                 tabs.forEach { tab ->
                     val selected = current == tab.route
                     val bg by androidx.compose.animation.animateColorAsState(
-                        if (selected) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
+                        if (selected) androidx.compose.ui.graphics.Color(0xFFE9B949).copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
                     )
                     val tint by androidx.compose.animation.animateColorAsState(
-                        if (selected) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f), label = "tabTint",
+                        if (selected) androidx.compose.ui.graphics.Color(0xFFFFD36B) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f), label = "tabTint",
                     )
                     Box(
                         Modifier.weight(if (selected) 1.5f else 1f).fillMaxSize()

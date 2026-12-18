@@ -216,7 +216,7 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.radialGradient(
-                listOf(androidx.compose.ui.graphics.Color(0xFF7FE8FF).copy(alpha = 0.55f), androidx.compose.ui.graphics.Color(0xFF2FB8F5).copy(alpha = 0.18f), androidx.compose.ui.graphics.Color.Transparent), radius = 70f)))
+                listOf(androidx.compose.ui.graphics.Color(0xFFB8F4FF).copy(alpha = 0.9f), androidx.compose.ui.graphics.Color(0xFF2FB8F5).copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.Transparent), radius = 70f)))
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.26f), 0.5f to androidx.compose.ui.graphics.Color.Transparent)))
             Icon(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.ic_stat_friday), "Assistant (hold to talk)",
                 tint = androidx.compose.ui.graphics.Color(0xFFFFD36B), modifier = Modifier.size(30.dp))
