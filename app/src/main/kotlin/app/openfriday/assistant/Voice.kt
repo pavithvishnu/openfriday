@@ -124,7 +124,15 @@ class Voice @Inject constructor(
     /** Must be called on the main thread. [onResult] gets the final text, or null on error/no speech. */
     fun listen(onResult: (String?) -> Unit) {
         stop()
-        val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        listenWith(onDevice && language == "en", onResult)
+    }
+
+    /**
+     * English uses the private on-device recognizer. Tamil, Hindi and Malayalam use the phone's speech service
+     * (Google), because the on-device recognizer often has no pack for them and failed silently.
+     */
+    private fun listenWith(local: Boolean, onResult: (String?) -> Unit) {
+        val r = if (local) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         else if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context)
         else { state.value = State.ERROR; onResult(null); return }
         recognizer = r
@@ -135,7 +143,13 @@ class Voice @Inject constructor(
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onError(error: Int) { state.value = State.IDLE; onResult(null); release() }
+            override fun onError(error: Int) {
+                release()
+                // Language pack missing on the on-device recognizer: try the phone's speech service once.
+                if (local && error in setOf(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_CLIENT)
+                    && SpeechRecognizer.isRecognitionAvailable(context)) { listenWith(false, onResult); return }
+                state.value = State.IDLE; onResult(null)
+            }
             override fun onResults(results: Bundle?) {
                 state.value = State.IDLE
                 onResult(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
@@ -150,7 +164,7 @@ class Voice @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "$language-IN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, local)
         })
     }
 
@@ -184,7 +198,8 @@ class Voice @Inject constructor(
             created
         }
         val chosen = p.voice?.let { name -> runCatching { t.voices?.firstOrNull { it.name == name } }.getOrNull() }
-        if (chosen != null) t.voice = chosen else t.language = Locale(p.language, "IN")
+        if (chosen != null) t.voice = chosen
+        else if (t.setLanguage(Locale(p.language, "IN")) < TextToSpeech.LANG_AVAILABLE) t.setLanguage(Locale("en", "IN")) // voice data missing: speak English rather than nothing
         t.setSpeechRate(p.rate)
         t.setPitch(p.pitch)
         return t

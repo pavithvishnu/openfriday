@@ -32,7 +32,11 @@ class Language @Inject constructor(private val nano: GeminiNano, private val onD
         }.getOrDefault(false)
     } ?: (nano.state.value == GeminiNano.State.READY)
 
-    private suspend fun translate(text: String, from: String, to: String): String? {
+    /** Never keeps Friday waiting: if the offline model is still downloading, answer in English this time. */
+    private suspend fun translate(text: String, from: String, to: String): String? =
+        kotlinx.coroutines.withTimeoutOrNull(12_000) { translateNow(text, from, to) }
+
+    private suspend fun translateNow(text: String, from: String, to: String): String? {
         val src = if (from == "en") TranslateLanguage.ENGLISH else mlkit(from)
         val dst = if (to == "en") TranslateLanguage.ENGLISH else mlkit(to)
         if (src != null && dst != null) return runCatching {
