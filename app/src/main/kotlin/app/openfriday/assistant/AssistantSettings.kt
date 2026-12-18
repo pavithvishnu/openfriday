@@ -106,7 +106,7 @@ class AssistantSettingsViewModel @Inject constructor(
     fun batteryOptimised(): Boolean = !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 }
 
-/** Settings rows for the assistant, its voice, the wake word and SmartThings. */
+/** Settings → Assistant, in groups: the assistant itself, how to start it, AI, abilities and heads-ups. */
 @Composable
 fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, onOpenConnections: () -> Unit = {}, vm: AssistantSettingsViewModel = hiltViewModel()) {
     val nanoState by vm.nano.state.collectAsState()
@@ -125,32 +125,119 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
     var editName by remember { mutableStateOf(false) }
     var editCity by remember { mutableStateOf(false) }
 
-    ListItem(
-        modifier = Modifier.clickable { editName = true },
-        headlineContent = { Text("Assistant name and wake word") },
-        supportingContent = { Text("“${prefs.name}”. Say “${prefs.name}”, “Hey ${prefs.name}” or “OK ${prefs.name}”.") },
-    )
-    app.openfriday.ui.settings.SwitchRow(
-        "Keep the conversation going",
-        "After answering, ${prefs.name} listens again for a follow-up like “and tomorrow?”",
-        prefs.followUp, vm::setFollowUp,
-    )
-    app.openfriday.ui.settings.SwitchRow(
-        "Use my location",
-        if (locationOk) "Approximate location for local weather and news. Only the city is used."
-        else "For local weather and news. Without it, ${prefs.name} uses your home city.",
-        locationOk,
-    ) { on ->
-        if (on) locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-        else runCatching {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+app.openfriday.ui.common.Group("Assistant") {
+        ListItem(
+            modifier = Modifier.clickable { editName = true },
+            headlineContent = { Text("Name and wake word") },
+            supportingContent = { Text("“${prefs.name}”") },
+        )
+        ListItem(
+            modifier = Modifier.clickable { onOpenVoice() },
+            headlineContent = { Text("Voice") },
+            supportingContent = {
+                Text(
+                    when {
+                        prefs.engine == NATURAL -> NaturalVoice.SPEAKERS.firstOrNull { it.id.toString() == prefs.voice }?.label ?: "Bella"
+                        prefs.voice != null -> "Custom voice"
+                        else -> "Phone's Indian English voice"
+                    } + ". Tamil, Hindi and Malayalam voices too.",
+                )
+            },
+        )
+        app.openfriday.ui.settings.SwitchRow("Spoken replies", "Read answers aloud after a voice question", prefs.speakReplies, vm::setSpeak)
+        app.openfriday.ui.settings.SwitchRow("Keep the conversation going", "Listen again for a follow-up like “and tomorrow?”", prefs.followUp, vm::setFollowUp)
+    }
+
+    val wakeText = when (val w = wakeModel) {
+        is WakeModel.State.Downloading -> "Downloading the offline listening model… ${w.percent}%"
+        is WakeModel.State.Failed -> "Download failed (${w.reason}). Tap the switch to try again."
+        else -> when {
+            prefs.wakeWord && wakeRunning -> "Listening offline. A notification stays while it's on."
+            prefs.wakeWord -> "On, but paused. Open the app to resume (needed after a restart)."
+            else -> "Hands-free and offline. Keeps the mic listening in the background, so it uses more battery."
         }
     }
-    ListItem(
-        modifier = Modifier.clickable { editCity = true },
-        headlineContent = { Text("Home city") },
-        supportingContent = { Text(prefs.homeCity ?: "Not set. Used for weather and local news when location is off.") },
-    )
+    app.openfriday.ui.common.Group("How to start ${prefs.name}") {
+        ListItem(
+            modifier = Modifier.clickable {
+                runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            },
+            headlineContent = { Text("Swipe up from a corner") },
+            supportingContent = { Text("Recommended, no background mic. Tap, then Digital assistant app → Openfriday.") },
+        )
+        app.openfriday.ui.settings.SwitchRow("Wake word “${prefs.name}”", wakeText, prefs.wakeWord) { on ->
+            if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
+        }
+        if (prefs.wakeWord && vm.batteryOptimised()) {
+            ListItem(
+                modifier = Modifier.clickable {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                    }
+                },
+                headlineContent = { Text("Keep listening in the background") },
+                supportingContent = { Text("Tap so Samsung doesn't stop the wake word.") },
+            )
+        }
+    }
+
+    app.openfriday.ui.common.Group("AI") {
+        SmartsSettings(onOpenConnections, part = "ai")
+        if (nanoState != GeminiNano.State.READY) ListItem(
+            modifier = Modifier.clickable(enabled = nanoState == GeminiNano.State.DOWNLOADABLE || nanoState == GeminiNano.State.FAILED) { vm.download() },
+            headlineContent = { Text("On-device AI") },
+            supportingContent = {
+                Text(
+                    when (nanoState) {
+                        GeminiNano.State.DOWNLOADABLE -> "Not downloaded. Tap to download (Wi-Fi recommended)."
+                        GeminiNano.State.DOWNLOADING -> "Downloading" + (progress?.let { " (${it / 1_000_000} MB)" } ?: "…")
+                        GeminiNano.State.FAILED -> "Download failed. Tap to try again."
+                        GeminiNano.State.CHECKING -> "Checking…"
+                        else -> "Not available on this phone right now. Commands still work."
+                    },
+                )
+            },
+        )
+        ListItem(
+            modifier = Modifier.clickable { onOpenConnections() },
+            headlineContent = { Text("Cloud AI and MCP servers") },
+            supportingContent = {
+                Text(when (prefs.brain) {
+                    "gemini" -> "Gemini is on"
+                    "claude" -> "Claude is on"
+                    "local" -> "Home network model is on"
+                    else -> "Off. Add Gemini (free) for better answers"
+                })
+            },
+        )
+        SmartsSettings(onOpenConnections, part = "memory")
+    }
+
+    app.openfriday.ui.common.Group("Abilities") {
+        PhoneActionsRow(prefs.name)
+        SmartsSettings(onOpenConnections, part = "control")
+        app.openfriday.ui.settings.SwitchRow(
+            "Use my location",
+            if (locationOk) "For local weather and news. Only the city is used." else "Off. ${prefs.name} uses your home city.",
+            locationOk,
+        ) { on ->
+            if (on) locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            else runCatching {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        ListItem(
+            modifier = Modifier.clickable { editCity = true },
+            headlineContent = { Text("Home city") },
+            supportingContent = { Text(prefs.homeCity ?: "Not set") },
+        )
+    }
+
+    app.openfriday.ui.common.Group("Heads-ups") {
+        SmartsSettings(onOpenConnections, part = "nudges")
+    }
+
     if (editName) {
         var text by remember { mutableStateOf(prefs.name) }
         val unknown = remember(text) { vm.unknownWords(text) }
@@ -184,94 +271,6 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
         )
     }
 
-    ListItem(
-        modifier = Modifier.clickable(enabled = nanoState == GeminiNano.State.DOWNLOADABLE || nanoState == GeminiNano.State.FAILED) { vm.download() },
-        headlineContent = { Text("On-device AI (Gemini Nano)") },
-        supportingContent = {
-            Text(
-                when (nanoState) {
-                    GeminiNano.State.READY -> "Ready. Questions are answered on the phone, nothing is sent out."
-                    GeminiNano.State.DOWNLOADABLE -> "Not downloaded. Tap to download (Wi-Fi recommended)."
-                    GeminiNano.State.DOWNLOADING -> "Downloading" + (progress?.let { " (${it / 1_000_000} MB)" } ?: "…")
-                    GeminiNano.State.FAILED -> "Download failed. Tap to try again."
-                    GeminiNano.State.CHECKING -> "Checking…"
-                    GeminiNano.State.UNAVAILABLE -> "Not available on this phone right now. Commands still work."
-                },
-            )
-        },
-    )
-
-    val wakeText = when (val w = wakeModel) {
-        is WakeModel.State.Downloading -> "Downloading the offline listening model… ${w.percent}%"
-        is WakeModel.State.Failed -> "Download failed (${w.reason}). Tap the switch to try again."
-        else -> when {
-            prefs.wakeWord && wakeRunning -> "Listening offline. A notification stays while it's on."
-            prefs.wakeWord -> "On, but paused. Open the app to resume (needed after a restart)."
-            else -> "Hands-free and offline. Keeps the mic listening in the background, so it uses more battery."
-        }
-    }
-    ListItem(
-        modifier = Modifier.clickable {
-            runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        },
-        headlineContent = { Text("Open ${prefs.name} without an always-on mic") },
-        supportingContent = {
-            Text("Recommended. Tap, choose Digital assistant app, then Openfriday. Swipe up from a bottom corner (or hold Home) to talk to ${prefs.name}. No background listening.")
-        },
-    )
-    app.openfriday.ui.settings.SwitchRow("Wake word “${prefs.name}”", wakeText, prefs.wakeWord) { on ->
-        if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
-    }
-    if (prefs.wakeWord && vm.batteryOptimised()) {
-        ListItem(
-            modifier = Modifier.clickable {
-                runCatching {
-                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
-                }
-            },
-            headlineContent = { Text("Keep listening in the background") },
-            supportingContent = { Text("Tap to let Openfriday run without battery limits, so Samsung doesn't stop the wake word.") },
-        )
-    }
-    app.openfriday.ui.settings.SwitchRow("Spoken replies", "Read answers aloud after a voice question", prefs.speakReplies, vm::setSpeak)
-    PhoneActionsRow(prefs.name)
-    ListItem(
-        modifier = Modifier.clickable { onOpenVoice() },
-        headlineContent = { Text("Assistant voice") },
-        supportingContent = {
-            Text(
-                when {
-                    prefs.engine == NATURAL -> "Natural voice: " + (NaturalVoice.SPEAKERS.firstOrNull { it.id.toString() == prefs.voice }?.label ?: "Bella")
-                    prefs.voice != null -> "Custom voice, speed ${"%.1f".format(prefs.rate)}×"
-                    else -> "Phone's default Indian English voice"
-                },
-            )
-        },
-    )
-    ListItem(
-        modifier = Modifier.clickable { onOpenConnections() },
-        headlineContent = { Text("Connections (cloud AI and MCP servers)") },
-        supportingContent = {
-            Text(when (prefs.brain) {
-                "gemini" -> "Gemini is on for questions ${prefs.name} can't answer on the phone, and for MCP tools."
-                "claude" -> "Claude is on for questions ${prefs.name} can't answer on the phone, and for MCP tools."
-                else -> "Off. Add Gemini (free) or Claude and connect MCP servers to give ${prefs.name} more abilities."
-            })
-        },
-    )
-    SmartsSettings(onOpenConnections)
-    ListItem(
-        modifier = Modifier.clickable { onOpenHome() },
-        headlineContent = { Text("SmartThings") },
-        supportingContent = {
-            Text(
-                if (!connected) "Not connected. Tap to add a token on the Home tab."
-                else "Connected" + (setAt?.let { " ${(System.currentTimeMillis() - it) / 3_600_000} h ago. Free tokens last 24 h." } ?: ""),
-            )
-        },
-        trailingContent = { if (connected) TextButton(onClick = vm::disconnectHome) { Text("Disconnect") } },
-    )
 }
 
 @HiltViewModel
@@ -481,14 +480,20 @@ private fun PhoneActionsRow(name: String) {
     var dnd by remember { mutableStateOf(nm.isNotificationPolicyAccessGranted) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { calls = ok(Manifest.permission.READ_CONTACTS) && ok(Manifest.permission.CALL_PHONE) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { dnd = nm.isNotificationPolicyAccessGranted; onPauseOrDispose { } }
+    // One row: short once everything is allowed; otherwise it says what's missing.
     ListItem(
-        modifier = Modifier.clickable { if (!calls) launcher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) },
-        headlineContent = { Text("Phone actions: calls") },
-        supportingContent = { Text(if (calls) "On. Say “call Mom” and $name calls your contact. Contacts are only read on the phone." else "Tap to allow Contacts and Phone, so “call Mom” works.") },
-    )
-    ListItem(
-        modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-        headlineContent = { Text("Phone actions: Do Not Disturb") },
-        supportingContent = { Text(if (dnd) "On. “Turn on Do Not Disturb” and “phone on silent” work." else "Tap and turn on Openfriday, so $name can switch Do Not Disturb and silent mode.") },
+        modifier = Modifier.clickable {
+            if (!calls) launcher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE))
+            else if (!dnd) runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        },
+        headlineContent = { Text("Calls and Do Not Disturb") },
+        supportingContent = {
+            Text(when {
+                calls && dnd -> "Allowed"
+                !calls && !dnd -> "Tap to allow, so “call Mom” and “phone on silent” work"
+                !calls -> "Tap to allow Contacts and Phone for “call Mom”"
+                else -> "Tap and turn on Openfriday for “phone on silent”"
+            })
+        },
     )
 }

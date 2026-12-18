@@ -74,7 +74,7 @@ class SmartsSettingsViewModel @Inject constructor(
 
 /** Settings → Assistant: model, language, memory, nudges and driving mode. */
 @Composable
-fun SmartsSettings(onOpenConnections: () -> Unit, vm: SmartsSettingsViewModel = hiltViewModel()) {
+fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettingsViewModel = hiltViewModel()) {
     val prefs by vm.prefs.collectAsState()
     val model by vm.model.collectAsState()
     val facts by vm.facts.collectAsState()
@@ -85,39 +85,34 @@ fun SmartsSettings(onOpenConnections: () -> Unit, vm: SmartsSettingsViewModel = 
     var lang by remember { mutableStateOf(false) }
     var showFacts by remember { mutableStateOf(false) }
 
-    ListItem(
+    if (part == "ai") ListItem(
         modifier = Modifier.clickable { picking = true },
         headlineContent = { Text("Answer with") },
-        supportingContent = { Text("$model. Switch any time from the chip in the ${prefs.name} sheet, or say “switch to Claude Sonnet”.") },
+        supportingContent = { Text(model) },
     )
-    ListItem(
-        headlineContent = { Text("Languages") },
-        supportingContent = { Text("English, Tamil, Hindi and Malayalam. Just speak or type, and ${prefs.name} answers in the same language.") },
-    )
-    ListItem(
+    if (part == "memory") ListItem(
         modifier = Modifier.clickable { showFacts = true },
         headlineContent = { Text("What ${prefs.name} remembers") },
-        supportingContent = { Text(if (facts.isEmpty()) "Nothing yet. Say “remember that my car is parked on level 2”." else "${facts.size} ${if (facts.size == 1) "thing" else "things"}, kept encrypted on this phone.") },
+        supportingContent = { Text(if (facts.isEmpty()) "Nothing yet. Say “remember my car is on level 2”." else "${facts.size} ${if (facts.size == 1) "thing" else "things"}, encrypted on this phone") },
     )
-    var agentOn by remember { mutableStateOf(vm.agentOn()) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { agentOn = vm.agentOn(); onPauseOrDispose { } }
-    ListItem(
-        modifier = Modifier.clickable { vm.openAgentSettings() },
-        headlineContent = { Text("Phone control") },
-        supportingContent = {
-            Text(if (agentOn) "On. Say “book an Uber home”. ${prefs.name} asks before paying or sending, and bank, UPI and health screens never go to a cloud AI."
-                else "Off. Lets ${prefs.name} tap through apps for you. Tap, then Installed apps → Openfriday.")
-        },
-        trailingContent = { Switch(agentOn, { vm.openAgentSettings() }) },
-    )
-    SwitchRow("Proactive nudges", "Morning heads-ups when something stands out", nudges.enabled) { vm.setNudge("on", it) }
-    if (nudges.enabled) {
-        SwitchRow("Spending spikes", "A category well above your usual week", nudges.spending) { vm.setNudge("spending", it) }
-        SwitchRow("Short sleep", "Three short nights in a row, with an earlier bedtime offer", nudges.sleep) { vm.setNudge("sleep", it) }
-        SwitchRow("Umbrella", "When rain is likely today", nudges.weather) { vm.setNudge("weather", it) }
-        SwitchRow("Weekly life review", "Sunday evening: money, sleep, steps, habits, mood and goals", nudges.review) { vm.setNudge("review", it) }
+    if (part == "control") {
+        var agentOn by remember { mutableStateOf(vm.agentOn()) }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { agentOn = vm.agentOn(); onPauseOrDispose { } }
+        ListItem(
+            modifier = Modifier.clickable { vm.openAgentSettings() },
+            headlineContent = { Text("Use apps for you") },
+            supportingContent = { Text(if (agentOn) "Say “book an Uber home”. Asks before paying or sending." else "Off. Tap, then Installed apps → Openfriday.") },
+            trailingContent = { Switch(agentOn, { vm.openAgentSettings() }) },
+        )
     }
-    SwitchRow("Driving mode", "Reads new messages aloud. Replies are sent only after you say yes. Or say “I'm driving”.", driving) { vm.setDriving(it) }
+    if (part == "nudges") {
+        SwitchRow("Morning heads-ups", "When something stands out", nudges.enabled) { vm.setNudge("on", it) }
+        if (nudges.enabled) {
+            SwitchRow("Spending spikes", "A category well above your usual week", nudges.spending) { vm.setNudge("spending", it) }
+            SwitchRow("Short sleep", "Three short nights in a row", nudges.sleep) { vm.setNudge("sleep", it) }
+        }
+        SwitchRow("Weekly life review", "Sunday evening summary", nudges.review) { vm.setNudge("review", it) }
+    }
 
     if (picking) ModelPickerSheet(onDismiss = { picking = false }, onKeys = onOpenConnections)
     if (showFacts) AlertDialog(

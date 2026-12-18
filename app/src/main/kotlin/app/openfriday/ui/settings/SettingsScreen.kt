@@ -177,9 +177,7 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                     supportingContent = { Text("Parcels, trips, bills and to-dos from your email") })
                 ListItem(modifier = Modifier.clickable { nav.navigate("categories") }, headlineContent = { Text("Categories and rules") })
             }
-            if (show("assistant")) app.openfriday.ui.common.Group(null) {
-                app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") }, onOpenConnections = { nav.navigate("connections") })
-            }
+            if (show("assistant")) app.openfriday.assistant.AssistantSettingsSection(onOpenHome = { nav.switchTab("home") }, onOpenVoice = { nav.navigate("voice") }, onOpenConnections = { nav.navigate("connections") })
             if (show("data")) app.openfriday.ui.common.Group("Data") {
                 ListItem(
                     modifier = Modifier.clickable { nav.navigate("backup") },

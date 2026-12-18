@@ -56,6 +56,10 @@ class SmartsTest {
         assertTrue(p("turn off the bedroom light") !is Intent.Agent)
         assertTrue(p("add 200 auto") is Intent.AddExpense)
         assertTrue(p("any bills due") !is Intent.Agent)
+        assertTrue(p("Open Chrome and search for Google") is Intent.Agent)
+        assertTrue(p("launch whatsapp then message Ravi hi") is Intent.Agent)
+        assertTrue(p("open chrome") is Intent.OpenApp)
+        assertTrue(p("open the blinds and turn on the lights") !is Intent.Agent)
     }
 
     @Test fun triageAndInsights() {

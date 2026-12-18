@@ -179,6 +179,9 @@ object RuleParser {
     /** "Book an Uber home", "pay the electricity bill in GPay", "use my phone to order milk on Blinkit". */
     private fun agent(t: String): Intent? {
         Regex("""^(?:(?:can you |please )?(?:use my phone to|take over and|take control and|do this on my phone:?|on my phone,?|go ahead and do it:?|do it for me:?)\s+)(.{4,})$""").find(t)?.let { return Intent.Agent(it.groupValues[1].trim()) }
+        // "Open Chrome and search for Google", "launch WhatsApp then message Ravi hi".
+        if (Regex("""^(?:open|launch|go to|start)\s+\S.*?\s*(?:\s(?:and|then)\s|,\s*)\S.{2,}$""").containsMatchIn(t) &&
+            !Regex("""\b(?:blinds?|curtains?|shades?|garage|windows?|doors?|lights?|fan|ac)\b""").containsMatchIn(t)) return Intent.Agent(t)
         val verbs = """book|order|pay|recharge|buy|send|message|text|post|share|cancel|check|search|find|add|reorder|track|schedule|transfer|top up|renew|download|install|turn|change|set|reply|like|follow|call"""
         if (Regex("""^(?:$verbs)\b.*\b(?:on|in|using|with|via|through|from) (?:the )?(?:$agentApps)(?: app)?\b""").containsMatchIn(t) ||
             Regex("""^(?:book|order|get) (?:an? |me an? )?(?:uber|ola|rapido|cab|auto|taxi)\b""").containsMatchIn(t)) return Intent.Agent(t)
@@ -380,7 +383,7 @@ object RuleParser {
         // Apps: "open spotify", "launch whatsapp", "open the camera app"
         Regex("""^(?:open|launch)\s+(?:the\s+|my\s+)?(.+?)(?:\s+app)?$""").find(t)?.let { m ->
             val n = m.groupValues[1].trim()
-            if (n.isNotBlank() && !Regex("blind|curtain|shade|garage|window|door").containsMatchIn(n)) return Intent.OpenApp(n)
+            if (n.isNotBlank() && !Regex("blind|curtain|shade|garage|window|door|\\sand\\s|\\sthen\\s|,").containsMatchIn(n)) return Intent.OpenApp(n)
         }
         Regex("""^(?:is|are)\s+(?:the\s+)?(.+?)\s+(on|off|open|closed|locked|unlocked|running)$""").find(t)?.let { m ->
             return Intent.Device(m.groupValues[1], DeviceAction.STATUS)
