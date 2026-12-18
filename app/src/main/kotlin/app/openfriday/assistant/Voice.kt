@@ -105,7 +105,8 @@ class Voice @Inject constructor(
         )
     }
 
-    /** The current [VoicePrefs.language], kept here so listening (which can't suspend) can use it. */
+    /** The language of the last request (detected, not a setting). Answers are spoken in it. */
+    @Volatile var spoken: String = "en"
     @Volatile var language: String = "en"
         private set
 
@@ -124,7 +125,9 @@ class Voice @Inject constructor(
     /** Must be called on the main thread. [onResult] gets the final text, or null on error/no speech. */
     fun listen(onResult: (String?) -> Unit) {
         stop()
-        listenWith(onDevice && language == "en", onResult)
+        // The phone's speech service with language detection across the four languages; the private on-device
+        // recognizer is the fallback when there is no speech service.
+        listenWith(!SpeechRecognizer.isRecognitionAvailable(context) && onDevice, onResult)
     }
 
     /**
@@ -162,7 +165,15 @@ class Voice @Inject constructor(
         })
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "$language-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            val langs = arrayListOf("en-IN", "ta-IN", "hi-IN", "ml-IN")
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, langs)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, langs)
+            }
+            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("ta-IN", "hi-IN", "ml-IN"))
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, local)
         })
@@ -178,7 +189,8 @@ class Voice @Inject constructor(
 
     /** A ready engine with the saved voice, speed and pitch applied. */
     private suspend fun engine(): TextToSpeech? {
-        val p = prefs.first().let { if (it.engine == NATURAL || it.language != "en") it.copy(engine = if (it.language != "en") null else it.engine.takeUnless { e -> e == NATURAL }, voice = null) else it }
+        val lang = spoken
+        val p = prefs.first().let { if (it.engine == NATURAL || lang != "en") it.copy(engine = if (lang != "en") null else it.engine.takeUnless { e -> e == NATURAL }, voice = if (lang != "en") null else it.voice) else it }
         val existing = tts
         val t = if (existing != null && ttsEngine == p.engine) existing else {
             existing?.shutdown()
@@ -199,7 +211,7 @@ class Voice @Inject constructor(
         }
         val chosen = p.voice?.let { name -> runCatching { t.voices?.firstOrNull { it.name == name } }.getOrNull() }
         if (chosen != null) t.voice = chosen
-        else if (t.setLanguage(Locale(p.language, "IN")) < TextToSpeech.LANG_AVAILABLE) t.setLanguage(Locale("en", "IN")) // voice data missing: speak English rather than nothing
+        else if (t.setLanguage(Locale(lang, "IN")) < TextToSpeech.LANG_AVAILABLE) t.setLanguage(Locale("en", "IN")) // voice data missing: speak English rather than nothing
         t.setSpeechRate(p.rate)
         t.setPitch(p.pitch)
         return t
@@ -208,7 +220,7 @@ class Voice @Inject constructor(
     /** True when the natural (Kokoro) voice is chosen and downloaded. */
     private suspend fun naturalSpeaker(): Pair<Int, Float>? {
         val p = prefs.first()
-        if (p.engine != NATURAL || p.language != "en" || !natural.isReady()) return null
+        if (p.engine != NATURAL || spoken != "en" || !natural.isReady()) return null
         return (p.voice?.toIntOrNull() ?: 1) to p.rate
     }
 

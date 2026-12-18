@@ -4,6 +4,7 @@ import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,6 +17,29 @@ import javax.inject.Singleton
 @Singleton
 class Language @Inject constructor(private val nano: GeminiNano, private val onDevice: OnDevice) {
     private fun mlkit(code: String) = when (code) { "hi" -> TranslateLanguage.HINDI; "ta" -> TranslateLanguage.TAMIL; else -> null }
+
+    /** Which of English, Tamil, Hindi or Malayalam a request is in, from its script (each has its own letters). */
+    fun detect(text: String): String {
+        var ta = 0; var hi = 0; var ml = 0
+        for (c in text) when (c.code) { in 0x0B80..0x0BFF -> ta++; in 0x0900..0x097F -> hi++; in 0x0D00..0x0D7F -> ml++ }
+        val best = maxOf(ta, hi, ml)
+        return when { best == 0 -> "en"; best == ta -> "ta"; best == hi -> "hi"; else -> "ml" }
+    }
+
+    private val warm = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Fetches the Hindi and Tamil packs once, on Wi-Fi, so the first non-English request doesn't wait. */
+    fun warmUp() {
+        if (!warm.compareAndSet(false, true)) return
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            listOf(TranslateLanguage.TAMIL, TranslateLanguage.HINDI).forEach { l ->
+                runCatching {
+                    val c = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(TranslateLanguage.ENGLISH).setTargetLanguage(l).build())
+                    try { c.downloadModelIfNeeded(DownloadConditions.Builder().requireWifi().build()).await() } finally { c.close() }
+                }
+            }
+        }
+    }
 
     fun label(code: String) = when (code) { "hi" -> "Hindi"; "ta" -> "Tamil"; "ml" -> "Malayalam"; else -> "English" }
 

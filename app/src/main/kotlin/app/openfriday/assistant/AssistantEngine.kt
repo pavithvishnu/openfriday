@@ -125,9 +125,12 @@ class AssistantEngine @Inject constructor(
     }
 
     suspend fun handle(original: String, fromWatch: Boolean = false): Reply {
-        val lang = voice.prefs.first().language
+        // The language is picked up from what was said or typed: no setting.
+        val lang = language.detect(original)
+        voice.spoken = lang
+        language.warmUp()
         if (lang == "en") return handleEnglish(original, fromWatch)
-        // Tamil, Hindi or Malayalam: understand in English, answer in the person's language.
+        // Tamil, Hindi or Malayalam: understand in English, answer in the same language.
         val input = language.toEnglish(original, lang)
         val r = handleEnglish(input, fromWatch)
         return r.copy(text = language.fromEnglish(r.text, lang))
@@ -501,12 +504,7 @@ class AssistantEngine @Inject constructor(
         is Intent.SwitchModel -> models.chooseByName(intent.name)?.let { Reply("Switched. ${it.label} will answer from now on.") }
             ?: Reply("I couldn't find that model. Add its key in Settings → Connections, or pick one from the model button at the top.", route = "connections")
         is Intent.WhichModel -> Reply("Built-in commands run on the phone. Everything else goes to ${models.current()}.")
-        is Intent.Language -> {
-            voice.update { it[VoicePrefs.LANGUAGE] = intent.code }
-            val ready = language.prepare(intent.code)
-            Reply(if (intent.code == "en") "Okay, English from now on." else "Okay, ${language.label(intent.code)} from now on." +
-                if (!ready) " The offline language pack is still downloading, so some answers may stay in English for a bit." else "")
-        }
+        is Intent.Language -> Reply("Just talk to me in English, Tamil, Hindi or Malayalam. I answer in the language you use.")
         is Intent.Agent -> when {
             !agent.serviceOn() -> Reply(
                 "To use apps for you I need Accessibility access. In the list, open Installed apps → Openfriday and turn it on, then ask again. " +

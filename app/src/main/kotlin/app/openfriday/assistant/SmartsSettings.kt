@@ -91,9 +91,8 @@ fun SmartsSettings(onOpenConnections: () -> Unit, vm: SmartsSettingsViewModel = 
         supportingContent = { Text("$model. Switch any time from the chip in the ${prefs.name} sheet, or say “switch to Claude Sonnet”.") },
     )
     ListItem(
-        modifier = Modifier.clickable { lang = true },
-        headlineContent = { Text("Language") },
-        supportingContent = { Text(langStatus ?: (vm.label(prefs.language) + if (prefs.language != "en") ". Translated on the phone." else "")) },
+        headlineContent = { Text("Languages") },
+        supportingContent = { Text("English, Tamil, Hindi and Malayalam. Just speak or type, and ${prefs.name} answers in the same language.") },
     )
     ListItem(
         modifier = Modifier.clickable { showFacts = true },
@@ -121,23 +120,6 @@ fun SmartsSettings(onOpenConnections: () -> Unit, vm: SmartsSettingsViewModel = 
     SwitchRow("Driving mode", "Reads new messages aloud. Replies are sent only after you say yes. Or say “I'm driving”.", driving) { vm.setDriving(it) }
 
     if (picking) ModelPickerSheet(onDismiss = { picking = false }, onKeys = onOpenConnections)
-    if (lang) AlertDialog(
-        onDismissRequest = { lang = false },
-        title = { Text("Language") },
-        text = {
-            Column {
-                listOf("en", "hi", "ta", "ml").forEach { c ->
-                    Row(Modifier.fillMaxWidth().clickable { vm.setLanguage(c); lang = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(prefs.language == c, { vm.setLanguage(c); lang = false })
-                        Text(vm.label(c), Modifier.padding(start = 8.dp))
-                    }
-                }
-                Text("Commands are understood after translating to English on the phone. Hindi and Tamil use an offline pack (about 30 MB, downloaded once); Malayalam uses the on-device model.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = { TextButton(onClick = { lang = false }) { Text("Close") } },
-    )
     if (showFacts) AlertDialog(
         onDismissRequest = { showFacts = false },
         title = { Text("What ${prefs.name} remembers") },
