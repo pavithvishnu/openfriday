@@ -514,9 +514,12 @@ class AssistantEngine @Inject constructor(
         is Intent.Language -> Reply("Just talk to me in English, Tamil, Hindi or Malayalam. I answer in the language you use.")
         is Intent.Agent -> when {
             !agent.serviceOn() -> Reply(
-                "To use apps for you I need Accessibility access. In the list, open Installed apps → Openfriday and turn it on, then ask again. " +
+                "To use apps for you I need Accessibility access. Android blocks it for apps installed outside the Play Store, so first: " +
+                    "on the App info page I'm opening, tap ⋮ at the top right, then Allow restricted settings. " +
+                    "Then go to Settings → Accessibility → Installed apps → Openfriday and turn it on. You can untick \"Tap Accessibility button\" there to hide the bubble. " +
                     "I only read the screen while a task runs, and I stop for your OK before paying or sending anything.",
-                launch = "intent:#Intent;action=android.settings.ACCESSIBILITY_SETTINGS;end",
+                launch = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:app.openfriday"))
+                    .toUri(android.content.Intent.URI_INTENT_SCHEME),
             )
             else -> { agent.start(intent.goal); Reply("On it. Watch the bar at the top; tap Stop any time.", closeSheet = true) }
         }
