@@ -450,7 +450,9 @@ object RuleParser {
         {"intent":"weather","days":0,"place":"city or null"} {"intent":"news","scope":"top|local|national|world|topic","topic":"cricket or null"}
         {"intent":"directions","destination":"place"} {"intent":"nearby","what":"petrol pump"}
         {"intent":"play","query":"song, artist or video","app":"youtube|spotify|youtube music|null"} {"intent":"open_app","name":"app name"}
-        {"intent":"chat"} for anything else.
+        {"intent":"chat"} for anything else, including greetings and small talk.
+        The request may be Tamil, Hindi or Malayalam written in English letters ("naalaiku vaanilai" = tomorrow's weather).
+        Use "scene" or "device" only when the request names one from the lists below.
         Devices: ${deviceNames.take(40).joinToString(", ").ifEmpty { "none" }}
         Scenes: ${sceneNames.take(20).joinToString(", ").ifEmpty { "none" }}
         Request: "${input.replace("\"", "'")}"

@@ -166,6 +166,12 @@ class AssistantEngine @Inject constructor(
             onDevice.generate(RuleParser.llmPrompt(input, devices, scenes), temperature = 0f, maxTokens = 96)?.let {
                 intent = RuleParser.fromLlm(it, input)
                 usedModel = true
+                // The model sometimes files a greeting or chat ("vanakkam da") as a scene or device: only keep that
+                // when the name really matches one, otherwise just talk.
+                val guess = intent
+                if (guess is Intent.Scene && (DeviceMatcher.best(guess.name, scenes.map { n -> DeviceMatcher.Candidate(n, n, null) })?.second ?: 0.0) < 0.5 &&
+                    lifeDao.routines().none { r -> r.name.equals(guess.name.trim(), true) }) intent = Intent.Open(input)
+                if (guess is Intent.Device && (DeviceMatcher.best(guess.target, devices.map { n -> DeviceMatcher.Candidate(n, n, null) })?.second ?: 0.0) < 0.5) intent = Intent.Open(input)
             }
         }
         hidden = settings.current().hideAmounts
@@ -770,6 +776,7 @@ class AssistantEngine @Inject constructor(
             """
             You are $me, a private assistant on $owner's phone.
             ${if (convo.isNotBlank()) "Conversation so far:\n$convo\n" else ""} Answer in one to three short sentences.
+            Reply in the same language and style the person used: if they write Tamil, Hindi or Malayalam in English letters (like "vanakkam, epdi irukka?"), answer the same way, in English letters.
             For the person's money, health and home use only the data below; for general questions answer from your own knowledge, and say so if unsure. Amounts are in Indian rupees.
             Data:
             $context
