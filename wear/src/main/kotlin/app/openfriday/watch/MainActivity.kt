@@ -18,6 +18,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,7 +56,7 @@ class MainActivity : ComponentActivity() {
             screen != null && (screen.startsWith("toggle:") || screen.startsWith("scene:")) -> "run"
             else -> "home"
         }
-        setContent { MaterialTheme { AppScaffold { WatchApp(start, screen) } } }
+        setContent { FridayTheme { AppScaffold { WatchApp(start, screen) } } }
     }
 
     companion object { const val EXTRA_SCREEN = "screen" }
@@ -88,37 +91,49 @@ private fun HomeScreen(onAdd: () -> Unit, onDevices: () -> Unit, onAsk: () -> Un
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     ScreenScaffold(scrollState = state) { pad ->
-        ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth()) {
-            item { ListHeader { Text("Openfriday") } }
-            item { Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), label = { Text("Add expense") }) }
-            item { FilledTonalButton(onClick = onAsk, modifier = Modifier.fillMaxWidth(), label = { Text("Ask") }, secondaryLabel = { Text("Speak a question") }) }
-            s?.habits?.takeIf { it.isNotEmpty() }?.let { hs ->
-                val due = hs.filter { it.dueToday }
-                item { FilledTonalButton(onClick = onHabits, modifier = Modifier.fillMaxWidth(), label = { Text("Habits") },
-                    secondaryLabel = { Text("${due.count { it.doneToday }} of ${due.size} today · 🔥 ${hs.maxOf { it.streak }}") }) }
-            }
-            if (!s?.devices.isNullOrEmpty() || !s?.scenes.isNullOrEmpty()) {
-                item { FilledTonalButton(onClick = onDevices, modifier = Modifier.fillMaxWidth(), label = { Text("Home") }, secondaryLabel = { Text("Devices and scenes") }) }
-            }
+        ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val sum = s
+            item { Header("Friday", sum?.let { "Updated " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.updatedAt)) }) }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+                    RoundAction("+", "Expense", Brand.Orange, onAdd)
+                    RoundAction("", "Ask", Brand.Blue, onAsk, icon = R.drawable.ic_stat_friday)
+                }
+            }
             if (sum == null) {
-                item { Text("Open Openfriday on your phone to sync.", textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp)) }
+                item { StatusPill("Open Openfriday on your phone to sync.") }
             } else {
-                summaryLines(sum).forEach { (label, value) ->
-                    item {
-                        FilledTonalButton(onClick = {}, modifier = Modifier.fillMaxWidth(), label = { Text(value) }, secondaryLabel = { Text(label) })
+                val h = sum.hideAmounts
+                item {
+                    CardRow {
+                        GlossyCard("Today", compactRupees(sum.spentTodayPaise, h), Brand.Blue, Modifier.weight(1f))
+                        sum.budgetLeftPaise?.let { GlossyCard("Budget left", compactRupees(it, h), Brand.Purple, Modifier.weight(1f)) }
+                            ?: GlossyCard("This month", compactRupees(sum.monthSpentPaise, h), Brand.Purple, Modifier.weight(1f))
                     }
                 }
-                item {
-                    Text(
-                        "Updated " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sum.updatedAt)),
-                        style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    )
+                sum.nextBillName?.let { bill ->
+                    item { GlossyCard("Next bill", bill.take(18) + (sum.nextBillPaise?.let { p -> " · " + compactRupees(p, h) } ?: ""), Brand.Teal, Modifier.fillMaxWidth()) }
                 }
+                sum.netWorthPaise?.let { nw ->
+                    val c = sum.netWorthDayChangePaise ?: 0
+                    item { GlossyCard("Net worth", compactRupees(nw, h), Brand.Indigo, Modifier.fillMaxWidth(), note = "${if (c >= 0) "+" else "-"}${compactRupees(kotlin.math.abs(c), h)} today") }
+                }
+                if (sum.steps != null || sum.sleepMinutes != null) item {
+                    CardRow {
+                        sum.steps?.let { GlossyCard("Steps", "%,d".format(it), Brand.Green, Modifier.weight(1f), note = "of %,d".format(sum.stepsGoal)) }
+                        sum.sleepMinutes?.let { GlossyCard("Sleep", "${it / 60}h ${it % 60}m", Brand.Pink, Modifier.weight(1f)) }
+                    }
+                }
+                sum.restingHr?.let { hr -> item { GlassChip("$hr bpm", secondary = "Resting heart rate", leading = "❤") } }
             }
-            item {
-                TextButton(onClick = { scope.launch { PhoneLink.requestSync(context) } }, modifier = Modifier.fillMaxWidth()) { Text("Refresh") }
+            s?.habits?.takeIf { it.isNotEmpty() }?.let { hs ->
+                val due = hs.filter { it.dueToday }
+                item { GlassChip("Habits", secondary = "${due.count { it.doneToday }} of ${due.size} today · best streak ${hs.maxOf { it.streak }}", leading = "🔥", onClick = onHabits) }
             }
+            if (!s?.devices.isNullOrEmpty() || !s?.scenes.isNullOrEmpty()) {
+                item { GlassChip("Home", secondary = "Devices and scenes", leading = "🏠", onClick = onDevices) }
+            }
+            item { GlassChip("Refresh", leading = "↻", onClick = { scope.launch { PhoneLink.requestSync(context) } }) }
         }
     }
 }
@@ -143,21 +158,18 @@ private fun AmountScreen(onNext: (Long) -> Unit) {
     val state = rememberScalingLazyListState()
     ScreenScaffold(scrollState = state) { pad ->
         ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth()) {
-            item { Text("₹" + digits.ifEmpty { "0" }, style = MaterialTheme.typography.displaySmall) }
+            item { Text("₹" + digits.ifEmpty { "0" }, style = MaterialTheme.typography.displaySmall, color = androidx.compose.ui.graphics.Color.White) }
             listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "✓")).forEach { row ->
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         row.forEach { k ->
-                            TextButton(
-                                onClick = {
-                                    when (k) {
-                                        "⌫" -> digits = digits.dropLast(1)
-                                        "✓" -> digits.toLongOrNull()?.takeIf { it > 0 }?.let { onNext(it * 100) }
-                                        else -> if (digits.length < 7) digits = (digits + k).trimStart('0')
-                                    }
-                                },
-                                modifier = Modifier.size(48.dp),
-                            ) { Text(k, style = MaterialTheme.typography.titleMedium) }
+                            KeyButton(k, accent = k == "✓") {
+                                when (k) {
+                                    "⌫" -> digits = digits.dropLast(1)
+                                    "✓" -> digits.toLongOrNull()?.takeIf { it > 0 }?.let { onNext(it * 100) }
+                                    else -> if (digits.length < 7) digits = (digits + k).trimStart('0')
+                                }
+                            }
                         }
                     }
                 }
@@ -185,13 +197,25 @@ private fun CategoryScreen(amountPaise: Long, onDone: () -> Unit) {
     }
 
     ScreenScaffold(scrollState = state) { pad ->
-        ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth()) {
-            item { ListHeader { Text(compactRupees(amountPaise) + " for") } }
-            status?.let { item { Text(it, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) } }
+        ScalingLazyColumn(state = state, contentPadding = pad, modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item { Header(compactRupees(amountPaise) + " for") }
+            status?.let { item { StatusPill(it) } }
             s?.categories.orEmpty().forEach { c ->
-                item { FilledTonalButton(onClick = { send(c.id) }, modifier = Modifier.fillMaxWidth(), label = { Text(c.name) }) }
+                item { GlassChip(c.name, onClick = { send(c.id) }) }
             }
-            item { TextButton(onClick = { send(null) }, modifier = Modifier.fillMaxWidth()) { Text("No category") } }
+            item { GlassChip("No category", onClick = { send(null) }) }
         }
     }
+}
+
+/** A frosted round key; [accent] makes it the glossy blue confirm key. */
+@Composable
+private fun KeyButton(k: String, accent: Boolean, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(44.dp).clip(shape)
+            .then(Modifier.background(if (accent) Brand.Blue else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f), shape))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(k, style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color.White) }
 }

@@ -22,7 +22,7 @@ private const val WHITE = 0xFFFFFFFF.toInt()
 private const val GREY = 0xFFB0BEC5.toInt()
 private const val GREEN = 0xFF81C784.toInt()
 private const val RED = 0xFFE57373.toInt()
-private const val ACCENT = 0xFF80DEEA.toInt()
+private const val ACCENT = 0xFF5AC8FA.toInt()
 
 private fun text(t: String, size: Float, color: Int = WHITE, bold: Boolean = false): LayoutElementBuilders.LayoutElement =
     LayoutElementBuilders.Text.Builder()
@@ -152,7 +152,7 @@ class HomeTileService : SummaryTileService() {
     }
 
     private fun chip(label: String, on: Boolean, click: ModifiersBuilders.Modifiers, wide: Boolean = false): LayoutElementBuilders.LayoutElement {
-        val bg = if (on) ACCENT else 0xFF303030.toInt()
+        val bg = if (on) ACCENT else 0xFF1A2D4A.toInt()
         val mods = ModifiersBuilders.Modifiers.Builder()
             .setClickable(click.clickable!!)
             .setBackground(
@@ -189,7 +189,7 @@ private fun button(label: String, color: Int, click: ModifiersBuilders.Modifiers
         .addContent(text(label, 14f, textColor, bold = true))
         .build()
 
-private const val GOLD = 0xFFFFC857.toInt()
+private const val GOLD = 0xFF3D7BFF.toInt()
 
 /** One tap to talk to Friday, one to log an expense. */
 class FridayTileService : SummaryTileService() {
@@ -198,9 +198,9 @@ class FridayTileService : SummaryTileService() {
             ModifiersBuilders.Modifiers.Builder().build(),
             text("Friday", 13f, GREY),
             spacer(6f),
-            button("Ask Friday", GOLD, openApp(packageName, "ask"), 120f, 52f),
+            button("Ask Friday", GOLD, openApp(packageName, "ask"), 120f, 52f, WHITE),
             spacer(8f),
-            button("+ Expense", 0xFF303030.toInt(), openApp(packageName, "add"), 120f, 40f, WHITE),
+            button("+ Expense", 0xFF1A2D4A.toInt(), openApp(packageName, "add"), 120f, 40f, WHITE),
             spacer(6f),
             text(s?.let { "Today ${compactRupees(it.spentTodayPaise, it.hideAmounts)}" } ?: "", 12f, GREY),
         )
