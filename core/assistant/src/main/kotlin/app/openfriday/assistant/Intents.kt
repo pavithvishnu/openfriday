@@ -95,6 +95,8 @@ sealed interface Intent {
     data object WhichModel : Intent
     /** "Talk to me in Tamil", "reply in English". */
     data class Language(val code: String) : Intent
+    /** Friday operates apps on screen to reach [goal], asking before anything is paid or sent. */
+    data class Agent(val goal: String) : Intent
     /** Questions that join data from several places: fuel since the last service, sleep on workout days. */
     data class Across(val kind: AcrossKind) : Intent
     data class ShoppingAdd(val items: List<String>) : Intent
@@ -134,6 +136,7 @@ object RuleParser {
     /** Journal, parcels, trips and phone actions. Before the home rules, so "turn on the torch" isn't a SmartThings device. */
     private fun phoneOrJournal(t: String, now: java.time.LocalDateTime): Intent? {
         assistantExtras(t)?.let { return it }
+        agent(t)?.let { return it }
         lists(t)?.let { return it }
         Regex("""^(?:dear diary|journal(?: entry)?|diary|add to (?:my )?(?:journal|diary)|note (?:in|to) (?:my )?(?:journal|diary)|log (?:in|to) (?:my )?(?:journal|diary)|(?:write|put) (?:in|to) (?:my )?(?:journal|diary))(?: that)?[:,]?\s+(.{3,})$""").find(t)?.let { return Intent.JournalAdd(it.groupValues[1].trim()) }
         if (Regex("""^(?:read|show|summari[sz]e|open)\s+(?:me\s+)?(?:my\s+)?(?:journal|diary)|^(?:my\s+)?(?:journal|diary)(?:\s+summary)?$|^how was my week in my journal|^weekly journal""").containsMatchIn(t)) return Intent.JournalSummary
@@ -171,6 +174,17 @@ object RuleParser {
     }
 
     /** Memory, notifications, replies, screen, driving, review, models and language. */
+    private val agentApps = """uber|ola|rapido|namma yatri|swiggy|zomato|blinkit|zepto|instamart|bigbasket|amazon|flipkart|myntra|meesho|nykaa|gpay|google pay|phonepe|paytm|cred|bhim|whatsapp|telegram|instagram|facebook|twitter|x|linkedin|gmail|outlook|irctc|makemytrip|redbus|goibibo|cleartrip|bookmyshow|district|google maps|maps|settings|chrome|calendar|keep|messages|contacts|clock|camera|gallery|photos|files|play store|tata neu|jiomart|airtel thanks|my jio|myjio|practo|1mg|pharmeasy|apollo 247|urban company|dunzo|porter|groww|indmoney|zerodha|kite"""
+
+    /** "Book an Uber home", "pay the electricity bill in GPay", "use my phone to order milk on Blinkit". */
+    private fun agent(t: String): Intent? {
+        Regex("""^(?:(?:can you |please )?(?:use my phone to|take over and|take control and|do this on my phone:?|on my phone,?|go ahead and do it:?|do it for me:?)\s+)(.{4,})$""").find(t)?.let { return Intent.Agent(it.groupValues[1].trim()) }
+        val verbs = """book|order|pay|recharge|buy|send|message|text|post|share|cancel|check|search|find|add|reorder|track|schedule|transfer|top up|renew|download|install|turn|change|set|reply|like|follow|call"""
+        if (Regex("""^(?:$verbs)\b.*\b(?:on|in|using|with|via|through|from) (?:the )?(?:$agentApps)(?: app)?\b""").containsMatchIn(t) ||
+            Regex("""^(?:book|order|get) (?:an? |me an? )?(?:uber|ola|rapido|cab|auto|taxi)\b""").containsMatchIn(t)) return Intent.Agent(t)
+        return null
+    }
+
     private fun assistantExtras(t: String): Intent? {
         if (Regex("""^(?:yes,? |ok,? |okay,? )?(?:send it|send that|send the reply|send now|yes send(?: it)?|go ahead and send(?: it)?)$""").containsMatchIn(t)) return Intent.SendDraft
         if (Regex("""^(?:don'?t send(?: it)?|cancel (?:the )?(?:reply|message|draft)|no,? don'?t send)$""").containsMatchIn(t)) return Intent.CancelDraft

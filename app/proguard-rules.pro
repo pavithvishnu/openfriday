@@ -69,3 +69,8 @@
 -dontwarn com.google.errorprone.**
 -dontwarn javax.annotation.**
 -dontwarn java.beans.**
+
+# LiteRT-LM (offline models): JNI calls back into these classes by name and reads JSON with Gson.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn com.google.ai.edge.**

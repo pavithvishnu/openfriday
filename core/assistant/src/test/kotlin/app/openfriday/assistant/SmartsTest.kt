@@ -47,6 +47,17 @@ class SmartsTest {
         assertTrue(p("switch to silent mode") !is Intent.SwitchModel)
     }
 
+    @Test fun agent() {
+        assertTrue(p("book an uber home") is Intent.Agent)
+        assertTrue(p("pay the electricity bill in GPay") is Intent.Agent)
+        assertTrue(p("use my phone to order milk") is Intent.Agent)
+        assertTrue(p("message Ravi on WhatsApp that I'm late") is Intent.Agent)
+        assertTrue(p("play lofi on spotify") is Intent.Play)
+        assertTrue(p("turn off the bedroom light") !is Intent.Agent)
+        assertTrue(p("add 200 auto") is Intent.AddExpense)
+        assertTrue(p("any bills due") !is Intent.Agent)
+    }
+
     @Test fun triageAndInsights() {
         assertEquals(Triage.Level.URGENT, Triage.level("com.google.android.apps.messaging", "AX-HDFCBK", "123456 is your OTP"))
         assertEquals(Triage.Level.PEOPLE, Triage.level("com.whatsapp", "Ravi", "on my way"))

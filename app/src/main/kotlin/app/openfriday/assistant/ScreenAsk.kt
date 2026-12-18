@@ -29,7 +29,7 @@ import javax.inject.Singleton
  * explains it with the on-device model. The screen's text is never sent to a cloud AI.
  */
 @Singleton
-class ScreenAsk @Inject constructor(@ApplicationContext private val context: Context, private val nano: GeminiNano) {
+class ScreenAsk @Inject constructor(@ApplicationContext private val context: Context, private val nano: GeminiNano, private val onDevice: OnDevice) {
     fun canReadScreenshots() = ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     /** The newest screenshot from the last 15 minutes. */
@@ -66,7 +66,7 @@ class ScreenAsk @Inject constructor(@ApplicationContext private val context: Con
         val bill = receipt.totalPaise?.takeIf { Regex("(?i)total|amount|bill|invoice|paid|due|₹|rs\\.?").containsMatchIn(t) }?.let {
             "It looks like a bill" + (receipt.merchant?.let { m -> " from $m" } ?: "") + " for ${Money.formatInr(it, false)}. Say \"add it as an expense\" or use Scan receipt to save it."
         }
-        val answer = nano.generate(
+        val answer = onDevice.generate(
             """
             The person took a screenshot of their phone and asked: "$question"
             Here is the text on the screen:

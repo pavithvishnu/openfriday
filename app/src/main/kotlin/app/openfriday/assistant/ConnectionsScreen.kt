@@ -159,7 +159,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                     leadingContent = { RadioButton(provider == null, { vm.setProvider(null) }) },
                 )
             }
-            items(CloudBrain.Provider.entries) { p ->
+            items(CloudBrain.Provider.cloud) { p ->
                 ListItem(
                     modifier = Modifier.clickable { vm.setProvider(p); if (keys[p] != true) keyFor = p },
                     headlineContent = { Text(p.label) },
@@ -168,6 +168,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                             (if (keys[p] == true) "Key saved. " else "No key yet. ") + when (p) {
                                 CloudBrain.Provider.GEMINI -> "Free with daily limits. Requests go to Google."
                                 CloudBrain.Provider.CLAUDE -> "Most reliable with tools. Paid per use on your Anthropic account."
+                                CloudBrain.Provider.LOCAL -> ""
                             },
                         )
                     },
@@ -184,10 +185,13 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                         Text(prefs.brainModel ?: when (provider) {
                             CloudBrain.Provider.GEMINI -> "${CloudBrain.DEFAULT_GEMINI} (default)"
                             CloudBrain.Provider.CLAUDE -> "${CloudBrain.DEFAULT_CLAUDE} (default)"
+                            CloudBrain.Provider.LOCAL -> "First model the server lists"
                         })
                     },
                 )
             }
+
+            item { LocalModelSections(onUse = { vm.setProvider(it) }) }
 
             item { Header("MCP servers") }
             item {
@@ -268,11 +272,13 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                     Text(when (p) {
                         CloudBrain.Provider.GEMINI -> "Create a free key in Google AI Studio, then paste it here."
                         CloudBrain.Provider.CLAUDE -> "Create a key in the Claude Console (billing needed), then paste it here."
+                        CloudBrain.Provider.LOCAL -> ""
                     })
                     TextButton(onClick = {
                         open(when (p) {
                             CloudBrain.Provider.GEMINI -> "https://aistudio.google.com/apikey"
                             CloudBrain.Provider.CLAUDE -> "https://console.anthropic.com/settings/keys"
+                            CloudBrain.Provider.LOCAL -> "https://ollama.com"
                         })
                     }) { Text("Open the key page") }
                     OutlinedTextField(key, { key = it.trim() }, label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())

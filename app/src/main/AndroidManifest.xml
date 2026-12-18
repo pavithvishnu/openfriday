@@ -238,6 +238,16 @@
         <!-- Health Connect shows this when Got taps the privacy policy link on the permission screen. -->
         <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
         <!-- Quick assistant over other apps. Digital assistant gesture (swipe from a bottom corner or hold Home). -->
+        <service
+            android:name=".assistant.FridayAgentService"
+            android:exported="false"
+            android:label="Openfriday: Friday uses apps for you"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/friday_agent" />
+        </service>
         <activity
             android:name=".assistant.ShareToFridayActivity"
             android:exported="true"

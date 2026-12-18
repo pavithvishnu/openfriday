@@ -42,8 +42,13 @@ import javax.inject.Singleton
 @Singleton
 class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     enum class Provider(val id: String, val label: String) {
-        GEMINI("gemini", "Gemini (free tier)"), CLAUDE("claude", "Claude");
-        companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
+        GEMINI("gemini", "Gemini (free tier)"), CLAUDE("claude", "Claude"),
+        /** A model the person runs on their home network: Ollama, LM Studio, llama.cpp server or any OpenAI-compatible server. */
+        LOCAL("local", "Home network");
+        companion object {
+            fun of(id: String?) = entries.firstOrNull { it.id == id }
+            val cloud = listOf(GEMINI, CLAUDE)
+        }
     }
 
     data class Result(val text: String, val toolsUsed: List<String>, val sources: List<Pair<String, String>> = emptyList())
@@ -51,7 +56,15 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
 
-    fun hasKey(p: Provider) = !secrets.secret(keyName(p)).isNullOrBlank()
+    fun hasKey(p: Provider) = if (p == Provider.LOCAL) !localUrl().isNullOrBlank() else !secrets.secret(keyName(p)).isNullOrBlank()
+
+    /** Base address of the home-network server, e.g. http://192.168.0.20:11434 (Ollama) or http://192.168.0.20:1234 (LM Studio). */
+    fun localUrl(): String? = secrets.secret("brain_local_url")?.trimEnd('/')
+    fun setLocal(url: String?, key: String?) {
+        secrets.saveSecret("brain_local_url", url?.trim()?.trimEnd('/')?.ifBlank { null }?.let { if (it.startsWith("http")) it else "http://$it" })
+        secrets.saveSecret(keyName(Provider.LOCAL), key?.trim()?.ifBlank { null })
+        modelCache.remove(Provider.LOCAL)
+    }
     fun setKey(p: Provider, key: String?) = secrets.saveSecret(keyName(p), key?.trim()?.ifBlank { null })
     private fun keyName(p: Provider) = "brain_${p.id}_key"
 
@@ -70,7 +83,87 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     ): Result = when (provider) {
         Provider.GEMINI -> gemini(model?.ifBlank { null } ?: DEFAULT_GEMINI, system, history, input, tools, call)
         Provider.CLAUDE -> claude(model?.ifBlank { null } ?: DEFAULT_CLAUDE, system, history, input, tools, call)
+        Provider.LOCAL -> local(model, system, history, input, tools, call)
     }
+
+    // ---- Home network (OpenAI-compatible /v1/chat/completions, with tool calling when the model supports it) ----
+
+    private fun localBase(): String {
+        val u = localUrl() ?: error("Add your home model's address in Settings → Connections.")
+        return if (u.endsWith("/v1")) u else "$u/v1"
+    }
+
+    private fun localRequest(url: String): Request.Builder = Request.Builder().url(url).apply {
+        secrets.secret(keyName(Provider.LOCAL))?.let { header("Authorization", "Bearer $it") }
+    }
+
+    private suspend fun local(
+        model: String?, system: String, history: List<Pair<String, String>>, input: String,
+        tools: List<McpRepository.ToolRef>, call: suspend (McpRepository.ToolRef, JsonObject) -> String,
+    ): Result = withContext(Dispatchers.IO) {
+        val m = model?.ifBlank { null } ?: models(Provider.LOCAL).firstOrNull()?.id ?: error("Your home model server lists no models.")
+        val byName = tools.associateBy { it.qualified.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64) }
+        val messages = mutableListOf<JsonElement>()
+        fun msg(role: String, text: String) = buildJsonObject { put("role", role); put("content", text) }
+        messages += msg("system", system)
+        history.forEach { (q, a) -> messages += msg("user", q); messages += msg("assistant", a) }
+        messages += msg("user", input)
+        val used = mutableListOf<String>()
+        repeat(MAX_STEPS) {
+            val body = buildJsonObject {
+                put("model", m)
+                put("messages", JsonArray(messages))
+                put("stream", false)
+                if (tools.isNotEmpty()) put("tools", buildJsonArray {
+                    byName.forEach { (name, t) ->
+                        add(buildJsonObject {
+                            put("type", "function")
+                            put("function", buildJsonObject {
+                                put("name", name); put("description", "[${t.server.name}] ${t.tool.description}".take(1000)); put("parameters", t.tool.inputSchema)
+                            })
+                        })
+                    }
+                })
+            }
+            val req = localRequest("${localBase()}/chat/completions").post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val text = localHttp.newCall(req).execute().use { r -> val t = r.body?.string().orEmpty(); check(r.isSuccessful) { "Home model answered HTTP ${r.code}" }; t }
+            val message = json.parseToJsonElement(text).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+                ?: error("Home model sent no answer")
+            val calls = (message["tool_calls"] as? JsonArray).orEmpty().map { it.jsonObject }
+            if (calls.isEmpty()) {
+                val answer = message["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    .replace(Regex("(?s)<think>.*?</think>"), "").trim()
+                return@withContext Result(answer, used)
+            }
+            messages += message
+            calls.forEach { c ->
+                val f = c["function"]?.jsonObject
+                val name = f?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val args = runCatching { json.parseToJsonElement(f?.get("arguments")?.jsonPrimitive?.contentOrNull ?: "{}") as JsonObject }.getOrDefault(JsonObject(emptyMap()))
+                val ref = byName[name]
+                val out = if (ref == null) "Unknown tool $name" else { used += ref.tool.name; call(ref, args) }
+                messages += buildJsonObject { put("role", "tool"); c["id"]?.let { put("tool_call_id", it) }; put("content", out.take(MAX_RESULT)) }
+            }
+        }
+        Result("I used several tools but couldn't finish. Try asking in a simpler way.", used)
+    }
+
+    /** Models the home server offers: OpenAI-style /v1/models, or Ollama's /api/tags. */
+    private suspend fun localModels(): List<ModelOption> = withContext(Dispatchers.IO) {
+        val base = localUrl() ?: return@withContext emptyList()
+        val openai = runCatching {
+            val t = localHttp.newCall(localRequest("${localBase()}/models").get().build()).execute().use { r -> check(r.isSuccessful); r.body?.string().orEmpty() }
+            json.parseToJsonElement(t).jsonObject["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+        }.getOrNull()
+        val ids = openai?.takeIf { it.isNotEmpty() } ?: runCatching {
+            val t = localHttp.newCall(localRequest("${base.removeSuffix("/v1")}/api/tags").get().build()).execute().use { r -> check(r.isSuccessful); r.body?.string().orEmpty() }
+            json.parseToJsonElement(t).jsonObject["models"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }
+        }.getOrDefault(emptyList())
+        ids.filterNot { Regex("embed", RegexOption.IGNORE_CASE).containsMatchIn(it) }.map { ModelOption(Provider.LOCAL, it, it) }
+    }
+
+    /** LAN servers can be slow on big models; give them longer. */
+    private val localHttp = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(300, TimeUnit.SECONDS).build()
 
     // ---- Gemini (REST generateContent with function calling) ----
 
@@ -171,7 +264,7 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
      */
     suspend fun models(p: Provider, refresh: Boolean = false): List<ModelOption> {
         if (!refresh) modelCache[p]?.let { return it }
-        val live = runCatching { if (p == Provider.GEMINI) geminiModels() else claudeModels() }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val live = runCatching { when (p) { Provider.GEMINI -> geminiModels(); Provider.CLAUDE -> claudeModels(); Provider.LOCAL -> localModels() } }.getOrNull()?.takeIf { it.isNotEmpty() }
         val list = live ?: fallbackModels(p)
         if (live != null) modelCache[p] = list
         return list
@@ -183,6 +276,7 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
             "claude-opus-5-5" to "Claude Opus 5.5", "claude-sonnet-5-5" to "Claude Sonnet 5.5",
             "claude-haiku-5-5" to "Claude Haiku 5.5", "claude-fable-5-2" to "Claude Fable 5.2",
         ).map { (id, l) -> ModelOption(p, id, l) }
+        Provider.LOCAL -> emptyList()
     }
 
     private suspend fun geminiModels(): List<ModelOption> = withContext(Dispatchers.IO) {
@@ -210,6 +304,7 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
 
     /** A short answer with no tools and no web search: used to translate and draft text the person already chose to send. */
     suspend fun complete(provider: Provider, model: String?, system: String, input: String): String = when (provider) {
+        Provider.LOCAL -> local(model, system, emptyList(), input, emptyList()) { _, _ -> "" }.text
         Provider.CLAUDE -> claude(model?.ifBlank { null } ?: DEFAULT_CLAUDE, system, emptyList(), input, emptyList()) { _, _ -> "" }.text
         Provider.GEMINI -> withContext(Dispatchers.IO) {
             val key = secrets.secret(keyName(Provider.GEMINI)) ?: error("No Gemini key")

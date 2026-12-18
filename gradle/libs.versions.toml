@@ -89,6 +89,7 @@ concurrent-futures = { module = "androidx.concurrent:concurrent-futures-ktx", ve
 mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitGenai" }
 mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
 mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
+litertlm = { module = "com.google.ai.edge.litertlm:litertlm-android", version = "0.21.0" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version = "1.10.1" }
 media3-rtsp = { module = "androidx.media3:media3-exoplayer-rtsp", version = "1.10.1" }
 media3-ui = { module = "androidx.media3:media3-ui", version = "1.10.1" }

@@ -14,7 +14,7 @@ import javax.inject.Singleton
  * and Gemini Nano for Malayalam, which ML Kit doesn't offer. If neither works, the answer stays in English.
  */
 @Singleton
-class Language @Inject constructor(private val nano: GeminiNano) {
+class Language @Inject constructor(private val nano: GeminiNano, private val onDevice: OnDevice) {
     private fun mlkit(code: String) = when (code) { "hi" -> TranslateLanguage.HINDI; "ta" -> TranslateLanguage.TAMIL; else -> null }
 
     fun label(code: String) = when (code) { "hi" -> "Hindi"; "ta" -> "Tamil"; "ml" -> "Malayalam"; else -> "English" }
@@ -41,7 +41,7 @@ class Language @Inject constructor(private val nano: GeminiNano) {
         }.getOrNull()
         // Malayalam: the on-device model.
         val target = label(to)
-        return nano.generate(
+        return onDevice.generate(
             "Translate this into $target. Keep numbers, ₹ amounts, names and times exactly as they are. Reply with only the translation.\n\n$text",
             temperature = 0f, maxTokens = 300,
         )?.trim()?.takeIf { it.isNotBlank() }

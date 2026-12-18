@@ -104,6 +104,8 @@ class AssistantViewModel @Inject constructor(
     val modelLabel = models.label.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     /** A permission to ask for, and the question to send again once granted. */
     val askPermission = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 1)
+    /** Asks the sheet to close (the phone-control agent needs the screen). */
+    val close = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val lines = MutableStateFlow(listOf(ChatLine(false, greeting("", "Friday"))))
     val thinking = MutableStateFlow(false)
     val speak = voice.prefs.map { it.speakReplies }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -148,6 +150,7 @@ class AssistantViewModel @Inject constructor(
             lines.value = lines.value + ChatLine(false, r.text, r.route, r.confirm, r.usedModel, r.links, r.draft)
             persist()
             r.permission?.let { askPermission.tryEmit(it to text) }
+            if (r.closeSheet) { kotlinx.coroutines.delay(600); voice.stop(); close.tryEmit(Unit); return@launch }
             r.launch?.let { launches.tryEmit(it) }
             if (spoken) {
                 if (speak.value) voice.speakAndWait(r.text.take(400))
@@ -319,6 +322,7 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
     LaunchedEffect(Unit) { if (ScreenAsk.shared != null) vm.askShared() else if (startVoice) startListening() }
     var retry by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> retry?.let { q -> if (ok) vm.send(q) }; retry = null }
+    LaunchedEffect(Unit) { vm.close.collect { onDismiss() } }
     LaunchedEffect(Unit) { vm.askPermission.collect { (perm, q) -> retry = q; permLauncher.launch(perm) } }
     var picking by androidx.compose.runtime.remember { mutableStateOf(false) }
     val modelLabel by vm.modelLabel.collectAsState()

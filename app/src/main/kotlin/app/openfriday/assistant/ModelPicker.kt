@@ -42,13 +42,15 @@ import javax.inject.Singleton
 
 /** Which model answers open questions: on-device Gemini Nano, or a Gemini or Claude model with the person's own key. */
 @Singleton
-class ModelChoice @Inject constructor(private val voice: Voice, private val brain: CloudBrain) {
+class ModelChoice @Inject constructor(private val voice: Voice, private val brain: CloudBrain, private val local: LocalModels) {
     val onDevice = CloudBrain.ModelOption(null, null, "Gemini Nano (on this phone)")
 
     val label: Flow<String> = voice.prefs.map { p -> labelOf(p) }
 
     fun labelOf(p: VoicePrefs): String {
+        if (p.brain == OnDevice.OFFLINE) return p.brainModel?.let { local.label(it) } ?: "On-device"
         val prov = CloudBrain.Provider.of(p.brain) ?: return "On-device"
+        if (prov == CloudBrain.Provider.LOCAL) return p.brainModel ?: "Home model"
         val id = p.brainModel ?: if (prov == CloudBrain.Provider.CLAUDE) CloudBrain.DEFAULT_CLAUDE else CloudBrain.DEFAULT_GEMINI
         return pretty(id)
     }
@@ -59,19 +61,42 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
 
     /** On-device first, then every model each saved key can use. */
     suspend fun options(refresh: Boolean = false): List<CloudBrain.ModelOption> =
-        listOf(onDevice) + CloudBrain.Provider.entries.filter { brain.hasKey(it) }.flatMap { brain.models(it, refresh) }
+        listOf(onDevice) + local.installed().map { CloudBrain.ModelOption(null, "$OFFLINE_PREFIX$it", local.label(it)) } +
+            CloudBrain.Provider.entries.filter { brain.hasKey(it) }.flatMap { runCatching { brain.models(it, refresh) }.getOrDefault(emptyList()) }
 
     suspend fun choose(o: CloudBrain.ModelOption) = voice.update {
-        if (o.provider == null) it.remove(VoicePrefs.BRAIN) else it[VoicePrefs.BRAIN] = o.provider.id
-        if (o.id == null) it.remove(VoicePrefs.BRAIN_MODEL) else it[VoicePrefs.BRAIN_MODEL] = o.id
+        val offline = o.id?.startsWith(OFFLINE_PREFIX) == true
+        when {
+            offline -> it[VoicePrefs.BRAIN] = OnDevice.OFFLINE
+            o.provider == null -> it.remove(VoicePrefs.BRAIN)
+            else -> it[VoicePrefs.BRAIN] = o.provider.id
+        }
+        val id = o.id?.removePrefix(OFFLINE_PREFIX)
+        if (id == null) it.remove(VoicePrefs.BRAIN_MODEL) else it[VoicePrefs.BRAIN_MODEL] = id
+    }
+
+    /** Whether [o] is the model in use. */
+    fun isChosen(o: CloudBrain.ModelOption, p: VoicePrefs): Boolean = when {
+        o.id?.startsWith(OFFLINE_PREFIX) == true -> p.brain == OnDevice.OFFLINE && p.brainModel == o.id.removePrefix(OFFLINE_PREFIX)
+        o.provider == null -> p.brain == null || (p.brain == OnDevice.OFFLINE && p.brainModel == null)
+        else -> p.brain == o.provider.id && (p.brainModel ?: when (o.provider) {
+            CloudBrain.Provider.CLAUDE -> CloudBrain.DEFAULT_CLAUDE; CloudBrain.Provider.GEMINI -> CloudBrain.DEFAULT_GEMINI; else -> null
+        }) == o.id
     }
 
     /** Picks the best match for a spoken name ("claude sonnet", "gemini flash", "on device"). */
     suspend fun chooseByName(name: String): CloudBrain.ModelOption? {
         val n = name.lowercase()
-        if (Regex("on-?device|offline|nano|local|phone").containsMatchIn(n)) return onDevice.also { choose(it) }
-        val words = n.split(Regex("[^a-z0-9.]+")).filter { it.isNotBlank() && it != "model" }
-        val all = options().filter { it.provider != null }
+        val words = n.split(Regex("[^a-z0-9.]+")).filter { it.isNotBlank() && it !in setOf("model", "the", "my", "offline", "on", "device", "on-device", "local", "home") }
+        val all = options().filter { it.provider != null || it.id != null }
+        if (words.isEmpty() || Regex("^(?:on-?device|nano|gemini nano|phone)( model)?$").containsMatchIn(n.trim())) {
+            val pick = when {
+                Regex("home|network|server|ollama|lm studio").containsMatchIn(n) -> all.firstOrNull { it.provider == CloudBrain.Provider.LOCAL }
+                Regex("offline").containsMatchIn(n) -> all.firstOrNull { it.id?.startsWith(OFFLINE_PREFIX) == true }
+                else -> null
+            } ?: onDevice
+            choose(pick); return pick
+        }
         val best = all.map { o -> o to words.count { w -> "${o.id} ${o.label}".lowercase().contains(w) } }
             .filter { it.second > 0 }
             // Ties go to the newest (lists are newest first) and to the default family.
@@ -82,6 +107,8 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
     }
 
     suspend fun current(): String = labelOf(voice.prefs.first())
+
+    companion object { const val OFFLINE_PREFIX = "offline:" }
 }
 
 @HiltViewModel
@@ -92,6 +119,7 @@ class ModelPickerViewModel @Inject constructor(private val choice: ModelChoice, 
     fun load(refresh: Boolean) = viewModelScope.launch { options.value = null; options.value = runCatching { choice.options(refresh) }.getOrDefault(listOf(choice.onDevice)) }
     fun choose(o: CloudBrain.ModelOption) = viewModelScope.launch { choice.choose(o) }
     fun pretty(id: String) = choice.pretty(id)
+    fun isChosen(o: CloudBrain.ModelOption, p: VoicePrefs) = choice.isChosen(o, p)
 }
 
 /** The quick model switcher, opened from the model chip in the Friday sheet and from Settings → Connections. */
@@ -115,11 +143,10 @@ fun ModelPickerSheet(onDismiss: () -> Unit, onKeys: (() -> Unit)? = null, vm: Mo
             val list = options
             if (list == null) Row(Modifier.padding(24.dp)) { CircularProgressIndicator() }
             else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                list.groupBy { it.provider?.label?.substringBefore(" (") ?: "On this phone" }.forEach { (group, inGroup) ->
+                list.groupBy { it.provider?.label?.substringBefore(" (") ?: "On this phone (private)" }.forEach { (group, inGroup) ->
                 item { Text(group, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
                 items(inGroup) { o ->
-                    val chosen = if (o.provider == null) prefs.brain == null
-                    else prefs.brain == o.provider.id && (prefs.brainModel ?: if (o.provider == CloudBrain.Provider.CLAUDE) CloudBrain.DEFAULT_CLAUDE else CloudBrain.DEFAULT_GEMINI) == o.id
+                    val chosen = vm.isChosen(o, prefs)
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.choose(o); onDismiss() }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -127,14 +154,15 @@ fun ModelPickerSheet(onDismiss: () -> Unit, onKeys: (() -> Unit)? = null, vm: Mo
                         RadioButton(chosen, { vm.choose(o); onDismiss() })
                         Column(Modifier.padding(start = 8.dp)) {
                             Text(o.label)
-                            o.id?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            o.id?.takeUnless { it.startsWith(ModelChoice.OFFLINE_PREFIX) }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }
                 }
-                if (list.size == 1) item {
-                    Text("Add a Gemini (free) or Claude key to pick a cloud model.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-                    onKeys?.let { TextButton(onClick = { onDismiss(); it() }) { Text("Add a key") } }
+                item {
+                    Text("Download offline models or add your home-network server in Settings → Connections.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                    onKeys?.let { TextButton(onClick = { onDismiss(); it() }) { Text("Manage models") } }
                 }
             }
         }

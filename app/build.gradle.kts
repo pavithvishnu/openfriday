@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "50").toInt()
-        versionName = "0.17.0"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "51").toInt()
+        versionName = "0.18.0"
     }
 
     signingConfigs {
@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.mlkit.genai.prompt)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.mlkit.translate)
+    implementation(libs.litertlm)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.rtsp)
     implementation(libs.media3.ui)

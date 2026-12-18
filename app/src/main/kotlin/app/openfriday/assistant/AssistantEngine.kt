@@ -80,6 +80,8 @@ class AssistantEngine @Inject constructor(
     private val screen: ScreenAsk,
     private val models: ModelChoice,
     private val language: Language,
+    private val onDevice: OnDevice,
+    private val agent: PhoneAgent,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -94,6 +96,8 @@ class AssistantEngine @Inject constructor(
         val draft: NotificationHub.Draft? = null,
         /** A permission the sheet should ask for, then send the question again. */
         val permission: String? = null,
+        /** Close the Friday sheet so the phone-control agent can see the screen. */
+        val closeSheet: Boolean = false,
     )
     data class PendingAction(val deviceId: String, val command: StCommand, val question: String)
 
@@ -156,7 +160,7 @@ class AssistantEngine @Inject constructor(
         if (intent is Intent.Open) {
             val devices = runCatching { home.allDevices().map { it.name } }.getOrDefault(emptyList())
             val scenes = runCatching { home.allScenes().map { it.name } }.getOrDefault(emptyList())
-            nano.generate(RuleParser.llmPrompt(input, devices, scenes), temperature = 0f, maxTokens = 96)?.let {
+            onDevice.generate(RuleParser.llmPrompt(input, devices, scenes), temperature = 0f, maxTokens = 96)?.let {
                 intent = RuleParser.fromLlm(it, input)
                 usedModel = true
             }
@@ -503,6 +507,14 @@ class AssistantEngine @Inject constructor(
             Reply(if (intent.code == "en") "Okay, English from now on." else "Okay, ${language.label(intent.code)} from now on." +
                 if (!ready) " The offline language pack is still downloading, so some answers may stay in English for a bit." else "")
         }
+        is Intent.Agent -> when {
+            !agent.serviceOn() -> Reply(
+                "To use apps for you I need Accessibility access. In the list, open Installed apps → Openfriday and turn it on, then ask again. " +
+                    "I only read the screen while a task runs, and I stop for your OK before paying or sending anything.",
+                launch = "intent:#Intent;action=android.settings.ACCESSIBILITY_SETTINGS;end",
+            )
+            else -> { agent.start(intent.goal); Reply("On it. Watch the bar at the top; tap Stop any time.", closeSheet = true) }
+        }
         is Intent.Across -> smarts.across(intent.kind).let { (t, r) -> Reply(t, route = r) }
         is Intent.Open -> open(intent.text)
     }
@@ -511,7 +523,7 @@ class AssistantEngine @Inject constructor(
     private suspend fun replyTo(i: Intent.ReplyTo): Reply {
         val note = hub.replyTarget(i.who)
             ?: return Reply("I don't see a recent message from ${i.who.replaceFirstChar(Char::uppercase)} that I can reply to. Notification access must be on, and the message still in your notifications.")
-        val text = i.message?.replaceFirstChar(Char::uppercase) ?: nano.generate(
+        val text = i.message?.replaceFirstChar(Char::uppercase) ?: onDevice.generate(
             "Write a short, friendly reply (one sentence, no quotes) to this message from ${note.title}: \"${note.text.take(400)}\"", temperature = 0.4f, maxTokens = 60,
         )?.trim()?.trim('"') ?: return Reply("What should I say to ${note.title}? Say \"reply to ${i.who} saying\" and the message.")
         val d = NotificationHub.Draft(note, text)
@@ -756,7 +768,7 @@ class AssistantEngine @Inject constructor(
         val owner = settings.current().userName.ifBlank { "the owner" }
         val me = voice.prefs.first().name
         val convo = history.joinToString("\n") { (q, a) -> "Person: $q\n$me: ${a.take(300)}" }
-        val answer = nano.generate(
+        val answer = onDevice.generate(
             """
             You are $me, a private assistant on $owner's phone.
             ${if (convo.isNotBlank()) "Conversation so far:\n$convo\n" else ""} Answer in one to three short sentences.

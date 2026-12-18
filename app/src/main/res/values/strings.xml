@@ -15,4 +15,5 @@
     <string name="sc_expense">Add expense</string>
     <string name="sc_reminder">Add reminder</string>
     <string name="sc_ask">Ask Friday</string>
+    <string name="agent_description">Lets Friday open apps and tap through them when you ask it to do something, like booking a ride. Friday reads the screen only while a task you started is running, shows a Stop button the whole time, and asks before it pays, sends or books anything. Screens from bank, UPI and health apps never go to a cloud AI.</string>
 </resources>
