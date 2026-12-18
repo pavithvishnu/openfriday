@@ -45,8 +45,11 @@ class SmartsSettingsViewModel @Inject constructor(
     private val nudgePrefs: NudgePrefs,
     private val language: Language,
     private val hub: NotificationHub,
+    private val agent: PhoneAgent,
     models: ModelChoice,
 ) : ViewModel() {
+    fun agentOn() = agent.serviceOn()
+    fun openAgentSettings() = agent.openSettings()
     val prefs = voice.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePrefs())
     val model = models.label.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val facts = MutableStateFlow(memory.all())
@@ -94,7 +97,18 @@ fun SmartsSettings(onOpenConnections: () -> Unit, vm: SmartsSettingsViewModel = 
     ListItem(
         modifier = Modifier.clickable { showFacts = true },
         headlineContent = { Text("What ${prefs.name} remembers") },
-        supportingContent = { Text(if (facts.isEmpty()) "Nothing yet. Say “remember that my locker code is 4512”." else "${facts.size} ${if (facts.size == 1) "thing" else "things"}, kept encrypted on this phone.") },
+        supportingContent = { Text(if (facts.isEmpty()) "Nothing yet. Say “remember that my car is parked on level 2”." else "${facts.size} ${if (facts.size == 1) "thing" else "things"}, kept encrypted on this phone.") },
+    )
+    var agentOn by remember { mutableStateOf(vm.agentOn()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { agentOn = vm.agentOn(); onPauseOrDispose { } }
+    ListItem(
+        modifier = Modifier.clickable { vm.openAgentSettings() },
+        headlineContent = { Text("Phone control") },
+        supportingContent = {
+            Text(if (agentOn) "On. Say “book an Uber home”. ${prefs.name} asks before paying or sending, and bank, UPI and health screens never go to a cloud AI."
+                else "Off. Lets ${prefs.name} tap through apps for you. Tap, then Installed apps → Openfriday.")
+        },
+        trailingContent = { Text(if (agentOn) "On" else "Off", color = MaterialTheme.colorScheme.primary) },
     )
     SwitchRow("Proactive nudges", "Morning heads-ups when something stands out", nudges.enabled) { vm.setNudge("on", it) }
     if (nudges.enabled) {

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 @HiltViewModel
@@ -44,7 +45,9 @@ class LocalModelsViewModel @Inject constructor(
     val local: LocalModels,
     private val brain: CloudBrain,
     private val choice: ModelChoice,
+    voice: Voice,
 ) : ViewModel() {
+    val prefs = voice.prefs.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, VoicePrefs())
     val installed = MutableStateFlow(local.installed())
     val error = MutableStateFlow<String?>(null)
     val homeUrl = MutableStateFlow(brain.localUrl())
@@ -88,6 +91,7 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
     val homeUrl by vm.homeUrl.collectAsState()
     val homeModels by vm.homeModels.collectAsState()
     val hasToken by vm.hasToken.collectAsState()
+    val prefs by vm.prefs.collectAsState()
     val context = LocalContext.current
     var editHome by remember { mutableStateOf(false) }
     var editToken by remember { mutableStateOf(false) }
@@ -108,8 +112,10 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
         vm.local.catalog.forEach { s ->
             val have = s.id in installed
             val p = progress[s.id]
+            val inUse = have && prefs.brain == OnDevice.OFFLINE && prefs.brainModel == s.id
             ListItem(
-                headlineContent = { Text(s.label) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                headlineContent = { Text(if (inUse) "${s.label}  ✓ In use" else if (have) "${s.label}  · Downloaded" else s.label) },
                 supportingContent = {
                     Column {
                         Text("${gb(s.bytes)} · ${s.note}" + if (s.gated && !hasToken) " · needs a Hugging Face token" else "")
@@ -120,7 +126,7 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
                     when {
                         p != null -> TextButton(onClick = { vm.cancel(s.id) }) { Text("Cancel") }
                         have -> Row {
-                            TextButton(onClick = { vm.use(s.id) }) { Text("Use") }
+                            if (!inUse) TextButton(onClick = { vm.use(s.id) }) { Text("Use") }
                             TextButton(onClick = { vm.delete(s.id) }) { Text("Delete") }
                         }
                         else -> TextButton(onClick = { if (s.gated && !hasToken) editToken = true else vm.download(s) }) { Text("Download") }
@@ -129,7 +135,7 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
             )
         }
         installed.filter { id -> vm.local.catalog.none { it.id == id } }.forEach { id ->
-            ListItem(headlineContent = { Text(id) }, supportingContent = { Text("Your own file") }, trailingContent = {
+            ListItem(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), headlineContent = { Text(id) }, supportingContent = { Text("Your own file") }, trailingContent = {
                 Row { TextButton(onClick = { vm.use(id) }) { Text("Use") }; TextButton(onClick = { vm.delete(id) }) { Text("Delete") } }
             })
         }
@@ -140,8 +146,8 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
 
         Text("Home network model", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
         ListItem(
-            modifier = Modifier.clickable { editHome = true },
-            headlineContent = { Text(homeUrl ?: "Add a server") },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clickable { editHome = true },
+            headlineContent = { Text((homeUrl ?: "No server yet") + if (prefs.brain == CloudBrain.Provider.LOCAL.id) "  ✓ In use" else "") },
             supportingContent = {
                 Text(when {
                     homeUrl == null -> "Ollama, LM Studio, llama.cpp or any OpenAI-compatible server on your Wi-Fi. Only your question and the chat go to it, like a cloud model."
@@ -150,7 +156,13 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
                     else -> "${homeModels!!.size} models: " + homeModels!!.take(4).joinToString()
                 })
             },
-            trailingContent = { if (!homeModels.isNullOrEmpty()) TextButton(onClick = { onUse(CloudBrain.Provider.LOCAL) }) { Text("Use") } },
+            trailingContent = {
+                when {
+                    homeUrl == null -> Button(onClick = { editHome = true }) { Text("+ Add server") }
+                    !homeModels.isNullOrEmpty() && prefs.brain != CloudBrain.Provider.LOCAL.id -> TextButton(onClick = { onUse(CloudBrain.Provider.LOCAL) }) { Text("Use") }
+                    else -> TextButton(onClick = { editHome = true }) { Text("Edit") }
+                }
+            },
         )
     }
 

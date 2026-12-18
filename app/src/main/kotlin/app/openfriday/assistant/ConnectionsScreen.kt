@@ -140,7 +140,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
             ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add MCP server") })
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 180.dp)) {
             item { Header("Cloud AI") }
             item {
                 Text(
@@ -205,7 +205,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
             }
             busy?.let { b -> item { Text(b, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) } }
             signIn?.let { m -> item { Text(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary) } }
-            if (servers.isEmpty()) item { Text("No servers yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (servers.isEmpty()) item { app.openfriday.ui.common.EmptyState("No MCP servers yet. Tap Add MCP server to connect one.") }
             items(servers, key = { it.id }) { s ->
                 ListItem(
                     modifier = Modifier.clickable { vm.showTools(s) },
