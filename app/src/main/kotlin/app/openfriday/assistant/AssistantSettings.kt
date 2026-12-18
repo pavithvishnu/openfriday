@@ -62,6 +62,7 @@ class AssistantSettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     val nano: GeminiNano,
     val wakeModel: WakeModel,
+    val voiceId: VoiceId,
     private val voice: Voice,
     private val home: HomeRepository,
 ) : ViewModel() {
@@ -169,6 +170,7 @@ app.openfriday.ui.common.Group("Assistant") {
         app.openfriday.ui.settings.SwitchRow("Wake word “${prefs.name}”", wakeText, prefs.wakeWord) { on ->
             if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
         }
+        if (prefs.wakeWord) VoiceIdRow(vm.voiceId, prefs.name)
         if (prefs.wakeWord && vm.batteryOptimised()) {
             ListItem(
                 modifier = Modifier.clickable {

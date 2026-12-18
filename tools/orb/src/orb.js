@@ -351,6 +351,20 @@ export function createOrb(canvas, opts = {}) {
   ringGroup(1.75, 1.1, 0.9, -0.06, (g, r) => { dust(g, r); });
   ringGroup(1.20, 0.55, -0.2, 0.35, (g, r) => { comet(g, r); ticks(g, r); });
 
+  // 5b. Working: two bright rings that spin fast on crossing axes, like a gyroscope (only visible while a tool or app task runs)
+  const gyro = [];
+  for (let k = 0; k < 2; k++) {
+    const holder = new THREE.Group(); const g = new THREE.Group(); holder.add(g);
+    const r = 1.08 + k * 0.1;
+    const pairs = [];
+    for (const dr of [-0.008, 0, 0.008]) for (let i = 0; i < 160; i++) { if (i % 20 > 15) continue; const a = i / 160 * Math.PI * 2, b = (i + 1) / 160 * Math.PI * 2; pairs.push([circ(r + dr, a), circ(r + dr, b)]); }
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; pairs.push([circ(r - 0.05, a), circ(r + 0.05, a)]); }
+    const mat = lineMaterial({ tone: 0.97, alpha: 0.0, pulse: 0.0 });
+    g.add(segments(pairs, mat));
+    holder.rotation.set(k ? 1.1 : 0.4, k ? 0.6 : -0.3, 0);
+    gyro.push({ holder, g, mat, k }); scene.add(holder);
+  }
+
   // 6. Particle cloud on the GPU
   const NP = opts.particles || 3200;
   const pDir = new Float32Array(NP * 3), pRad = new Float32Array(NP), pSeed = new Float32Array(NP);
@@ -436,11 +450,12 @@ export function createOrb(canvas, opts = {}) {
 
   // ---------- state ----------
   const TARGETS = {
-    idle: { speed: 0.35, glow: 0.6, energy: 0.22, density: 0.5, attract: 0, swirl: 0, err: 0, bloom: 0.6, arcs: 0.35 },
-    listening: { speed: 0.6, glow: 0.72, energy: 0.38, density: 0.85, attract: 1, swirl: 0.08, err: 0, bloom: 0.68, arcs: 0.9 },
-    thinking: { speed: 1.7, glow: 0.8, energy: 0.75, density: 1, attract: 0, swirl: 1, err: 0, bloom: 0.8, arcs: 4 },
-    speaking: { speed: 0.75, glow: 0.72, energy: 0.4, density: 0.85, attract: 0, swirl: 0.15, err: 0, bloom: 0.72, arcs: 1.2 },
-    error: { speed: 0.12, glow: 0.34, energy: 0.08, density: 0.3, attract: 0, swirl: 0, err: 1, bloom: 0.45, arcs: 0.08 },
+    idle: { speed: 0.35, glow: 0.6, energy: 0.22, density: 0.5, attract: 0, swirl: 0, err: 0, bloom: 0.6, arcs: 0.35, spin: 0 },
+    listening: { speed: 0.6, glow: 0.72, energy: 0.38, density: 0.85, attract: 1, swirl: 0.08, err: 0, bloom: 0.68, arcs: 0.9, spin: 0 },
+    thinking: { speed: 1.7, glow: 0.8, energy: 0.75, density: 1, attract: 0, swirl: 1, err: 0, bloom: 0.8, arcs: 4, spin: 0 },
+    working: { speed: 1.1, glow: 0.78, energy: 0.55, density: 0.9, attract: 0, swirl: 0.45, err: 0, bloom: 0.75, arcs: 2.2, spin: 1 },
+    speaking: { speed: 0.75, glow: 0.72, energy: 0.4, density: 0.85, attract: 0, swirl: 0.15, err: 0, bloom: 0.72, arcs: 1.2, spin: 0 },
+    error: { speed: 0.12, glow: 0.34, energy: 0.08, density: 0.3, attract: 0, swirl: 0, err: 1, bloom: 0.45, arcs: 0.08, spin: 0 },
   };
   const cur = { ...TARGETS.idle };
   let state = 'idle', micIn = 0, outIn = 0, mic = 0, out = 0;
@@ -493,6 +508,12 @@ export function createOrb(canvas, opts = {}) {
       holder.rotation.x = holder.userData.tilt + Math.sin(time * 0.13 + i) * 0.12;
       holder.rotation.y = time * 0.05 * (i % 2 ? 1 : -1);
       holder.rotation.z = holder.userData.roll;
+    });
+    gyro.forEach(({ holder, g, mat, k }) => {
+      g.rotation.z += dt * (2.2 + k * 0.8) * (k ? -1 : 1) * cur.spin;
+      holder.rotation.y += dt * 0.6 * cur.spin;
+      mat.uniforms.uAlpha.value = 2.2 * cur.spin;
+      holder.visible = cur.spin > 0.01;
     });
     root.rotation.y = Math.sin(clock * 0.05) * 0.2;
     camera.position.set(Math.sin(clock * 0.07) * 0.9, Math.sin(clock * 0.053) * 0.6, frame.dist);

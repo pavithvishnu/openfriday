@@ -338,6 +338,7 @@ private fun routeLabel(r: String): String = when (r.substringBefore('?').substri
     "home" -> "Open Home"
     "health", "health_detail" -> "Open Health"
     "shopping" -> "Open shopping list"
+    "agent_log" -> "Open the log"
     "habits" -> "Open Habits"
     "life_review" -> "Week in review"
     "mood" -> "Open Mood"

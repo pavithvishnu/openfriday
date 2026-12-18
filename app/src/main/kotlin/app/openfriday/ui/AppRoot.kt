@@ -149,6 +149,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("habits") { app.openfriday.life.HabitsScreen(nav) }
             composable("life_review") { app.openfriday.life.LifeReviewScreen(nav) }
             composable("shopping") { app.openfriday.life.ShoppingScreen(nav) }
+            composable("agent_log") { app.openfriday.assistant.AgentLogScreen(nav) }
             composable("warranties") { app.openfriday.life.WarrantyScreen(nav) }
             composable("electricity") { app.openfriday.life.ElectricityScreen(nav) }
             composable("health_detail/{metric}") { app.openfriday.health.ui.HealthDetailScreen(nav, it.arguments?.getString("metric")) }

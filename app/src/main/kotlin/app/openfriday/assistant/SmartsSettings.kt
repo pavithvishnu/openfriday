@@ -104,6 +104,15 @@ fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettin
             supportingContent = { Text(if (agentOn) "Say “book an Uber home”. Asks before paying or sending." else "Off. Tap, then Installed apps → Openfriday.") },
             trailingContent = { Switch(agentOn, { vm.openAgentSettings() }) },
         )
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        ListItem(
+            modifier = Modifier.clickable {
+                ctx.startActivity(android.content.Intent(ctx, app.openfriday.ui.MainActivity::class.java)
+                    .putExtra(app.openfriday.ui.MainActivity.EXTRA_ROUTE, "agent_log").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            headlineContent = { Text("What ${prefs.name} did") },
+            supportingContent = { Text("Every tap and everything typed, for each task. Stop a task with the Stop button or volume-down twice.") },
+        )
     }
     if (part == "nudges") {
         SwitchRow("Morning heads-ups", "When something stands out", nudges.enabled) { vm.setNudge("on", it) }

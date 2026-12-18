@@ -83,6 +83,8 @@ class AssistantEngine @Inject constructor(
     private val onDevice: OnDevice,
     private val local: LocalModels,
     private val search: LocalSearch,
+    private val agentLog: AgentLog,
+    private val voiceId: VoiceId,
     private val agent: PhoneAgent,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
@@ -145,6 +147,16 @@ class AssistantEngine @Inject constructor(
         lastAt = System.currentTimeMillis()
         val name = voice.prefs.first().name
         multiStep(input, name, fromWatch)?.let { return it }
+        if (Regex("""^(?:please )?forget my voice\b""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) {
+            voiceId.forget()
+            return Reply("Done. I've deleted your voiceprint, so the wake word answers anyone again.")
+        }
+        if (Regex("""^(?:please )?(?:learn|remember|record) my voice\b|^set ?up voice id\b""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) {
+            return Reply("Open Voice ID under How to start, then read three short sentences.", route = "settings?section=assistant")
+        }
+        if (Regex("""^(?:what did you (?:just )?do|what did you tap|show (?:me )?(?:what you did|your log|the agent log))\b""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) {
+            return Reply(agentLog.lastSummary() ?: "I haven't used any apps for you yet.", route = "agent_log")
+        }
         visionRequest(input)?.let { (mode, say) ->
             val i = android.content.Intent(context, app.openfriday.ui.MainActivity::class.java)
                 .putExtra(app.openfriday.ui.MainActivity.EXTRA_ROUTE, "vision?mode=$mode")
@@ -774,9 +786,11 @@ class AssistantEngine @Inject constructor(
             "that read well aloud, without markdown. Use the tools when they help, and search the web for anything current; if a tool fails, say what went wrong in plain words. " +
             "Today is ${java.time.LocalDate.now()}."
         return runCatching {
-            val r = brain.run(provider, p.brainModel, system, history.toList(), text, tools) { ref, args ->
-                runCatching { mcp.call(ref, args).let { (out, err) -> if (err) "Error: $out" else out } }
-                    .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
+            val (r, _) = brain.runWithFallback(provider, p.brainModel, system, history.toList(), text, tools) { ref, args ->
+                FridayStatus.busy {
+                    runCatching { mcp.call(ref, args).let { (out, err) -> if (err) "Error: $out" else out } }
+                        .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
+                }
             }
             Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources)
         }.getOrElse { Reply("${provider.label} couldn't answer: ${it.message ?: "unknown error"}") }

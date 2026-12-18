@@ -40,14 +40,24 @@ import javax.inject.Singleton
  * MCP servers. Gemini (free tier, the person's own key) or Claude (the person's own key), chosen in Settings.
  */
 @Singleton
-class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
+class CloudBrain @Inject constructor(
+    private val secrets: DatabaseKeyStore,
+    private val settings: app.openfriday.core.settings.SettingsRepository,
+) {
     enum class Provider(val id: String, val label: String) {
-        GEMINI("gemini", "Gemini (free tier)"), CLAUDE("claude", "Claude"),
+        GEMINI("gemini", "Gemini (free tier)"),
+        /** NVIDIA's free, rate-limited developer API (Nemotron and other open models), OpenAI-compatible. */
+        NVIDIA("nvidia", "NVIDIA Nemotron (free)"),
+        /** OpenRouter: only its free ":free" models are offered. */
+        OPENROUTER("openrouter", "OpenRouter (free models)"),
+        CLAUDE("claude", "Claude"),
         /** A model the person runs on their home network: Ollama, LM Studio, llama.cpp server or any OpenAI-compatible server. */
         LOCAL("local", "Home network");
         companion object {
             fun of(id: String?) = entries.firstOrNull { it.id == id }
-            val cloud = listOf(GEMINI, CLAUDE)
+            val cloud = listOf(GEMINI, NVIDIA, OPENROUTER, CLAUDE)
+            /** Free providers tried in this order when the chosen one fails. Claude (paid) is never a fallback. */
+            val free = listOf(GEMINI, NVIDIA, OPENROUTER)
         }
     }
 
@@ -80,10 +90,65 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
         input: String,
         tools: List<McpRepository.ToolRef>,
         call: suspend (McpRepository.ToolRef, JsonObject) -> String,
+    ): Result {
+        if (provider == Provider.LOCAL) return raw(provider, model, system, history, input, tools, call)
+        val (clean, restore) = privacy()
+        val r = raw(provider, model, clean(system) + NAME_NOTE, history.map { clean(it.first) to clean(it.second) }, clean(input), tools) { ref, args ->
+            clean(call(ref, restoreArgs(args, restore)))
+        }
+        return r.copy(text = restore(r.text))
+    }
+
+    /**
+     * Like [run], but if the chosen provider fails (limit reached, offline, server error) the other free providers
+     * with a saved key answer instead, then the home-network model. Returns the answer and who gave it.
+     * A home-network choice never falls back to the cloud, and Claude (paid) is only used when chosen.
+     */
+    suspend fun runWithFallback(
+        provider: Provider, model: String?, system: String, history: List<Pair<String, String>>, input: String,
+        tools: List<McpRepository.ToolRef>, call: suspend (McpRepository.ToolRef, JsonObject) -> String,
+    ): Pair<Result, Provider> {
+        var last: Throwable? = null
+        for ((p, m) in chain(provider, model)) {
+            try { return run(p, m, system, history, input, tools, call) to p }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Throwable) { last = e; android.util.Log.w("CloudBrain", "${p.id} failed: ${e.message}") }
+        }
+        throw last ?: IllegalStateException("No AI answered")
+    }
+
+    /** The order [runWithFallback] tries: the choice first, then free providers with keys, then the home model. */
+    fun chain(provider: Provider, model: String?): List<Pair<Provider, String?>> {
+        if (provider == Provider.LOCAL) return listOf(provider to model)
+        return listOf(provider to model) + (Provider.free + Provider.LOCAL).filter { it != provider && hasKey(it) }.map { it to null }
+    }
+
+    /** Text cleaner (secrets and the owner's name masked) and the matching restorer for answers. */
+    private suspend fun privacy(): Pair<(String) -> String, (String) -> String> {
+        val full = runCatching { settings.current().userName }.getOrDefault("")
+        val names = Redactor.namesOf(full)
+        return { t: String -> Redactor.clean(t, names) } to { t: String -> Redactor.restore(t, full) }
+    }
+
+    /** Tool arguments written by the cloud model get the real name back before a tool runs on them. */
+    private fun restoreArgs(args: JsonObject, restore: (String) -> String): JsonObject {
+        val s = args.toString()
+        if (!s.contains(Redactor.NAME)) return args
+        return runCatching { json.parseToJsonElement(restore(s)) as JsonObject }.getOrDefault(args)
+    }
+
+    private suspend fun raw(
+        provider: Provider,
+        model: String?,
+        system: String,
+        history: List<Pair<String, String>>,
+        input: String,
+        tools: List<McpRepository.ToolRef>,
+        call: suspend (McpRepository.ToolRef, JsonObject) -> String,
     ): Result = when (provider) {
         Provider.GEMINI -> gemini(model?.ifBlank { null } ?: DEFAULT_GEMINI, system, history, input, tools, call)
         Provider.CLAUDE -> claude(model?.ifBlank { null } ?: DEFAULT_CLAUDE, system, history, input, tools, call)
-        Provider.LOCAL -> local(model, system, history, input, tools, call)
+        Provider.LOCAL, Provider.NVIDIA, Provider.OPENROUTER -> openAi(provider, model, system, history, input, tools, call)
     }
 
     // ---- Home network (OpenAI-compatible /v1/chat/completions, with tool calling when the model supports it) ----
@@ -97,11 +162,27 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
         secrets.secret(keyName(Provider.LOCAL))?.let { header("Authorization", "Bearer $it") }
     }
 
-    private suspend fun local(
-        model: String?, system: String, history: List<Pair<String, String>>, input: String,
+    private fun baseOf(p: Provider) = when (p) {
+        Provider.NVIDIA -> "https://integrate.api.nvidia.com/v1"
+        Provider.OPENROUTER -> "https://openrouter.ai/api/v1"
+        else -> localBase()
+    }
+
+    private fun requestFor(p: Provider, url: String): Request.Builder =
+        if (p == Provider.LOCAL) localRequest(url) else Request.Builder().url(url).apply {
+            val key = secrets.secret(keyName(p)) ?: error("Add your ${p.label} key in Settings → Connections.")
+            header("Authorization", "Bearer $key")
+            if (p == Provider.OPENROUTER) header("X-Title", "Openfriday")
+        }
+
+    /** OpenAI-compatible chat with tool calling: the home-network server, NVIDIA's free API or OpenRouter. */
+    private suspend fun openAi(
+        provider: Provider, model: String?, system: String, history: List<Pair<String, String>>, input: String,
         tools: List<McpRepository.ToolRef>, call: suspend (McpRepository.ToolRef, JsonObject) -> String,
     ): Result = withContext(Dispatchers.IO) {
-        val m = model?.ifBlank { null } ?: models(Provider.LOCAL).firstOrNull()?.id ?: error("Your home model server lists no models.")
+        val who = if (provider == Provider.LOCAL) "Home model" else provider.label
+        val m = model?.ifBlank { null } ?: defaultModel(provider) ?: models(provider).firstOrNull()?.id ?: error("$who lists no models.")
+        val client = if (provider == Provider.LOCAL) localHttp else http
         val byName = tools.associateBy { it.qualified.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64) }
         val messages = mutableListOf<JsonElement>()
         fun msg(role: String, text: String) = buildJsonObject { put("role", role); put("content", text) }
@@ -125,10 +206,14 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
                     }
                 })
             }
-            val req = localRequest("${localBase()}/chat/completions").post(body.toString().toRequestBody("application/json".toMediaType())).build()
-            val text = localHttp.newCall(req).execute().use { r -> val t = r.body?.string().orEmpty(); check(r.isSuccessful) { "Home model answered HTTP ${r.code}" }; t }
+            val req = requestFor(provider, "${baseOf(provider)}/chat/completions").post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val text = client.newCall(req).execute().use { r ->
+                val t = r.body?.string().orEmpty()
+                check(r.isSuccessful) { if (r.code == 429) "$who's free limit is used up for now." else "$who answered HTTP ${r.code}" }
+                t
+            }
             val message = json.parseToJsonElement(text).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
-                ?: error("Home model sent no answer")
+                ?: error("$who sent no answer")
             val calls = (message["tool_calls"] as? JsonArray).orEmpty().map { it.jsonObject }
             if (calls.isEmpty()) {
                 val answer = message["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -264,7 +349,7 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
      */
     suspend fun models(p: Provider, refresh: Boolean = false): List<ModelOption> {
         if (!refresh) modelCache[p]?.let { return it }
-        val live = runCatching { when (p) { Provider.GEMINI -> geminiModels(); Provider.CLAUDE -> claudeModels(); Provider.LOCAL -> localModels() } }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val live = runCatching { when (p) { Provider.GEMINI -> geminiModels(); Provider.CLAUDE -> claudeModels(); Provider.LOCAL -> localModels(); Provider.NVIDIA, Provider.OPENROUTER -> hostedModels(p) } }.getOrNull()?.takeIf { it.isNotEmpty() }
         val list = live ?: fallbackModels(p)
         if (live != null) modelCache[p] = list
         return list
@@ -277,6 +362,20 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
             "claude-haiku-5-5" to "Claude Haiku 5.5", "claude-fable-5-2" to "Claude Fable 5.2",
         ).map { (id, l) -> ModelOption(p, id, l) }
         Provider.LOCAL -> emptyList()
+        Provider.NVIDIA -> listOf(ModelOption(p, DEFAULT_NVIDIA, DEFAULT_NVIDIA))
+        Provider.OPENROUTER -> listOf(ModelOption(p, DEFAULT_OPENROUTER, DEFAULT_OPENROUTER))
+    }
+
+    /** NVIDIA: its chat models, Nemotron first. OpenRouter: only the free ones. */
+    private suspend fun hostedModels(p: Provider): List<ModelOption> = withContext(Dispatchers.IO) {
+        if (!hasKey(p)) return@withContext emptyList()
+        val t = http.newCall(requestFor(p, "${baseOf(p)}/models").get().build()).execute().use { r -> check(r.isSuccessful) { "HTTP ${r.code}" }; r.body?.string().orEmpty() }
+        val ids = json.parseToJsonElement(t).jsonObject["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+        val skip = Regex("embed|rerank|guard|safety|reward|retriev|parse|ocr|clip|tts|asr|whisper|vision-only|nv-ingest|-pii|detector", RegexOption.IGNORE_CASE)
+        ids.filterNot { skip.containsMatchIn(it) }
+            .filter { p != Provider.OPENROUTER || it.endsWith(":free") }
+            .sortedWith(compareByDescending<String> { "nemotron" in it.lowercase() }.thenBy { it })
+            .map { ModelOption(p, it, it) }
     }
 
     private suspend fun geminiModels(): List<ModelOption> = withContext(Dispatchers.IO) {
@@ -303,8 +402,14 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     }
 
     /** A short answer with no tools and no web search: used to translate and draft text the person already chose to send. */
-    suspend fun complete(provider: Provider, model: String?, system: String, input: String): String = when (provider) {
-        Provider.LOCAL -> local(model, system, emptyList(), input, emptyList()) { _, _ -> "" }.text
+    suspend fun complete(provider: Provider, model: String?, system: String, input: String): String {
+        if (provider == Provider.LOCAL) return rawComplete(provider, model, system, input)
+        val (clean, restore) = privacy()
+        return restore(rawComplete(provider, model, clean(system) + NAME_NOTE, clean(input)))
+    }
+
+    private suspend fun rawComplete(provider: Provider, model: String?, system: String, input: String): String = when (provider) {
+        Provider.LOCAL, Provider.NVIDIA, Provider.OPENROUTER -> openAi(provider, model, system, emptyList(), input, emptyList()) { _, _ -> "" }.text
         Provider.CLAUDE -> claude(model?.ifBlank { null } ?: DEFAULT_CLAUDE, system, emptyList(), input, emptyList()) { _, _ -> "" }.text
         Provider.GEMINI -> withContext(Dispatchers.IO) {
             val key = secrets.secret(keyName(Provider.GEMINI)) ?: error("No Gemini key")
@@ -325,7 +430,13 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     fun canSearchWeb() = hasKey(Provider.GEMINI)
 
     /** One Google-grounded answer from Gemini, with the pages it used. Only [question] is sent. */
-    suspend fun webSearch(question: String, model: String? = null, history: List<Pair<String, String>> = emptyList()): Result = withContext(Dispatchers.IO) {
+    suspend fun webSearch(question: String, model: String? = null, history: List<Pair<String, String>> = emptyList()): Result {
+        val (clean, restore) = privacy()
+        val r = rawWebSearch(clean(question), model, history.map { clean(it.first) to clean(it.second) })
+        return r.copy(text = restore(r.text))
+    }
+
+    private suspend fun rawWebSearch(question: String, model: String?, history: List<Pair<String, String>>): Result = withContext(Dispatchers.IO) {
         val key = secrets.secret(keyName(Provider.GEMINI)) ?: error("Add a free Gemini API key in Settings → Connections to search the web.")
         val contents = buildJsonArray {
             history.takeLast(4).forEach { (q, a) -> add(content("user", q)); add(content("model", a)) }
@@ -455,6 +566,15 @@ class CloudBrain @Inject constructor(private val secrets: DatabaseKeyStore) {
     companion object {
         const val DEFAULT_GEMINI = "gemini-3.8-flash"
         const val DEFAULT_CLAUDE = "claude-opus-5-5"
+        const val DEFAULT_NVIDIA = "nvidia/nemotron-3.5-lightning-30b-a3b"
+        const val DEFAULT_OPENROUTER = "nvidia/nemotron-3.5-lightning:free"
+        /** Added to the system prompt whenever the owner's name is masked. */
+        const val NAME_NOTE = " The owner's name is hidden as [name] for privacy; write [name] wherever you would use it."
+        /** The model used when none is chosen; null for the home server (its first model). */
+        fun defaultModel(p: Provider): String? = when (p) {
+            Provider.GEMINI -> DEFAULT_GEMINI; Provider.CLAUDE -> DEFAULT_CLAUDE
+            Provider.NVIDIA -> DEFAULT_NVIDIA; Provider.OPENROUTER -> DEFAULT_OPENROUTER; Provider.LOCAL -> null
+        }
         const val WEB_SEARCH = "web_search"
         private const val MAX_STEPS = 6
         private const val MAX_RESULT = 8000

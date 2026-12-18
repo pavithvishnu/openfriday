@@ -51,8 +51,8 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
         if (p.brain == OnDevice.OFFLINE) return p.brainModel?.let { local.label(it) } ?: "On-device"
         val prov = CloudBrain.Provider.of(p.brain) ?: return "On-device"
         if (prov == CloudBrain.Provider.LOCAL) return p.brainModel ?: "Home model"
-        val id = p.brainModel ?: if (prov == CloudBrain.Provider.CLAUDE) CloudBrain.DEFAULT_CLAUDE else CloudBrain.DEFAULT_GEMINI
-        return pretty(id)
+        val id = p.brainModel ?: CloudBrain.defaultModel(prov) ?: return prov.label
+        return pretty(id.substringAfterLast('/').removeSuffix(":free"))
     }
 
     /** "claude-sonnet-5-5" → "Claude Sonnet 5.5", "gemini-3.8-flash" → "Gemini 3.8 Flash". */
@@ -79,9 +79,7 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
     fun isChosen(o: CloudBrain.ModelOption, p: VoicePrefs): Boolean = when {
         o.id?.startsWith(OFFLINE_PREFIX) == true -> p.brain == OnDevice.OFFLINE && p.brainModel == o.id.removePrefix(OFFLINE_PREFIX)
         o.provider == null -> p.brain == null || (p.brain == OnDevice.OFFLINE && p.brainModel == null)
-        else -> p.brain == o.provider.id && (p.brainModel ?: when (o.provider) {
-            CloudBrain.Provider.CLAUDE -> CloudBrain.DEFAULT_CLAUDE; CloudBrain.Provider.GEMINI -> CloudBrain.DEFAULT_GEMINI; else -> null
-        }) == o.id
+        else -> p.brain == o.provider.id && (p.brainModel ?: CloudBrain.defaultModel(o.provider)) == o.id
     }
 
     /** Picks the best match for a spoken name ("claude sonnet", "gemini flash", "on device"). */

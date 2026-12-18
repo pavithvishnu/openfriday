@@ -164,6 +164,8 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                             (if (keys[p] == true) "Key saved. " else "No key yet. ") + when (p) {
                                 CloudBrain.Provider.GEMINI -> "Free with daily limits. Requests go to Google."
                                 CloudBrain.Provider.CLAUDE -> "Most reliable with tools. Paid per use on your Anthropic account."
+                                CloudBrain.Provider.NVIDIA -> "Free with rate limits. Nemotron and other open models, hosted by NVIDIA."
+                                CloudBrain.Provider.OPENROUTER -> "Free models only (names ending in :free), with daily limits."
                                 CloudBrain.Provider.LOCAL -> ""
                             },
                         )
@@ -178,11 +180,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                     trailingContent = { TextButton(onClick = { editModel = true }) { Text("Type a name") } },
                     headlineContent = { Text("Model") },
                     supportingContent = {
-                        Text(prefs.brainModel ?: when (provider) {
-                            CloudBrain.Provider.GEMINI -> "${CloudBrain.DEFAULT_GEMINI} (default)"
-                            CloudBrain.Provider.CLAUDE -> "${CloudBrain.DEFAULT_CLAUDE} (default)"
-                            CloudBrain.Provider.LOCAL -> "First model the server lists"
-                        })
+                        Text(prefs.brainModel ?: (CloudBrain.defaultModel(provider)?.let { "$it (default)" } ?: "First model the server lists"))
                     },
                 )
             }
@@ -273,12 +271,16 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
                     Text(when (p) {
                         CloudBrain.Provider.GEMINI -> "Create a free key in Google AI Studio, then paste it here."
                         CloudBrain.Provider.CLAUDE -> "Create a key in the Claude Console (billing needed), then paste it here."
+                        CloudBrain.Provider.NVIDIA -> "Sign in at build.nvidia.com, open a Nemotron model and tap Get API Key (it starts with nvapi-). Free, no card."
+                        CloudBrain.Provider.OPENROUTER -> "Sign in at openrouter.ai, open Keys and create one (it starts with sk-or-). Only free models are used."
                         CloudBrain.Provider.LOCAL -> ""
                     })
                     TextButton(onClick = {
                         open(when (p) {
                             CloudBrain.Provider.GEMINI -> "https://aistudio.google.com/apikey"
                             CloudBrain.Provider.CLAUDE -> "https://console.anthropic.com/settings/keys"
+                            CloudBrain.Provider.NVIDIA -> "https://build.nvidia.com"
+                            CloudBrain.Provider.OPENROUTER -> "https://openrouter.ai/keys"
                             CloudBrain.Provider.LOCAL -> "https://ollama.com"
                         })
                     }) { Text("Open the key page") }
@@ -303,7 +305,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
             title = { Text("Model") },
             text = {
                 OutlinedTextField(m, { m = it.trim() }, singleLine = true, label = { Text("Model name") },
-                    placeholder = { Text(if (provider == CloudBrain.Provider.CLAUDE) CloudBrain.DEFAULT_CLAUDE else CloudBrain.DEFAULT_GEMINI) },
+                    placeholder = { Text(provider?.let { CloudBrain.defaultModel(it) } ?: "") },
                     supportingText = { Text("Leave empty for the default.") })
             },
             confirmButton = { TextButton(onClick = { vm.setModel(m); editModel = false }) { Text("Save") } },

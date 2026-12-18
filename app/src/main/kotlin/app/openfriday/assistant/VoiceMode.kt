@@ -84,7 +84,8 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
     val isError = listening == Voice.State.ERROR && !thinking && !speaking
     var screen by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var orbFrame by remember { mutableStateOf("0.42,0.92") }
-    val stateName = when { isError -> "error"; thinking -> "thinking"; isListening -> "listening"; speaking -> "speaking"; else -> "idle" }
+    val working by FridayStatus.working.collectAsState()
+    val stateName = when { isError -> "error"; working -> "working"; thinking -> "thinking"; isListening -> "listening"; speaking -> "speaking"; else -> "idle" }
     // Read from the WebView's JS thread every frame, so plain volatile-style holders rather than Compose state reads.
     val levelsNow = "%s,%.3f,%.3f".format(java.util.Locale.US, stateName, if (isListening) level else 0f, if (speaking) maxOf(outSystem, outNatural) else 0f)
     val holder = remember { java.util.concurrent.atomic.AtomicReference("idle,0,0") }
@@ -101,6 +102,7 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
                         muted -> "Mic off"
                         isError -> "Can't listen right now · tap to retry"
                         isListening -> "Listening"
+                        working -> "Working"
                         thinking -> "Thinking"
                         speaking -> "Speaking · tap to interrupt"
                         else -> "Tap the orb to talk"

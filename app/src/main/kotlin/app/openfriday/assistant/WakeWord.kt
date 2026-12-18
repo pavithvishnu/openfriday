@@ -36,8 +36,6 @@ import okhttp3.Request
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
@@ -135,11 +133,18 @@ class WakeWordService : Service() {
     @Inject lateinit var model: WakeModel
     @Inject lateinit var voice: Voice
     @Inject lateinit var engine: AssistantEngine
+    @Inject lateinit var voiceId: VoiceId
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var vosk: Model? = null
     private var recognizer: Recognizer? = null
-    private var spotter: SpeechService? = null
+    /** Our own mic loop feeding Vosk, so the last couple of seconds of audio are at hand for Voice ID. */
+    @Volatile private var spotting = false
+    private var spotter: Thread? = null
+    private val ring = FloatArray(SAMPLE_RATE.toInt() * 3)
+    private var ringAt = 0
+    private var ignoredAt = 0L
+    private var verifying = false
     private var busy = false
     private var holdJob: Job? = null
     private var wake: List<String> = listOf("friday")
@@ -171,36 +176,72 @@ class WakeWordService : Service() {
         return START_STICKY
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     private fun startSpotting() {
         val m = vosk ?: return
         if (spotter != null) return
         runCatching {
             val r = Recognizer(m, SAMPLE_RATE, grammar(wake.joinToString(" ")))
-            val s = SpeechService(r, SAMPLE_RATE)
             recognizer = r
-            spotter = s
-            s.startListening(object : RecognitionListener {
-                override fun onPartialResult(hypothesis: String?) {}
-                override fun onResult(hypothesis: String?) { check(hypothesis) }
-                override fun onFinalResult(hypothesis: String?) { check(hypothesis) }
-                override fun onError(exception: Exception?) { stopSpotting(); scope.launch { delay(2000); startSpotting() } }
-                override fun onTimeout() {}
-            })
+            spotting = true
+            spotter = Thread {
+                val rate = SAMPLE_RATE.toInt()
+                val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                val rec = runCatching {
+                    android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, android.media.AudioFormat.CHANNEL_IN_MONO,
+                        android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 3200) * 2)
+                }.getOrNull()
+                if (rec == null || rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
+                    rec?.release(); scope.launch { stopSpotting(); delay(2000); startSpotting() }; return@Thread
+                }
+                val buf = ShortArray(1600) // 100 ms
+                try {
+                    rec.startRecording()
+                    while (spotting) {
+                        val n = rec.read(buf, 0, buf.size)
+                        if (n <= 0) continue
+                        synchronized(ring) { for (i in 0 until n) { ring[ringAt] = buf[i] / 32768f; ringAt = (ringAt + 1) % ring.size } }
+                        if (r.acceptWaveForm(buf, n)) { val h = r.result; scope.launch { check(h) } }
+                    }
+                } catch (_: Throwable) {
+                } finally { runCatching { rec.stop() }; rec.release() }
+            }.apply { name = "wake-spotter"; isDaemon = true; start() }
         }.onFailure { stopSpotting() }
     }
 
-    private fun check(hypothesis: String?) {
+    /** The last [ms] of microphone audio, oldest first. */
+    private fun recent(ms: Int): FloatArray = synchronized(ring) {
+        val n = minOf(ring.size, SAMPLE_RATE.toInt() * ms / 1000)
+        FloatArray(n) { i -> ring[(ringAt - n + i + ring.size) % ring.size] }
+    }
+
+    private suspend fun check(hypothesis: String?) {
         val text = hypothesis?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }.orEmpty()
         val words = text.split(' ')
         val heard = words.size >= wake.size && words.windowed(wake.size).any { it == wake }
-        if (heard && !busy && WakeControl.holds.value == 0) scope.launch { converse() }
+        if (!heard || busy || verifying || WakeControl.holds.value != 0) return
+        // Voice ID: only the owner's voice wakes Friday. The clip is checked on the phone and thrown away.
+        if (voiceId.active()) {
+            val clip = recent(2500)
+            verifying = true
+            val ok = try { runCatching { voiceId.isOwner(clip) }.getOrDefault(true) } finally { verifying = false }
+            if (!ok) {
+                if (System.currentTimeMillis() - ignoredAt > 60_000) update("Ignored a voice that isn't yours")
+                ignoredAt = System.currentTimeMillis()
+                scope.launch { delay(6000); if (!busy) update(idleText()) }
+                return
+            }
+        }
+        converse()
     }
 
     private fun stopSpotting() {
-        spotter?.let { runCatching { it.stop(); it.shutdown() } }
+        spotting = false
+        spotter?.let { runCatching { it.join(500) } }
         spotter = null
         recognizer?.let { runCatching { it.close() } }
         recognizer = null
+        synchronized(ring) { ring.fill(0f); ringAt = 0 }
     }
 
     private suspend fun converse() {

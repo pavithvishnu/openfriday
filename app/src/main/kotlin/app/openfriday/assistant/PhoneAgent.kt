@@ -48,7 +48,9 @@ import kotlin.coroutines.suspendCoroutine
  * - It never types into PIN or password fields; the person enters those and taps Continue.
  * - Screens from bank, UPI, payment, investing and health apps go only to the home-network or offline model,
  *   never to a cloud model (Got's choice, 18 Dec 2026). With no such model it hands that step back.
- * - At most 25 steps, and a Stop button is always on screen.
+ * - At most 25 steps; after every 8 screens it asks whether to keep going. A Stop button is always on screen,
+ *   pressing volume-down twice stops it, and a question left unanswered for 5 minutes ends the task.
+ * - Every tap and typed text is kept in [AgentLog] on the phone.
  */
 @Singleton
 class PhoneAgent @Inject constructor(
@@ -57,6 +59,7 @@ class PhoneAgent @Inject constructor(
     private val brain: CloudBrain,
     private val local: LocalModels,
     private val onDevice: OnDevice,
+    private val log: AgentLog,
 ) {
     val running = MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -76,7 +79,13 @@ class PhoneAgent @Inject constructor(
         stop()
         running.value = true
         job = scope.launch {
-            val result = runCatching { loop(goal) }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) "Stopped." else "I had to stop: ${e.message}" }
+            val steps = mutableListOf<String>()
+            val model = arrayOf("")
+            FridayStatus.start()
+            val result = try {
+                runCatching { loop(goal, steps, model) }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) "Stopped." else "I had to stop: ${e.message}" }
+            } finally { FridayStatus.stop() }
+            runCatching { log.add(AgentRun(System.currentTimeMillis(), goal, model[0].ifBlank { "no model" }, steps.toList(), result)) }
             FridayAgentService.instance?.overlay(null)
             running.value = false
             runCatching { voice.speak(result) }
@@ -102,19 +111,25 @@ class PhoneAgent @Inject constructor(
         return main to private
     }
 
-    private suspend fun loop(goal: String): String {
+    private suspend fun loop(goal: String, done: MutableList<String>, model: Array<String>): String {
         val svc = FridayAgentService.instance ?: return "Turn on Openfriday under Accessibility → Installed apps first."
         val (main, privateDriver) = drivers()
         // Google only lets Gemini Nano run while Openfriday itself is on screen, so it can't drive other apps.
         if (main?.label == "Gemini Nano") return "Gemini Nano only works while Openfriday is on screen, so it can't use other apps. " +
             "Pick an offline model or add a free Gemini key in Settings → Assistant → Cloud AI, then ask again."
-        val done = mutableListOf<String>()
+        model[0] = main?.label.orEmpty()
         svc.overlay(Overlay("Working on: $goal", null))
         repeat(MAX_STEPS) { step ->
+            if (step > 0 && step % CHECK_IN == 0) {
+                val more = svc.ask("I've gone through $step screens and I'm not done yet. Keep going?", "Keep going")
+                if (!more) return "Okay, I stopped after $step screens."
+                done += "the person said keep going"
+            }
             delay(if (step == 0) 900 else 1400)
             val screen = svc.snapshot() ?: return "I can't read the screen right now."
             val sensitiveApp = isSensitive(screen.pkg) || screen.hasPin
             val driver = if (sensitiveApp) privateDriver else main
+            driver?.let { model[0] = it.label }
             if (driver == null) {
                 val ok = svc.ask("This is a money or health app, so I won't send it to a cloud model. Finish this part yourself, then tap Continue.", "Continue")
                 if (!ok) return "Stopped."
@@ -202,6 +217,8 @@ class PhoneAgent @Inject constructor(
 
     companion object {
         private const val MAX_STEPS = 25
+        /** Screens between "keep going?" check-ins. */
+        private const val CHECK_IN = 8
 
         /** Taps that commit money, messages or bookings always wait for the person. */
         fun needsOk(label: String) = Regex(
@@ -244,6 +261,20 @@ class FridayAgentService : AccessibilityService() {
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    private var lastVolDown = 0L
+
+    /** Volume-down twice within 0.7 s stops a running task. Keys pass through untouched otherwise. */
+    override fun onKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (view == null || event.keyCode != android.view.KeyEvent.KEYCODE_VOLUME_DOWN || event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        val second = now - lastVolDown < 700
+        lastVolDown = if (second) 0L else now
+        if (!second) return false
+        pending?.complete(false); pending = null
+        stopRequested?.invoke()
+        return true
+    }
     override fun onInterrupt() {}
     override fun onDestroy() { instance = null; removeOverlay(); super.onDestroy() }
 
@@ -264,7 +295,10 @@ class FridayAgentService : AccessibilityService() {
             val useful = n.isClickable || n.isEditable || n.isScrollable || text.isNotEmpty() || desc.isNotEmpty()
             if (useful && n.packageName?.toString() != packageName) {
                 val kind = n.className?.toString()?.substringAfterLast('.') ?: "View"
-                val name = listOf(text, desc, hint).filter { it.isNotEmpty() }.distinct().joinToString(" / ").take(90)
+                // An icon with no text gets a name from the app's own view id ("btn_search" → "search"), so no picture of the screen is ever needed.
+                val idName = n.viewIdResourceName?.substringAfter(":id/")?.replace(Regex("(?i)^(?:btn|button|iv|img|ic|icon|imageview|image)_?"), "")
+                    ?.replace(Regex("[_-]+"), " ")?.replace(Regex("([a-z])([A-Z])"), "$1 $2")?.lowercase()?.trim().orEmpty()
+                val name = listOf(text, desc, hint).filter { it.isNotEmpty() }.distinct().joinToString(" / ").ifEmpty { if (idName.isNotEmpty()) "icon: $idName" else "" }.take(90)
                 val flags = listOfNotNull("clickable".takeIf { n.isClickable }, "editable".takeIf { n.isEditable }, "scrollable".takeIf { n.isScrollable }, "checked".takeIf { n.isChecked })
                 lines += "[${nodes.size}] $kind \"$name\"" + if (flags.isNotEmpty()) " (${flags.joinToString()})" else ""
                 labels += name.ifEmpty { kind }
@@ -305,7 +339,9 @@ class FridayAgentService : AccessibilityService() {
         val d = CompletableDeferred<Boolean>()
         pending = d
         withContext(Dispatchers.Main) { overlay(Overlay(question, button)) }
-        return d.await().also { withContext(Dispatchers.Main) { overlay(Overlay("Continuing…", null)) } }
+        // Nobody answered for 5 minutes: switch off rather than wait on screen forever.
+        val ok = kotlinx.coroutines.withTimeoutOrNull(QUIET_MS) { d.await() } ?: false
+        return ok.also { withContext(Dispatchers.Main) { overlay(Overlay(if (it) "Continuing…" else "Stopping…", null)) } }
     }
 
     /** The status pill at the top of the screen, with Stop (and a button when asking); null removes it. */
@@ -360,5 +396,6 @@ class FridayAgentService : AccessibilityService() {
         @Volatile var instance: FridayAgentService? = null
         /** Set by PhoneAgent so the overlay's Stop ends the task. */
         @Volatile var stopRequested: (() -> Unit)? = null
+        private const val QUIET_MS = 5 * 60_000L
     }
 }
