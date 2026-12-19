@@ -893,10 +893,21 @@ class AssistantEngine @Inject constructor(
         memory.all().take(12).takeIf { it.isNotEmpty() }?.let { appendLine("Things the person asked you to remember: " + it.joinToString("; ") { f -> f.text }) }
         runCatching { append(smarts.contextLines()) }
         val (mFrom, mTo) = range(Period.MONTH)
-        appendLine("Spent this month: ${Money.formatInr(transactions.spent(mFrom, mTo), false)}; by category: " +
+        val spentNow = transactions.spent(mFrom, mTo)
+        appendLine("Spent this month so far: ${Money.formatInr(spentNow, false)}; by category: " +
             transactions.byCategory(mFrom, mTo).filter { it.totalPaise > 0 }.take(6).joinToString { "${it.name ?: "Other"} ${Money.formatInr(it.totalPaise, false)}" })
         val (lFrom, lTo) = range(Period.LAST_MONTH)
-        appendLine("Spent last month: ${Money.formatInr(transactions.spent(lFrom, lTo), false)}")
+        val spentLast = transactions.spent(lFrom, lTo)
+        appendLine("Spent last month: ${Money.formatInr(spentLast, false)}")
+        // Small models mix up which figure is bigger, so the comparison is worked out here.
+        if (spentLast > 0) {
+            val diff = spentNow - spentLast
+            appendLine("So far this month is " + when {
+                diff < 0 -> "${Money.formatInr(-diff, false)} LESS than all of last month"
+                diff > 0 -> "${Money.formatInr(diff, false)} MORE than all of last month"
+                else -> "the same as last month"
+            } + " (use this comparison as given).")
+        }
         budgets.overall()?.let { appendLine("Monthly budget: ${Money.formatInr(it.limitPaise, false)}") }
         runCatching { portfolio.state() }.getOrNull()?.takeIf { it.holdings.isNotEmpty() }?.let { s ->
             appendLine("Net worth: ${Money.formatInr(s.netWorthPaise, false)}; invested ${Money.formatInr(s.investedPaise, false)}; today ${Money.formatInr(s.dayChangePaise, false)}")
