@@ -57,4 +57,21 @@ class PhoneCommandTest {
         assertEquals(PhoneCommand.Home, c)
         org.junit.Assert.assertTrue(PhoneCommand.onScreen(c!!))
     }
+
+    @Test fun virtualMouse() {
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.SHOW), PhoneCommand.parse("show the mouse"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.SHOW), PhoneCommand.parse("turn on virtual mouse"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.HIDE), PhoneCommand.parse("mouse off"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.MOVE, Dir.LEFT, 1), PhoneCommand.parse("move the cursor left a little"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.MOVE, Dir.DOWN, 3), PhoneCommand.parse("mouse down a lot"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.CENTER), PhoneCommand.parse("pointer to the middle"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.CLICK), PhoneCommand.parse("click"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.CLICK), PhoneCommand.parse("tap here"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.DOUBLE), PhoneCommand.parse("double tap"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.LONG), PhoneCommand.parse("long press"))
+        val nudge = PhoneCommand.parse("move left") as PhoneCommand.Scroll
+        org.junit.Assert.assertTrue(nudge.moveWords)
+        org.junit.Assert.assertFalse((PhoneCommand.parse("scroll down") as PhoneCommand.Scroll).moveWords)
+        assertEquals(PhoneCommand.Tap("subscribe"), PhoneCommand.parse("tap subscribe"))
+    }
 }

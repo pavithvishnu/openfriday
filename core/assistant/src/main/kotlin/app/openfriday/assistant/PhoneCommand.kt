@@ -7,7 +7,14 @@ package app.openfriday.assistant
  */
 sealed interface PhoneCommand {
     enum class Dir { UP, DOWN, LEFT, RIGHT }
-    data class Scroll(val dir: Dir, val times: Int = 1) : PhoneCommand
+    data class Scroll(val dir: Dir, val times: Int = 1) : PhoneCommand {
+        /** Said as "move/go left" rather than "scroll": moves the virtual mouse instead when it is on screen. */
+        var moveWords: Boolean = false
+    }
+    /** The virtual mouse: a pointer on screen that Friday moves by voice and that taps where it points. */
+    data class Pointer(val action: Act, val dir: Dir? = null, val amount: Int = 2) : PhoneCommand {
+        enum class Act { SHOW, HIDE, MOVE, CENTER, CLICK, DOUBLE, LONG }
+    }
     data object Back : PhoneCommand
     data object Home : PhoneCommand
     data object Recents : PhoneCommand
@@ -34,7 +41,17 @@ sealed interface PhoneCommand {
 
         /** Commands that act on the app on screen (safe to send to phone control even when its mode is off). */
         fun onScreen(c: PhoneCommand) = c is Scroll || c is Back || c is Tap || c is Type || c is Enter || c is ReadScreen ||
-            c is Recents || c is Notifications || c is QuickSettings || c is Screenshot || c is Home
+            c is Recents || c is Notifications || c is QuickSettings || c is Screenshot || c is Home || c is Pointer
+
+        private const val MOUSE = """(?:virtual\s+)?(?:mouse|cursor|pointer)"""
+
+        /** "a little" 1, normal 2, "a lot" 3. */
+        private fun amount(r: String): Int? = when (r.trim()) {
+            "" -> 2
+            "a little", "a bit", "slightly", "little", "bit", "a tiny bit", "a little bit" -> 1
+            "a lot", "more", "far", "a lot more", "much more" -> 3
+            else -> null
+        }
 
         /** Every part of [text] as commands ("open chrome then search lofi"), or null if any part is a real goal. */
         fun parseAll(text: String): List<PhoneCommand>? {
@@ -54,11 +71,26 @@ sealed interface PhoneCommand {
         fun parse(input: String): PhoneCommand? {
             val t = clean(input)
             if (t.isBlank()) return null
+            // The virtual mouse.
+            if (Regex("""^(?:show|turn on|switch on|start|enable|open|bring up|give me)\s+(?:the\s+|a\s+)?$MOUSE$|^$MOUSE\s+(?:on|mode)$""").matches(t)) return Pointer(Pointer.Act.SHOW)
+            if (Regex("""^(?:hide|turn off|switch off|stop|disable|close|remove)\s+(?:the\s+)?$MOUSE$|^$MOUSE\s+off$""").matches(t)) return Pointer(Pointer.Act.HIDE)
+            Regex("""^(?:move\s+)?(?:the\s+)?$MOUSE\s+(?:to\s+the\s+|towards?\s+(?:the\s+)?)?(up|down|left|right)\s*(.*)$""").find(t)?.let { m ->
+                amount(m.groupValues[2])?.let { a -> return Pointer(Pointer.Act.MOVE, Dir.valueOf(m.groupValues[1].uppercase()), a) }
+            }
+            if (Regex("""^(?:move\s+)?(?:the\s+)?$MOUSE\s+(?:to\s+)?(?:the\s+)?(?:centre|center|middle)$""").matches(t)) return Pointer(Pointer.Act.CENTER)
+            if (Regex("""^(?:click|tap|press|left click)(?:\s+(?:it|here|there|now|that))?$|^$MOUSE\s+click$""").matches(t)) return Pointer(Pointer.Act.CLICK)
+            if (Regex("""^double[ -]?(?:click|tap)(?:\s+(?:it|here|there|that))?$""").matches(t)) return Pointer(Pointer.Act.DOUBLE)
+            if (Regex("""^(?:long[ -]?press|press and hold|hold|right click)(?:\s+(?:it|here|there|that))?$""").matches(t)) return Pointer(Pointer.Act.LONG)
+            // "A little left", "left a bit": nudges (the mouse when it's on screen, otherwise a scroll).
+            Regex("""^(?:(a little|a bit|slightly|a lot)\s+)?(left|right)(?:\s+(a little|a bit|slightly|a lot|more))?$""").find(t)?.let { m ->
+                val a = amount(m.groupValues[1].ifEmpty { m.groupValues[3] }) ?: 2
+                return Scroll(Dir.valueOf(m.groupValues[2].uppercase())).also { it.moveWords = true }.takeIf { a > 0 }
+            }
             // Scrolling and swiping.
-            Regex("""^(?:scroll|swipe|move|go|page)\s+(up|down|left|right)(?:\s+(.+))?$""").find(t)?.let { m ->
-                val dir = PhoneCommand.Dir.valueOf(m.groupValues[1].uppercase())
-                val times = m.groupValues[2].let { r -> counts[r] ?: Regex("""(\d+)\s*times?""").find(r)?.groupValues?.get(1)?.toIntOrNull() ?: if (r.isBlank() || r == "more" || r == "a little") 1 else return null }
-                return Scroll(dir, times.coerceIn(1, 5))
+            Regex("""^(scroll|swipe|move|go|page)\s+(up|down|left|right)(?:\s+(.+))?$""").find(t)?.let { m ->
+                val dir = PhoneCommand.Dir.valueOf(m.groupValues[2].uppercase())
+                val times = m.groupValues[3].let { r -> counts[r] ?: Regex("""(\d+)\s*times?""").find(r)?.groupValues?.get(1)?.toIntOrNull() ?: if (r.isBlank() || r == "more" || r == "a little" || r == "slightly") 1 else return null }
+                return Scroll(dir, times.coerceIn(1, 5)).also { it.moveWords = m.groupValues[1] == "move" || m.groupValues[1] == "go" }
             }
             if (Regex("""^(?:show (?:me )?more|more|keep scrolling|next page|scroll(?: more)?|down|page down)$""").matches(t)) return Scroll(PhoneCommand.Dir.DOWN)
             if (Regex("""^(?:page up|up|scroll to (?:the )?top|back to (?:the )?top)$""").matches(t)) return Scroll(PhoneCommand.Dir.UP, if ("top" in t) 5 else 1)

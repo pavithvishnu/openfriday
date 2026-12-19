@@ -418,7 +418,12 @@ class PhoneAgent @Inject constructor(
     private data class Ran(val ok: Boolean, val say: String)
 
     private suspend fun runOne(c: PhoneCommand, svc: FridayAgentService): Ran = when (c) {
-        is PhoneCommand.Scroll -> {
+        is PhoneCommand.Pointer -> pointer(c, svc)
+        is PhoneCommand.Scroll -> if (c.moveWords && svc.mouse.showing) {
+            // "Move left" while the mouse is on screen moves the mouse, not the page.
+            withContext(Dispatchers.Main) { svc.mouse.move(c.dir, if (c.times > 1) 3 else 2) }
+            Ran(true, "Moved.")
+        } else {
             val before = svc.snapshot()?.signature()
             val scrollsBefore = svc.scrolls
             repeat(c.times) { i ->
@@ -461,6 +466,31 @@ class PhoneAgent @Inject constructor(
             }
         }
         is PhoneCommand.Tap -> tapCommand(c, svc)
+    }
+
+    /** The virtual mouse: show, hide, move, click where it points. */
+    private suspend fun pointer(c: PhoneCommand.Pointer, svc: FridayAgentService): Ran {
+        val m = svc.mouse
+        return withContext(Dispatchers.Main) {
+            when (c.action) {
+                PhoneCommand.Pointer.Act.SHOW -> { m.show(); Ran(m.showing, if (m.showing) "Mouse on. Say \"mouse left\", \"down a little\" or \"click\", or drag it." else "I couldn't show the mouse.") }
+                PhoneCommand.Pointer.Act.HIDE -> { m.hide(); Ran(true, "Mouse off.") }
+                PhoneCommand.Pointer.Act.MOVE -> { m.move(c.dir ?: PhoneCommand.Dir.DOWN, c.amount); Ran(true, "Moved.") }
+                PhoneCommand.Pointer.Act.CENTER -> { m.center(); Ran(true, "It's in the middle.") }
+                PhoneCommand.Pointer.Act.CLICK, PhoneCommand.Pointer.Act.DOUBLE, PhoneCommand.Pointer.Act.LONG -> {
+                    if (!m.showing) { m.show(); return@withContext Ran(false, "The mouse is in the middle of the screen now. Move it where you want, then say click.") }
+                    // Never click a pay or send button by pointer either without the person's OK.
+                    val under = svc.labelAt(m.x, m.y)
+                    if (under != null && needsOk(under) && !svc.ask("Click \"${under.take(60)}\"?", "Allow")) return@withContext Ran(false, "Okay, I didn't click it.")
+                    when (c.action) {
+                        PhoneCommand.Pointer.Act.DOUBLE -> m.doubleClick()
+                        PhoneCommand.Pointer.Act.LONG -> m.longPress()
+                        else -> m.click()
+                    }
+                    Ran(true, when (c.action) { PhoneCommand.Pointer.Act.DOUBLE -> "Double-clicked."; PhoneCommand.Pointer.Act.LONG -> "Held it."; else -> "Clicked." })
+                }
+            }
+        }
     }
 
     private fun setText(n: AccessibilityNodeInfo, text: String): Boolean {
@@ -506,6 +536,12 @@ class PhoneAgent @Inject constructor(
         pick ?: return Ran(false, if (c.nth != null) "I can't see a list to pick from here." else "I can't see \"${c.target}\" on the screen.")
         val (node, label) = pick
         if (needsOk(label) && !svc.ask("Tap \"${label.take(60)}\"?", "Allow")) return Ran(false, "Okay, I didn't tap it.")
+        if (svc.mouse.showing) {
+            // With the mouse on screen, show where Friday taps: the pointer glides there first, then clicks.
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            withContext(Dispatchers.Main) { svc.mouse.glideTo(r.exactCenterX(), r.exactCenterY()); svc.mouse.click() }
+            return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
+        }
         svc.tap(node)
         return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
     }
@@ -599,6 +635,20 @@ class FridayAgentService : AccessibilityService() {
         }
     }
 
+    /** The virtual mouse pointer (shown on request). */
+    val mouse by lazy { VirtualMouse(this) }
+
+    /** The name of the element under a point on screen, for the pay/send check before a pointer click. */
+    suspend fun labelAt(x: Float, y: Float): String? {
+        val screen = snapshot() ?: return null
+        return withContext(Dispatchers.Main) {
+            screen.nodes.indices.map { i -> i to Rect().also { screen.nodes[i].getBoundsInScreen(it) } }
+                .filter { (_, r) -> r.contains(x.toInt(), y.toInt()) }
+                .minByOrNull { (_, r) -> r.width().toLong() * r.height() }
+                ?.let { (i, _) -> screen.labels.getOrNull(i) }
+        }
+    }
+
     /** Scroll events seen from other apps; a scroll counts as done when this goes up. */
     @Volatile var scrolls = 0L
         private set
@@ -621,7 +671,7 @@ class FridayAgentService : AccessibilityService() {
         return true
     }
     override fun onInterrupt() {}
-    override fun onDestroy() { instance = null; removeOverlay(); super.onDestroy() }
+    override fun onDestroy() { instance = null; removeOverlay(); runCatching { mouse.hide() }; super.onDestroy() }
 
     /** The screen as numbered elements the model can pick from. */
     suspend fun snapshot(): Screen? = withContext(Dispatchers.Main) {
