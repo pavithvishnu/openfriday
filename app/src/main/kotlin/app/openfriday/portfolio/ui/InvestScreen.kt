@@ -271,7 +271,10 @@ fun HoldingRow(v: ValuedHolding, onClick: () -> Unit) {
                 }
                 v.holding.symbol?.takeIf { v.assetClass.name.contains("STOCK") || v.assetClass.name == "ETF" }?.let { add(it) }
             }.joinToString(" · ")
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            val src = v.source
+            Text(src.short(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (src.stale) androidx.compose.ui.graphics.Color(0xFFFFB347) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
         }
         Column(horizontalAlignment = Alignment.End) {
             if (noPrice) {

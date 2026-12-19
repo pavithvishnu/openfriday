@@ -78,6 +78,9 @@ fun HoldingScreen(nav: NavController, vm: HoldingViewModel = hiltViewModel()) {
                 xirr?.let { Text("XIRR ${"%.1f".format(it * 100)}%") }
                 if (h.price != null) Text("Price ₹${"%,.4f".format(h.price).trimEnd('0').trimEnd('.')}" + (h.priceDate?.let { " on $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val src = h.source
+                Text("Source: ${src.short()}" + if (src.stale) " · may be out of date" else "",
+                    style = MaterialTheme.typography.bodySmall, color = if (src.stale) androidx.compose.ui.graphics.Color(0xFFFFB347) else MaterialTheme.colorScheme.onSurfaceVariant)
                 listOfNotNull(h.holding.isin?.let { "ISIN $it" }, h.holding.symbol?.takeIf { it != h.holding.isin }, h.holding.folioOrDemat?.let { "Folio $it" })
                     .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 h.holding.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

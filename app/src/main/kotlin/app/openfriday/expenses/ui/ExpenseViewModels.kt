@@ -41,7 +41,9 @@ class MoneyViewModel @Inject constructor(
     budgets: BudgetDao,
     unparsed: UnparsedDao,
     private val settingsRepo: app.openfriday.core.settings.SettingsRepository,
+    review: app.openfriday.expenses.capture.ReviewQueue,
 ) : ViewModel() {
+    val toCheck = review.items
     fun toggleHide() = viewModelScope.launch { settingsRepo.setHideAmounts(!settingsRepo.current().hideAmounts) }
     val month = MutableStateFlow(YearMonth.now(TimeRange.zone))
     private val range = month.map { TimeRange.month(it) }

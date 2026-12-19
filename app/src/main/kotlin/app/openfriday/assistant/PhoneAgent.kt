@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
@@ -179,10 +180,10 @@ class PhoneAgent @Inject constructor(
     @Volatile private var lastError: String? = null
 
     /** One model call with a hard 35 s limit (a stuck network call can't hold the task); the error is kept for the reply. */
-    private suspend fun timed(driver: Driver, input: String): String? {
+    private suspend fun timed(driver: Driver, input: String, system: String = SYSTEM): String? {
         lastError = null
         return try {
-            capped(CALL_MS) { driver.ask(SYSTEM, input) } ?: run { Log.w(TAG, "${driver.label} gave no answer in ${CALL_MS / 1000} s"); null }
+            capped(CALL_MS) { driver.ask(system, input) } ?: run { Log.w(TAG, "${driver.label} gave no answer in ${CALL_MS / 1000} s"); null }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             lastError = e.message?.take(160); Log.w(TAG, "${driver.label} failed: ${e.message?.take(160)}"); null
         }
@@ -195,6 +196,21 @@ class PhoneAgent @Inject constructor(
     private suspend fun <T> capped(ms: Long, block: suspend () -> T?): T? {
         val d = scope.async(Dispatchers.IO) { block() }
         return try { withTimeoutOrNull(ms) { d.await() } } finally { if (d.isActive) d.cancel() }
+    }
+
+    /** Asks for a short plan, shows it on the bar and reads it out; empty if no model answers quickly. */
+    private suspend fun makePlan(goal: String, driver: Driver, svc: FridayAgentService): List<String> {
+        svc.overlay(Overlay("Planning: $goal", null))
+        val raw = timed(driver, "Goal: $goal", PLAN_SYSTEM) ?: return emptyList()
+        val steps = runCatching {
+            json.parseToJsonElement(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)).jsonObject["steps"]!!.jsonArray
+                .mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() } }
+        }.getOrDefault(emptyList()).take(6)
+        if (steps.isEmpty()) return emptyList()
+        Log.i(TAG, "plan: ${steps.size} steps")
+        svc.overlay(Overlay("Plan:\n" + steps.mapIndexed { i, p -> "${i + 1}. ${p.take(50)}" }.joinToString("\n"), null))
+        runCatching { voice.speakAndWait("Here's my plan. " + steps.take(3).joinToString(", then ") + if (steps.size > 3) ", and so on." else ".") }
+        return steps
     }
 
     /**
@@ -244,6 +260,13 @@ class PhoneAgent @Inject constructor(
         Regex("""(?i)^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s+(?:and|then|to)\b.*|,.*)?$""").find(goal.trim())?.groupValues?.get(1)?.let { app ->
             if (openApp(app)) { done += "opened $app"; Log.i(TAG, "opened the app named in the goal") }
         }
+        // Plan first: show and say the steps, so Got knows what's about to happen (Stop on the bar cancels).
+        val plan = makePlan(goal, main, svc)
+        // Pay/send/book taps already done in this task: never repeated, even if a later step times out or loops.
+        val committed = mutableSetOf<String>()
+        var lastSig = ""
+        var stuck = 0
+        var lastAction = ""
         repeat(MAX_STEPS) { step ->
             if (step > 0 && step % CHECK_IN == 0) {
                 val more = svc.ask("I've gone through $step screens and I'm not done yet. Keep going?", "Keep going")
@@ -259,6 +282,15 @@ class PhoneAgent @Inject constructor(
                 svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 return@repeat
             }
+            // Check the last step worked: if the screen didn't change after a tap, type or scroll, say so; stop when stuck.
+            val sig = screen.pkg + "|" + screen.labels.take(25).joinToString("|")
+            if (step > 0 && sig == lastSig && lastAction in setOf("tap", "type", "scroll_down", "scroll_up")) {
+                stuck++
+                done += "(the screen didn't change after that $lastAction)"
+                Log.i(TAG, "step ${step + 1}: screen unchanged after $lastAction ($stuck)")
+                if (stuck >= 3) return "I'm stuck: the screen isn't changing. I stopped here so you can take over."
+            } else stuck = 0
+            lastSig = sig
             val sensitiveApp = isSensitive(screen.pkg) || screen.hasPin
             val driver = if (sensitiveApp) privateDriver else main
             driver?.let { model[0] = it.label }
@@ -277,12 +309,13 @@ class PhoneAgent @Inject constructor(
             }
             val input = buildString {
                 appendLine("Goal: $goal")
+                if (plan.isNotEmpty()) appendLine("Plan: " + plan.mapIndexed { i, p -> "${i + 1}. $p" }.joinToString(" "))
                 if (done.isNotEmpty()) appendLine("Done so far:\n" + done.takeLast(8).joinToString("\n") { "- $it" })
                 appendLine("Screen (app ${screen.pkg}):")
                 appendLine(screen.lines.joinToString("\n"))
             }
             svc.overlay(Overlay("Step ${step + 1}: thinking (${driver.label})…", null))
-            if (step == 0) scope.launch { runCatching { voice.speak("Working on it.") } }
+            if (step == 0 && plan.isEmpty()) scope.launch { runCatching { voice.speak("Working on it.") } }
             // Small offline models sometimes fail on a long screen: retry with a shorter one, then fall back to Gemini Nano.
             val short = input.lines().take(50).joinToString("\n") { it.take(70) }
             val t0 = System.currentTimeMillis()
@@ -293,6 +326,7 @@ class PhoneAgent @Inject constructor(
             val a = parse(raw) ?: run { Log.w(TAG, "step ${step + 1}: reply wasn't an action (${raw.length} chars)"); done += "(the last reply wasn't a valid action)"; return@repeat }
             Log.i(TAG, "step ${step + 1} (${driver.label}, ${System.currentTimeMillis() - t0} ms, ${screen.pkg}): ${a.action}")
             val say = a.say.orEmpty()
+            lastAction = a.action
             when (a.action) {
                 "done" -> return say.ifBlank { "Done." }
                 "ask" -> {
@@ -319,8 +353,14 @@ class PhoneAgent @Inject constructor(
                         done += "typed \"${a.text}\" into $label"
                     } else {
                         if (needsOk(label) || needsOk(say)) {
+                            // Never a second pay/send: after a timeout or a loop it could go through twice.
+                            if (committed.isNotEmpty()) {
+                                Log.w(TAG, "step ${step + 1}: refused a second pay/send tap")
+                                return "I already tapped \"${committed.first()}\" once, so I won't tap another pay or send button. Please check in the app whether it went through."
+                            }
                             val ok = svc.ask("Tap \"${label.take(60)}\"? ${say.take(120)}", "Allow")
                             if (!ok) return "Okay, I stopped before \"${label.take(40)}\"."
+                            committed += label.take(40)
                         }
                         svc.overlay(Overlay("Tapping ${label.take(40)}", null))
                         svc.tap(el)
@@ -504,6 +544,12 @@ class PhoneAgent @Inject constructor(
         )
 
         fun isSensitive(pkg: String) = pkg in sensitivePkgs || Regex("(?i)bank|upi|wallet|pay\\b|health|insurance|loan|mutualfund|demat").containsMatchIn(pkg)
+
+        private val PLAN_SYSTEM = """
+            You plan how to do a task on an Android phone by tapping and typing in apps. Reply with ONLY JSON:
+            {"steps": ["<short step>", ...]} with 2 to 6 steps, each under 8 words, like "Open Uber", "Set destination to Home", "Pick the cheapest ride".
+            Steps that pay, send or book are confirmed by the user, so just name them.
+        """.trimIndent()
 
         private val SYSTEM = """
             You operate an Android phone for the user, one step at a time, to reach their goal. You see the current screen as numbered elements.

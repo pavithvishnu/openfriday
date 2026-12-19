@@ -24,6 +24,7 @@ import javax.inject.Singleton
 /** Fetches prices for every holding and price alert, saves them, snapshots net worth and fires alerts. */
 @Singleton
 class PriceRefresher @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val dao: PortfolioDao,
     private val repo: PortfolioRepository,
     private val notifier: Notifier,
@@ -129,6 +130,9 @@ class PriceRefresher @Inject constructor(
             dao.prunePrices(LocalDate.now().minusDays(400).toString())
             repo.snapshotNetWorth()
             checkAlerts()
+            // Kept for the Connection health page.
+            context.getSharedPreferences("prices", android.content.Context.MODE_PRIVATE).edit()
+                .putLong("last_at", System.currentTimeMillis()).putInt("last_updated", updated).putInt("last_failed", failed.size).apply()
             Report(updated, failed)
         }
     }

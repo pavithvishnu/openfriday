@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.WbSunny
@@ -281,7 +282,23 @@ private fun SettingsHome(nav: NavController) {
         listOf(SettingsSection.BRIEFS, SettingsSection.ALERTS),
         listOf(SettingsSection.SOURCES, SettingsSection.ASSISTANT),
         listOf(SettingsSection.DATA),
-    ).forEachIndexed { gi, group ->
+    ).also {
+        // Connection health first: what's connected, stale or broken.
+        app.openfriday.ui.common.Group {
+            ListItem(
+                modifier = Modifier.clickable { nav.navigate("connection_health") },
+                leadingContent = {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(app.openfriday.ui.common.TileColors.Red),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) { Icon(Icons.Outlined.MonitorHeart, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(22.dp)) }
+                },
+                headlineContent = { Text("Connection health") },
+                supportingContent = { Text("SmartThings, Gmail, Health Connect, watch, AI models, backup") },
+            )
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
+    }.forEachIndexed { gi, group ->
         if (gi > 0) androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
         app.openfriday.ui.common.Group {
             group.forEach { sec ->

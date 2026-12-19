@@ -91,6 +91,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
     val rows by vm.rows.collectAsState()
     val budget by vm.overallBudget.collectAsState()
     val unparsed by vm.unparsedCount.collectAsState()
+    val toCheck = vm.toCheck.collectAsState().value.size
     val insights by vm.insights.collectAsState()
     var menu by remember { mutableStateOf(false) }
 
@@ -105,7 +106,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                     IconButton(onClick = vm::toggleHide) {
                         Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts")
                     }
-                    BadgedBox(badge = { if (unparsed > 0) Badge(Modifier.offset(x = (-10).dp, y = 8.dp)) { Text("$unparsed") } }, modifier = Modifier.padding(end = 6.dp)) {
+                    BadgedBox(badge = { if (unparsed + toCheck > 0) Badge(Modifier.offset(x = (-10).dp, y = 8.dp)) { Text("${unparsed + toCheck}") } }, modifier = Modifier.padding(end = 6.dp)) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -113,6 +114,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                             "Search" to "search",
                             "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Split expenses" to "splits", "Subscriptions" to "subscriptions", "This month's payments" to "due_month", "Money owed to you" to "owed", "Credit cards" to "cards", "Scan a bill" to "scan_receipt", "Accounts" to "accounts",
                             "Categories and rules" to "categories",
+                            (if (toCheck > 0) "Payments to check ($toCheck)" else "Payments to check") to "review_queue",
                             (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
                             "Settings" to "settings",
                         ).forEach { (label, route) ->

@@ -371,7 +371,7 @@ fun AccountsScreen(onBack: () -> Unit, vm: AccountsViewModel = hiltViewModel()) 
                     modifier = Modifier.clickable { renaming = a },
                     headlineContent = { Text(a.name) },
                     supportingContent = {
-                        Text(a.balanceAt?.let { "as of ${it.format(dateTimeFormat)}" } ?: a.type.lowercase().replaceFirstChar { it.uppercase() })
+                        Text(a.balanceAt?.let { "From bank messages · as of ${it.format(dateTimeFormat)}" } ?: a.type.lowercase().replaceFirstChar { it.uppercase() })
                     },
                     trailingContent = { a.balancePaise?.let { Text(money(it, showPaise = true), style = MaterialTheme.typography.titleMedium) } },
                 )

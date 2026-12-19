@@ -32,7 +32,15 @@ data class ValuedHolding(
     val value: HoldingValue,
     val price: Double?,
     val priceDate: String?,
-)
+) {
+    /** Where the value comes from and how fresh it is ("AMFI NAV · yesterday"). */
+    val source: app.openfriday.finance.ValueSource.Info get() = app.openfriday.finance.ValueSource.of(
+        assetClass, priceDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }, holding.manualPrice1e4 != null,
+        holding.manualValueDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            ?: java.time.Instant.ofEpochMilli(holding.updatedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate(),
+        epfFromSms = holding.platform == "EPFO",
+    )
+}
 
 data class ValuedLiability(val liability: LiabilityEntity, val outstandingPaise: Long)
 

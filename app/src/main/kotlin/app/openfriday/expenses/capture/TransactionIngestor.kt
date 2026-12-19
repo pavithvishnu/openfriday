@@ -47,6 +47,7 @@ class TransactionIngestor @Inject constructor(
     private val renewals: app.openfriday.life.Renewals,
     private val splits: app.openfriday.life.Splits,
     private val epf: app.openfriday.portfolio.data.EpfSync,
+    private val review: ReviewQueue,
 ) {
     private val mutex = Mutex()
 
@@ -56,6 +57,8 @@ class TransactionIngestor @Inject constructor(
         data object Statement : Outcome
         data object Unparsed : Outcome
         data object Skipped : Outcome
+        /** Parsed, but unclear: held in "Payments to check". */
+        data object Held : Outcome
     }
 
     /** [quiet] skips notifications, used when scanning old SMS. */
@@ -102,7 +105,11 @@ class TransactionIngestor @Inject constructor(
         return ingest(tx, quiet = false)
     }
 
-    suspend fun ingest(p: ParsedTransaction, quiet: Boolean): Outcome {
+    suspend fun ingest(p: ParsedTransaction, quiet: Boolean, checked: Boolean = false): Outcome {
+        if (!checked) {
+            val doubts = app.openfriday.parsing.ParseConfidence.doubts(p)
+            if (doubts.isNotEmpty()) { review.hold(p, doubts); return Outcome.Held }
+        }
         val outcome = mutex.withLock { store(p) }
         if (outcome is Outcome.Added) {
             if (!quiet) afterInsert(outcome.id)
