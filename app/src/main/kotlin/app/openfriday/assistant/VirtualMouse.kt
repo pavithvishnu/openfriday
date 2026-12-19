@@ -24,15 +24,16 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * A virtual mouse: an amber pointer drawn over every app. Friday moves it by voice ("mouse left a little", "click")
- * and it can be dragged with a finger; a tap on the pointer clicks at its tip, holding it long-presses there.
+ * A virtual mouse: an amber ring pointer drawn over every app. Friday moves it by voice ("mouse left a little", "click")
+ * and it can be dragged with a finger; a tap on the pointer clicks at its centre, holding it long-presses there.
  * Clicks are Accessibility gestures, the same as the rest of phone control, so it needs no other permission.
  * It never clicks by itself: only when asked, and the pay/send rules of phone control still apply to named taps.
  */
 class VirtualMouse(private val svc: AccessibilityService) {
     private val wm = svc.getSystemService(WindowManager::class.java)
     private val density = svc.resources.displayMetrics.density
-    private val size = (44 * density).roundToInt()
+    private val size = (56 * density).roundToInt()
+    private val half = size / 2
     private var view: PointerView? = null
     private var lp: WindowManager.LayoutParams? = null
     private val scope = kotlinx.coroutines.MainScope()
@@ -51,7 +52,8 @@ class VirtualMouse(private val svc: AccessibilityService) {
     fun show() {
         if (view != null) return
         if (x == 0f && y == 0f) { x = screenW / 2f; y = screenH / 2f }
-        val v = PointerView(svc)
+        clamp()
+        val v = PointerView(svc).apply { setWillNotDraw(false); visibility = View.VISIBLE }
         val p = WindowManager.LayoutParams(
             size, size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -62,6 +64,8 @@ class VirtualMouse(private val svc: AccessibilityService) {
         view = v; lp = p
         place()
         runCatching { wm.addView(v, p) }.onFailure { Log.w(TAG, "couldn't show the mouse: ${it.message}"); view = null; lp = null }
+        v.post { v.visibility = View.VISIBLE; v.invalidate() }
+        Log.i(TAG, "mouse shown")
     }
 
     fun hide() {
@@ -82,7 +86,7 @@ class VirtualMouse(private val svc: AccessibilityService) {
         clamp(); place()
     }
 
-    fun center() { show(); x = screenW / 2f; y = screenH / 2f; place() }
+    fun center() { show(); x = screenW / 2f; y = screenH / 2f; clamp(); place() }
 
     /** Glides the pointer to a point (when Friday taps something by name, you see where). */
     suspend fun glideTo(tx: Float, ty: Float) {
@@ -115,21 +119,23 @@ class VirtualMouse(private val svc: AccessibilityService) {
     }
 
     private fun clamp() {
-        x = x.coerceIn(0f, screenW - 1f)
-        y = y.coerceIn(0f, screenH - 1f)
+        // Keep the whole ring on screen, so the pointer can always be seen.
+        x = x.coerceIn(half.toFloat(), screenW - half.toFloat())
+        y = y.coerceIn(half.toFloat(), screenH - half.toFloat())
     }
 
-    /** The window's corner is the tip, so the arrow points exactly at (x, y). */
+    /** The pointer's centre is where it clicks, so the window sits half its size up and left of (x, y). */
     private fun place() {
         val p = lp ?: return
-        p.x = x.roundToInt(); p.y = y.roundToInt()
-        view?.let { runCatching { wm.updateViewLayout(it, p) } }
+        p.x = x.roundToInt() - half; p.y = y.roundToInt() - half
+        view?.let { runCatching { wm.updateViewLayout(it, p); it.visibility = View.VISIBLE; it.invalidate() } }
     }
 
     @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
     private inner class PointerView(ctx: Context) : View(ctx) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF9D32.toInt(); style = Paint.Style.FILL }
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050B16.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f * density; strokeJoin = Paint.Join.ROUND }
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val edgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050B16.toInt(); style = Paint.Style.FILL }
         private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
         private var flash = 0f
         private var downX = 0f; private var downY = 0f; private var startX = 0f; private var startY = 0f
@@ -141,15 +147,16 @@ class VirtualMouse(private val svc: AccessibilityService) {
 
         override fun onDraw(c: Canvas) {
             val d = density
-            // A soft amber glow behind the tip, brighter for a moment after a click.
-            glow.shader = RadialGradient(0f, 0f, 16 * d, (if (flash > 0) 0xCCFFD18A else 0x66FFB347).toInt(), 0x00FFB347, Shader.TileMode.CLAMP)
-            c.drawCircle(0f, 0f, 16 * d, glow)
-            val arrow = Path().apply {
-                moveTo(2 * d, 2 * d); lineTo(2 * d, 30 * d); lineTo(10 * d, 23 * d); lineTo(15 * d, 34 * d)
-                lineTo(20 * d, 32 * d); lineTo(15 * d, 21 * d); lineTo(25 * d, 21 * d); close()
-            }
-            c.drawPath(arrow, fill)
-            c.drawPath(arrow, edge)
+            val cx = width / 2f; val cy = height / 2f
+            // An amber ring with a dark edge (visible on light and dark screens) and a dot where it clicks.
+            glow.shader = RadialGradient(cx, cy, 26 * d, (if (flash > 0) 0xCCFFD18A else 0x55FFB347).toInt(), 0x00FFB347, Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, 26 * d, glow)
+            ring.strokeWidth = 4 * d
+            ring.color = 0xFF050B16.toInt(); c.drawCircle(cx, cy, 15 * d, ring)
+            ring.strokeWidth = 2.5f * d
+            ring.color = 0xFFFF9D32.toInt(); c.drawCircle(cx, cy, 15 * d, ring)
+            c.drawCircle(cx, cy, 4.5f * d, edgeFill)
+            c.drawCircle(cx, cy, 3.5f * d, fill)
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {

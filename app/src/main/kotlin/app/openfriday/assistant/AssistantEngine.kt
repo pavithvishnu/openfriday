@@ -170,7 +170,7 @@ class AssistantEngine @Inject constructor(
         if (best == null) {
             // "What did we talk about yesterday?": the topics, newest last.
             val first = found.turns.first()
-            return Reply("${day(first.at).replaceFirstChar(Char::uppercase)} you asked me: " + found.turns.takeLast(5).joinToString("; ") { "\"${it.q.take(60)}\"" } + ".")
+            return Reply("${day(first.at).replaceFirstChar(Char::uppercase)} you asked me, newest first: " + found.turns.takeLast(6).reversed().joinToString("; ") { "\"${it.q.take(60)}\"" } + ".")
         }
         val me = voice.prefs.first().name
         val convo = found.turns.joinToString("\n") { "Person: ${it.q}\n$me: ${it.a.take(700)}" }
@@ -634,20 +634,30 @@ class AssistantEngine @Inject constructor(
             add("a ${rs(v.cushionPaise)} cushion")
         }
         val keeps = "That keeps " + parts.joinToString(", ").replace(Regex(", ([^,]+)$"), " and $1") + "."
-        val budget = v.budgetAfterPaise?.takeIf { it < 0 }?.let { " It would also take you ${rs(-it)} over this month's budget." }.orEmpty()
+        // The monthly budget is a separate limit from what the bank balance allows: say which is which.
+        val budgetNote = p.budgetPaise?.let { b ->
+            val left = b - p.spentThisMonthPaise
+            if (left >= 0) " Your monthly budget has ${rs(left)} left." else " You're already ${rs(-left)} over your monthly budget."
+        }.orEmpty()
+        val overBudget = v.budgetAfterPaise?.takeIf { it < 0 }
+        val What = what.replaceFirstChar(Char::uppercase)
         val text = when {
             v.level == app.openfriday.finance.Affordability.Level.UNKNOWN ->
                 "I can't tell yet, because I don't know your bank balance. It's read from your bank's balance messages; you can also set it under Money → Accounts."
             i.amountPaise == null && i.item != null ->
-                "How much is $what? Right now about ${rs(v.safePaise)} is safe to spend on extras this month. $keeps"
+                "How much is $what? Going by your bank balance, about ${rs(v.safePaise)} is safe to spend on extras this month.$budgetNote"
             i.amountPaise == null ->
-                "About ${rs(v.safePaise)} is safe to spend on extras for the rest of this month. $keeps"
+                "Going by your bank balance, about ${rs(v.safePaise)} is safe to spend on extras for the rest of this month. $keeps$budgetNote"
             v.level == app.openfriday.finance.Affordability.Level.YES ->
-                "Yes. ${what.replaceFirstChar(Char::uppercase)} at ${rs(price)} fits: about ${rs(v.safePaise)} is safe to spend this month, so you'd still have ${rs(v.safePaise - price)} spare. $keeps"
+                "Yes. $What at ${rs(price)} fits: about ${rs(v.safePaise)} is safe to spend this month, so you'd still have ${rs(v.safePaise - price)} spare.$budgetNote"
+            v.level == app.openfriday.finance.Affordability.Level.TIGHT && overBudget != null && price <= v.safePaise ->
+                "It's tight. Your balance can cover $what at ${rs(price)}, but it would take you ${rs(-overBudget)} over this month's budget."
             v.level == app.openfriday.finance.Affordability.Level.TIGHT ->
-                "It's tight. ${what.replaceFirstChar(Char::uppercase)} at ${rs(price)} would eat into your safety cushion: about ${rs(v.safePaise)} is safe to spend this month.$budget $keeps"
+                "It's tight. $What at ${rs(price)} would eat into your safety cushion: about ${rs(v.safePaise)} is safe to spend this month after bills, SIPs, EMIs and usual spending." +
+                    (overBudget?.let { " It would also take you ${rs(-it)} over budget." } ?: "")
             else ->
-                "Not comfortably this month. ${what.replaceFirstChar(Char::uppercase)} at ${rs(price)} is ${rs(price - v.safePaise)} more than the ${rs(v.safePaise)} that's safe to spend. $keeps"
+                "Not comfortably this month. $What at ${rs(price)} is ${rs(price - v.safePaise)} more than the ${rs(v.safePaise)} that's safe to spend after bills, SIPs, EMIs and usual spending." +
+                    (overBudget?.let { " It would also take you ${rs(-it)} over budget." } ?: "")
         }
         return Reply(text, route = if (v.level == app.openfriday.finance.Affordability.Level.UNKNOWN) "accounts" else "due_month")
     }

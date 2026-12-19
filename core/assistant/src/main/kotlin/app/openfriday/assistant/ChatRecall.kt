@@ -38,7 +38,7 @@ object ChatRecall {
         "what", "about", "the", "and", "you", "your", "said", "told", "discussed", "talked", "spoke", "we", "our", "last", "week", "time",
         "option", "options", "one", "that", "this", "with", "for", "from", "first", "second", "third", "fourth", "fifth", "earlier", "other",
         "day", "yesterday", "today", "suggested", "recommended", "mentioned", "remember", "again", "was", "were", "which", "how", "did", "does",
-        "can", "could", "would", "should", "tell", "more", "idea", "choice", "plan", "chat", "conversation", "there", "then", "when", "where",
+        "can", "could", "would", "should", "tell", "more", "idea", "talk", "chat", "speak", "ask", "asked", "earlier", "choice", "plan", "chat", "conversation", "there", "then", "when", "where",
     )
 
     fun keywords(text: String): Set<String> =

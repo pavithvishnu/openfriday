@@ -55,16 +55,25 @@ class ChatHistory @Inject constructor(
         val now = System.currentTimeMillis()
         val today = LocalDate.now(zone)
         val window = ChatRecall.window(question, today)
-        val pool = all().filter { now - it.at > skipMs }.filter { t ->
-            window == null || Instant.ofEpochMilli(t.at).atZone(zone).toLocalDate() in window
+        val inWindow = all().filter { t -> window == null || Instant.ofEpochMilli(t.at).atZone(zone).toLocalDate() in window }
+        // Older chats first; if nothing there matches, the current conversation too.
+        val best = listOf(inWindow.filter { now - it.at > skipMs }, inWindow).firstNotNullOfOrNull { pool ->
+            pool.map { it to ChatRecall.score(question, it.q + " " + it.a) }
+                .filter { it.second >= 0.25 }.maxWithOrNull(compareBy({ it.second }, { it.first.at }))?.first
         }
-        if (pool.isEmpty()) return Found(emptyList(), null)
-        val scored = pool.map { it to ChatRecall.score(question, it.q + " " + it.a) }
-        val best = scored.filter { it.second >= 0.25 }.maxWithOrNull(compareBy({ it.second }, { it.first.at }))?.first
+        // "The second option we discussed": no words of its own, so the latest answer that offered choices.
+        val choices = Regex("""(?m)^\s*(?:\d+[.)]|•|-)\s|\bor\b|(?:[^,]+,){2,}""")
+        val picked = best ?: if (ChatRecall.keywords(question).isEmpty() && window == null)
+            inWindow.lastOrNull { choices.containsMatchIn(it.a) && !it.q.equals(question, true) } else null
+        if (picked != null && best == null) return around(picked)
         if (best == null) {
-            // Nothing matches by words: with a time ("what did we talk about yesterday") list that day's chat.
-            return if (window != null) Found(pool.takeLast(8), null) else Found(emptyList(), null)
+            // Nothing matches by words: with a time ("what did we talk about today") list that whole day's chat.
+            return if (window != null) Found(inWindow.takeLast(12), null) else Found(emptyList(), null)
         }
+        return around(best)
+    }
+
+    private fun around(best: Turn): Found {
         val all = all()
         val i = all.indexOf(best)
         var s = i; while (s > 0 && all[s].at - all[s - 1].at < SESSION_GAP && i - s < 3) s--
