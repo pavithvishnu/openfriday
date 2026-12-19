@@ -73,6 +73,8 @@ class ConnectionHealthViewModel @Inject constructor(
     private val agent: PhoneAgent,
     private val db: AppDatabase,
     private val review: ReviewQueue,
+    private val bus: app.openfriday.events.EventBus,
+    private val chats: app.openfriday.assistant.ChatHistory,
 ) : ViewModel() {
     enum class Level { OK, WARN, BAD, OFF }
     data class Row(val name: String, val level: Level, val detail: String, val route: String? = null)
@@ -179,11 +181,16 @@ class ConnectionHealthViewModel @Inject constructor(
         }
         val unparsedRow = Row("Not parsed", if (unparsed > 0) Level.WARN else Level.OK, if (unparsed > 0) "$unparsed bank messages Friday couldn't read" else "None", "unparsed")
 
+        val (evDay, evWaiting) = runCatching { bus.stats() }.getOrDefault(0 to 0)
+        val eventsRow = Row("Events", if (evWaiting > 0) Level.WARN else Level.OK,
+            if (evDay == 0) "Nothing happened in the last day" else "$evDay in the last day (payments, bills, sleep, devices)" + if (evWaiting > 0) " · $evWaiting waiting to be handled" else " · all handled")
+        val chatsRow = if (!chats.enabled) Row("Chat memory", Level.OFF, "Off", "settings?section=assistant")
+            else Row("Chat memory", Level.OK, "${chats.count()} messages kept on this phone", "settings?section=assistant")
         sections.value = listOf(
             Section("Money and data", listOf(smsRow, gm, queue, unparsedRow, priceRow)),
             Section("Home, health and watch", listOf(st, hcRow, watch)),
             Section("Assistant", listOf(nanoRow) + cloud + listOf(offlineRow, agentRow, wake)),
-            Section("Your data", listOf(backup)),
+            Section("Your data", listOf(backup, eventsRow, chatsRow)),
         )
     }
 }

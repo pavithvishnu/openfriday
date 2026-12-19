@@ -48,6 +48,7 @@ class TransactionIngestor @Inject constructor(
     private val splits: app.openfriday.life.Splits,
     private val epf: app.openfriday.portfolio.data.EpfSync,
     private val review: ReviewQueue,
+    private val bus: app.openfriday.events.EventBus,
 ) {
     private val mutex = Mutex()
 
@@ -113,6 +114,10 @@ class TransactionIngestor @Inject constructor(
         val outcome = mutex.withLock { store(p) }
         if (outcome is Outcome.Added) {
             if (!quiet) afterInsert(outcome.id)
+            runCatching {
+                val cat = db.transactions().get(outcome.id)?.categoryId?.let { db.categories().get(it)?.name }
+                bus.publish(app.openfriday.events.FridayEvent.transaction(outcome.id, p.amountPaise, p.direction == Direction.DEBIT, cat, quiet))
+            }
             app.openfriday.expenses.widget.updateAllWidgets(context)
             runCatching { watch.push() }
         }

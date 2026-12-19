@@ -29,6 +29,7 @@ class OpenfridayApp : Application(), Configuration.Provider {
     @Inject lateinit var ingestor: TransactionIngestor
     @Inject lateinit var routines: app.openfriday.life.Routines
     @Inject lateinit var tasks: app.openfriday.life.TaskReminders
+    @Inject lateinit var bus: app.openfriday.events.EventBus
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -40,6 +41,8 @@ class OpenfridayApp : Application(), Configuration.Provider {
         notifier.createChannels()
         lock.start()
         runCatching { app.openfriday.assistant.PhoneControl(this).restoreAfterUpdate() }
+        // Finish any event a handler hadn't finished when Android stopped the app.
+        runCatching { bus.replay() }
         scope.launch {
             jobs.ensureScheduled()
             brief.reschedule(settings.current(), replace = false)

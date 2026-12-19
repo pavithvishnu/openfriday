@@ -47,6 +47,7 @@ class SmartsSettingsViewModel @Inject constructor(
     private val language: Language,
     private val hub: NotificationHub,
     private val agent: PhoneAgent,
+    private val chats: ChatHistory,
     models: ModelChoice,
 ) : ViewModel() {
     fun agentOn() = agent.serviceOn()
@@ -62,6 +63,10 @@ class SmartsSettingsViewModel @Inject constructor(
     val driving = hub.driving
     val langStatus = MutableStateFlow<String?>(null)
 
+    val chatsOn = MutableStateFlow(chats.enabled)
+    val chatCount = MutableStateFlow(chats.count())
+    fun setChats(on: Boolean) { chats.enabled = on; chatsOn.value = on; chatCount.value = chats.count() }
+    fun clearChats() { chats.clear(); chatCount.value = 0 }
     fun deleteFact(id: Long) { memory.delete(id); facts.value = memory.all() }
     fun setNudge(key: String, on: Boolean) { nudgePrefs.set(key, on); nudges.value = nudgePrefs.get() }
     fun setDriving(on: Boolean) { hub.driving.value = on }
@@ -99,6 +104,32 @@ fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettin
         headlineContent = { Text("What ${prefs.name} remembers") },
         supportingContent = { Text(if (facts.isEmpty()) "Nothing yet. Say “remember my car is on level 2”." else "${facts.size} ${if (facts.size == 1) "thing" else "things"}, encrypted on this phone") },
     )
+    if (part == "memory") {
+        val chatsOn by vm.chatsOn.collectAsState()
+        val chatCount by vm.chatCount.collectAsState()
+        var confirmClear by remember { mutableStateOf(false) }
+        ListItem(
+            modifier = Modifier.clickable { vm.setChats(!chatsOn) },
+            headlineContent = { Text("Remember our chats") },
+            supportingContent = {
+                Text(if (chatsOn) "So you can ask “what about the second option we discussed last week?”. ${chatCount} messages, encrypted on this phone for 90 days. Turning it off deletes them."
+                else "Off. Each chat starts fresh.")
+            },
+            trailingContent = { Switch(chatsOn, { vm.setChats(it) }) },
+        )
+        if (chatsOn && chatCount > 0) ListItem(
+            modifier = Modifier.clickable { confirmClear = true },
+            headlineContent = { Text("Clear chat history") },
+            supportingContent = { Text("Deletes every saved chat. Things you asked ${prefs.name} to remember stay.") },
+        )
+        if (confirmClear) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear chat history?") },
+            text = { Text("All $chatCount saved messages will be deleted from this phone.") },
+            confirmButton = { TextButton({ vm.clearChats(); confirmClear = false }) { Text("Clear") } },
+            dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
+        )
+    }
     if (part == "control") {
         var agentOn by remember { mutableStateOf(vm.agentOn()) }
         var blocked by remember { mutableStateOf(false) }

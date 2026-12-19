@@ -86,6 +86,8 @@ class AssistantEngine @Inject constructor(
     private val agentLog: AgentLog,
     private val voiceId: VoiceId,
     private val agent: PhoneAgent,
+    private val personal: app.openfriday.context.ContextEngine,
+    private val chats: ChatHistory,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -102,6 +104,8 @@ class AssistantEngine @Inject constructor(
         val permission: String? = null,
         /** Close the Friday sheet so the phone-control agent can see the screen. */
         val closeSheet: Boolean = false,
+        /** Answered by a cloud model (only then may the turn be sent to one again later). */
+        val cloud: Boolean = false,
     )
     data class PendingAction(val deviceId: String, val command: StCommand, val question: String)
 
@@ -134,11 +138,64 @@ class AssistantEngine @Inject constructor(
         // Tanglish/Hinglish in English letters: answer the same way, read by an Indian English voice.
         voice.spoken = if (lang == "en" && language.romanised(original)) INDIAN_ENGLISH else lang
         language.warmUp()
-        if (lang == "en") return handleEnglish(original, fromWatch)
+        if (lang == "en") return handleEnglish(original, fromWatch).also { remember(original, it) }
         // Tamil, Hindi or Malayalam: understand in English, answer in the same language.
         val input = language.toEnglish(original, lang)
         val r = handleEnglish(input, fromWatch)
-        return r.copy(text = language.fromEnglish(r.text, lang))
+        return r.copy(text = language.fromEnglish(r.text, lang)).also { remember(original, it) }
+    }
+
+    /** Memory across sessions: keeps the turn (encrypted, on the phone) unless it was a confirmation or draft. */
+    private fun remember(q: String, r: Reply) {
+        if (r.confirm != null || r.draft != null || r.permission != null) return
+        runCatching { chats.add(q, r.text, r.cloud) }
+    }
+
+    /**
+     * "What about the second option we discussed last week?": finds that earlier chat and answers from it.
+     * Turns answered on the phone are only read by the on-device model; a cloud model only sees turns it answered.
+     */
+    private suspend fun recall(input: String): Reply? {
+        if (!ChatRecall.refersBack(input) && !Regex("""^what did (?:we|i) (?:talk|chat|speak) about\b|^what did i ask (?:you\s+)?""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) return null
+        if (!chats.enabled) return null
+        val found = chats.find(input)
+        if (found.turns.isEmpty()) return null
+        val zone = java.time.ZoneId.systemDefault()
+        fun day(at: Long): String {
+            val d = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+            val today = java.time.LocalDate.now(zone)
+            return when (d) { today -> "today"; today.minusDays(1) -> "yesterday"; else -> "on " + d.format(dayFmt) }
+        }
+        val best = found.best
+        if (best == null) {
+            // "What did we talk about yesterday?": the topics, newest last.
+            val first = found.turns.first()
+            return Reply("${day(first.at).replaceFirstChar(Char::uppercase)} you asked me: " + found.turns.takeLast(5).joinToString("; ") { "\"${it.q.take(60)}\"" } + ".")
+        }
+        val me = voice.prefs.first().name
+        val convo = found.turns.joinToString("\n") { "Person: ${it.q}\n$me: ${it.a.take(700)}" }
+        // Every turn was a cloud answer: the cloud model may carry on from it.
+        if (found.turns.all { it.cloud }) {
+            val saved = history.toList()
+            history.clear(); found.turns.forEach { history.addLast(it.q to it.a.take(700)) }
+            val r = cloud(input, force = true)
+            history.clear(); saved.forEach { history.addLast(it) }
+            if (r != null && !r.text.contains("couldn't answer")) { history.addLast(input to r.text); return r }
+        }
+        val answer = onDevice.generate(
+            """
+            You are $me, a private assistant. The person is asking about an earlier conversation, ${day(best.at)}:
+            $convo
+            Using only that conversation, answer in one to three short sentences. If they mention "the second option" or similar, count the options in your earlier reply.
+            Question: $input
+            Answer:
+            """.trimIndent(),
+            temperature = 0.2f, maxTokens = 180,
+        )
+        val text = answer?.trim()?.takeIf { it.isNotBlank() }
+            ?: "${day(best.at).replaceFirstChar(Char::uppercase)} you asked \"${best.q.take(80)}\", and I said: ${best.a.take(400)}"
+        history.addLast(input to text)
+        return Reply(text, usedModel = answer != null)
     }
 
     private suspend fun handleEnglish(input: String, fromWatch: Boolean): Reply {
@@ -148,6 +205,7 @@ class AssistantEngine @Inject constructor(
         val name = voice.prefs.first().name
         phoneControl(input)?.let { return it }
         multiStep(input, name, fromWatch)?.let { return it }
+        recall(input)?.let { return it }
         if (Regex("""^(?:please )?forget my voice\b""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) {
             voiceId.forget()
             return Reply("Done. I've deleted your voiceprint, so the wake word answers anyone again.")
@@ -323,7 +381,7 @@ class AssistantEngine @Inject constructor(
         is Intent.WebSearch -> {
             if (!brain.canSearchWeb()) Reply("To search the web, add your free Gemini API key in Settings → Connections. Only your question is sent.", route = "connections")
             else runCatching { brain.webSearch(intent.query, voice.prefs.first().brainModel, history.toList()) }
-                .map { Reply(it.text, usedModel = true, links = it.sources) }
+                .map { Reply(it.text, usedModel = true, links = it.sources, cloud = true) }
                 .getOrElse { Reply("Web search failed: ${it.message ?: "unknown error"}") }
         }
         is Intent.Goals -> {
@@ -558,7 +616,40 @@ class AssistantEngine @Inject constructor(
             else -> { agent.start(intent.goal); Reply("On it. Watch the bar at the top; tap Stop any time.", closeSheet = true) }
         }
         is Intent.Across -> smarts.across(intent.kind).let { (t, r) -> Reply(t, route = r) }
+        is Intent.Afford -> afford(intent)
         is Intent.Open -> open(intent.text)
+    }
+
+    /** "Can I afford a laptop this month?": balances, what's still due, usual spending, goals and a cushion, together. */
+    private suspend fun afford(i: Intent.Afford): Reply {
+        val m = personal.money()
+        val v = app.openfriday.finance.Affordability.check(i.amountPaise, m.picture)
+        val what = i.item?.let { "the $it" } ?: "it"
+        val price = i.amountPaise ?: 0L
+        val p = m.picture
+        val parts = buildList {
+            if (p.dueRestOfMonthPaise > 0) add("${rs(p.dueRestOfMonthPaise)} still due for bills, SIPs and EMIs")
+            if (v.usualRestPaise > 0) add("about ${rs(v.usualRestPaise)} of usual spending to month end")
+            if (p.goalsMonthlyPaise > 0) add("${rs(p.goalsMonthlyPaise)} for your goals")
+            add("a ${rs(v.cushionPaise)} cushion")
+        }
+        val keeps = "That keeps " + parts.joinToString(", ").replace(Regex(", ([^,]+)$"), " and $1") + "."
+        val budget = v.budgetAfterPaise?.takeIf { it < 0 }?.let { " It would also take you ${rs(-it)} over this month's budget." }.orEmpty()
+        val text = when {
+            v.level == app.openfriday.finance.Affordability.Level.UNKNOWN ->
+                "I can't tell yet, because I don't know your bank balance. It's read from your bank's balance messages; you can also set it under Money → Accounts."
+            i.amountPaise == null && i.item != null ->
+                "How much is $what? Right now about ${rs(v.safePaise)} is safe to spend on extras this month. $keeps"
+            i.amountPaise == null ->
+                "About ${rs(v.safePaise)} is safe to spend on extras for the rest of this month. $keeps"
+            v.level == app.openfriday.finance.Affordability.Level.YES ->
+                "Yes. ${what.replaceFirstChar(Char::uppercase)} at ${rs(price)} fits: about ${rs(v.safePaise)} is safe to spend this month, so you'd still have ${rs(v.safePaise - price)} spare. $keeps"
+            v.level == app.openfriday.finance.Affordability.Level.TIGHT ->
+                "It's tight. ${what.replaceFirstChar(Char::uppercase)} at ${rs(price)} would eat into your safety cushion: about ${rs(v.safePaise)} is safe to spend this month.$budget $keeps"
+            else ->
+                "Not comfortably this month. ${what.replaceFirstChar(Char::uppercase)} at ${rs(price)} is ${rs(price - v.safePaise)} more than the ${rs(v.safePaise)} that's safe to spend. $keeps"
+        }
+        return Reply(text, route = if (v.level == app.openfriday.finance.Affordability.Level.UNKNOWN) "accounts" else "due_month")
     }
 
     /** Drafts a reply to the latest message from someone. Nothing is sent until the person says yes. */
@@ -798,7 +889,7 @@ class AssistantEngine @Inject constructor(
                         .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
                 }
             }
-            Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources)
+            Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources, cloud = true)
         }.getOrElse { Reply("${provider.label} couldn't answer: ${it.message ?: "unknown error"}") }
     }
 
@@ -872,7 +963,7 @@ class AssistantEngine @Inject constructor(
         val auto = voice.prefs.first().brain == OnDevice.AUTO
         if (general && brain.canSearchWeb() && (!auto || TaskRouter.needsWeb(text) || !onDevice.nanoReady())) {
             runCatching { brain.webSearch(text, voice.prefs.first().brainModel, history.toList()) }.getOrNull()?.let {
-                return Reply(it.text, usedModel = true, links = it.sources)
+                return Reply(it.text, usedModel = true, links = it.sources, cloud = true)
             }
         }
         val context = contextSummary()
@@ -926,6 +1017,7 @@ class AssistantEngine @Inject constructor(
 
     private suspend fun contextSummary(): String = buildString {
         memory.all().take(12).takeIf { it.isNotEmpty() }?.let { appendLine("Things the person asked you to remember: " + it.joinToString("; ") { f -> f.text }) }
+        append(personal.promptLines())
         runCatching { append(smarts.contextLines()) }
         val (mFrom, mTo) = range(Period.MONTH)
         val spentNow = transactions.spent(mFrom, mTo)

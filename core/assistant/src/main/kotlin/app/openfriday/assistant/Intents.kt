@@ -99,6 +99,8 @@ sealed interface Intent {
     data class Agent(val goal: String) : Intent
     /** Questions that join data from several places: fuel since the last service, sleep on workout days. */
     data class Across(val kind: AcrossKind) : Intent
+    /** "Can I afford a ₹80k laptop this month?"; both null: "how much can I safely spend?" */
+    data class Afford(val amountPaise: Long?, val item: String?) : Intent
     data class ShoppingAdd(val items: List<String>) : Intent
     data object ShoppingShow : Intent
     data class HabitDone(val name: String) : Intent
@@ -119,9 +121,9 @@ object RuleParser {
     }
 
     private fun amountPaise(t: String): Long? {
-        val m = Regex("""(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|thousand|lakh)?\b""").find(t) ?: return null
+        val m = Regex("""(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|thousand|lakhs?)?\b""").find(t) ?: return null
         var v = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
-        when (m.groupValues[2]) { "k", "thousand" -> v *= 1_000; "lakh" -> v *= 1_00_000 }
+        when (m.groupValues[2]) { "k", "thousand" -> v *= 1_000; "lakh", "lakhs" -> v *= 1_00_000 }
         return Math.round(v * 100)
     }
 
@@ -225,6 +227,24 @@ object RuleParser {
         return null
     }
 
+    /** "Can I afford a new laptop this month?", "can I buy a 45k phone", "how much can I spend this month". */
+    private fun afford(t: String): Intent? {
+        if (Regex("""^(?:how much (?:more )?(?:can|could) i (?:safely |still )?(?:spend|splurge|afford)|what(?:'s| is) (?:my )?safe to spend|safe to spend)(?: this month| now| today| till (?:the )?month end)?$""").matches(t))
+            return Intent.Afford(null, null)
+        val m = Regex("""^(?:can|could|should) i (?:afford|really afford|buy|get|spend on|splurge on)(?: to buy| to get)?\s+(.+?)(?:\s+(?:this month|now|right now|today|this week|yet))?$""").find(t)
+            ?: Regex("""^(?:is it|is it ok|is it okay|is it safe|would it be ok|would it be okay)\s+(?:to )?(?:buy|spend|get)\s+(.+?)(?:\s+(?:this month|now|right now|today))?$""").find(t)
+            ?: Regex("""^(?:do i have|have i got) (?:enough )?(?:money|cash|budget) (?:for|to buy|to get)\s+(.+?)(?:\s+(?:this month|now|right now|today))?$""").find(t)
+            ?: return null
+        var what = m.groupValues[1].trim()
+        val saidAfford = "afford" in t || "enough" in t || "money" in t || "budget" in t
+        // "buy groceries"/"get a cab" style chores aren't affordability questions unless money is mentioned.
+        val amount = amountPaise(what)?.takeIf { Regex("""[0-9]""").containsMatchIn(what) }
+        what = what.replace(Regex("""(?:\s+(?:for|costing|worth|at|of|that costs|which costs)\s+)?(?:₹|rs\.?\s*|inr\s*)?[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:k|thousand|lakh|lakhs)?\s*(?:rupees?|rs|bucks|inr|₹)?"""), " ")
+            .replace(Regex("""^(?:(?:a|an|the|this|that|my)\s+)?(?:new\s+)?"""), "").replace(Regex("""\s+"""), " ").trim()
+        if (amount == null && !saidAfford) return null
+        return Intent.Afford(amount, what.ifBlank { null })
+    }
+
     /** "Add milk, eggs and bread to my shopping list", "what's on my shopping list", "I did yoga", "mood 4 energy 3". */
     private fun lists(t: String): Intent? {
         val list = """(?:shopping|grocery|groceries|grocery shopping)(?: list)?"""
@@ -255,6 +275,8 @@ object RuleParser {
             if (i is Intent.JournalAdd) input.lowercase().lastIndexOf(i.text).takeIf { it >= 0 }?.let { at -> return Intent.JournalAdd(input.substring(at, at + i.text.length)) }
             return i
         }
+
+        afford(t)?.let { return it }
 
         // Reminders: "remind me to call mom at 7", "set a reminder for 6 pm to take medicine", "remind me in 20 minutes"
         // Location reminders and places, before the time-based "remind me".

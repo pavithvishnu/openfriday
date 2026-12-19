@@ -64,6 +64,7 @@ class ReminderReceiver : BroadcastReceiver() {
     @Inject lateinit var dao: HealthDao
     @Inject lateinit var scheduler: ReminderScheduler
     @Inject lateinit var repo: HealthRepository
+    @Inject lateinit var bus: app.openfriday.events.EventBus
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, 0L)
@@ -74,6 +75,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     FIRE -> {
                         show(context, r)
+                        bus.publish(app.openfriday.events.FridayEvent.reminder(r.id, r.kind, System.currentTimeMillis()))
                         // A small delay past the minute so the next run is tomorrow's, not this one again.
                         scheduler.schedule(r, LocalDateTime.now().plusMinutes(1))
                     }

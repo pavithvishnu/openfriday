@@ -173,12 +173,12 @@ fun SubscriptionsScreen(nav: NavController, vm: SubscriptionsViewModel = hiltVie
 
 // ---------------- Due this month (SIPs, EMIs, bills) ----------------
 
-data class DueItem(val title: String, val amountPaise: Long?, val date: LocalDate, val kind: String, val note: String? = null)
+typealias DueItem = app.openfriday.context.DueItem
 data class LoanLeft(val name: String, val outstandingPaise: Long, val monthsLeft: Int, val emiPaise: Long)
 
 @HiltViewModel
 class DueThisMonthViewModel @Inject constructor(
-    private val bills: RecurringBillDao,
+    private val dues: app.openfriday.context.DueList,
     private val portfolio: PortfolioDao,
 ) : ViewModel() {
     val items = MutableStateFlow<List<DueItem>>(emptyList())
@@ -186,29 +186,13 @@ class DueThisMonthViewModel @Inject constructor(
 
     fun load() = viewModelScope.launch {
         val today = LocalDate.now(TimeRange.zone)
-        val end = today.withDayOfMonth(today.lengthOfMonth())
-        val out = mutableListOf<DueItem>()
-        bills.all().filter { it.active }.forEach { b ->
-            val d = b.nextDue.day()
-            if (d <= end) out += DueItem(b.name, b.amountPaise, d, if (b.kind == "CARD_DUE") "Card" else if (b.kind == "SUBSCRIPTION") "Subscription" else "Bill")
-        }
-        val holdings = portfolio.allHoldings().associateBy { it.id }
-        val purchases = portfolio.allTxns().filter { it.type == "SIP" || it.type == "BUY" }.map { SipTracker.Purchase(it.holdingId, LocalDate.parse(it.date), it.amountPaise) }
-        SipTracker.detect(purchases, today).forEach { s ->
-            val d = if (s.nextDate.monthValue == today.monthValue) s.nextDate else today.withDayOfMonth(minOf(s.dayOfMonth, today.lengthOfMonth()))
-            out += DueItem("SIP · " + (holdings[s.holdingId]?.name ?: "Fund"), s.amountPaise, d, "SIP", if (s.missed) "missed last time" else null)
-        }
+        val out = dues.thisMonth(today)
         val ls = portfolio.allLiabilities()
-        ls.forEach { l ->
-            val start = LocalDate.parse(l.start)
-            val paid = Loans.monthsPaid(start, today)
-            if (paid < l.tenureMonths) out += DueItem("EMI · ${l.name}", l.emiPaise, today.withDayOfMonth(minOf(start.dayOfMonth, today.lengthOfMonth())), "EMI")
-        }
         loans.value = ls.map { l ->
             val paid = Loans.monthsPaid(LocalDate.parse(l.start), today)
             LoanLeft(l.name, l.outstandingOverridePaise ?: Loans.outstanding(l.principalPaise, l.ratePct, l.emiPaise, paid), (l.tenureMonths - paid).coerceAtLeast(0), l.emiPaise)
         }
-        items.value = out.sortedBy { it.date }
+        items.value = out
     }
 }
 

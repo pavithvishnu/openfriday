@@ -48,6 +48,7 @@ class HomeRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: HomeDao,
     private val secrets: DatabaseKeyStore,
+    private val bus: app.openfriday.events.EventBus,
 ) {
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true }
@@ -137,7 +138,14 @@ class HomeRepository @Inject constructor(
                     runCatching {
                         val status = SmartThingsApi.parseStatus(call(SmartThingsApi.statusUrl(id)))
                         val online = runCatching { SmartThingsApi.parseHealth(call(SmartThingsApi.healthUrl(id))) }.getOrNull()
-                        dao.setStatus(id, json.encodeToString(statusSer, status), online, System.currentTimeMillis())
+                        val old = dao.device(id)
+                        val newJson = json.encodeToString(statusSer, status)
+                        dao.setStatus(id, newJson, online, System.currentTimeMillis())
+                        // A change (switched on, went offline) is an event; the first read of a device isn't.
+                        if (old?.statusJson != null && (old.statusJson != newJson || old.online != online)) {
+                            val sw = status["switch"] ?: status.entries.firstOrNull()?.value.orEmpty()
+                            bus.publish(app.openfriday.events.FridayEvent.device(id, old.name, online, sw))
+                        }
                     }.onFailure { if (it is SmartThingsAuthException) throw it }
                 }
             }

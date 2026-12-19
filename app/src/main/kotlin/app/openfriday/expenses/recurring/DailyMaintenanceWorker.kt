@@ -36,6 +36,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val goals: app.openfriday.portfolio.data.GoalTracker,
     private val epf: app.openfriday.portfolio.data.EpfSync,
     private val nudges: app.openfriday.portfolio.data.PortfolioNudges,
+    private val bus: app.openfriday.events.EventBus,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -96,6 +97,9 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         val s = settings.current()
         val now = System.currentTimeMillis()
         val fmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH).withZone(ZoneId.systemDefault())
+        db.bills().dueBetween(now, now + s.billReminderDays * DAY).forEach { b ->
+            bus.publish(app.openfriday.events.FridayEvent.bill(b.id, b.name, b.amountPaise, b.nextDue))
+        }
         db.bills().dueBetween(now, now + s.billReminderDays * DAY).filter { it.remindedForDue != it.nextDue }.forEach { b ->
             val amount = b.amountPaise?.let { if (s.hideAmounts) " (₹•••)" else " (${Money.formatInr(it, false)})" }.orEmpty()
             notifier.post(
