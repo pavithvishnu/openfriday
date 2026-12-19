@@ -9,7 +9,14 @@ let orb;
 try { orb = createOrb(canvas, { particles: +params.get('particles') || 3200 }); }
 catch (e) { fail('start: ' + (e && e.message)); throw e; }
 // The view can report 0×0 before layout; fall back to the screen size until it has a real size.
-const fit = () => orb.resize(innerWidth || screen.width || 400, innerHeight || screen.height || 800);
+const fit = () => {
+  const w = innerWidth || document.documentElement.clientWidth || screen.width || 400;
+  const h = innerHeight || document.documentElement.clientHeight || screen.height || 800;
+  // Size the canvas in CSS pixels too, in case the layout measured 0 before the window had its height.
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  orb.resize(w, h);
+};
+if (window.ResizeObserver) new ResizeObserver(() => fit()).observe(document.documentElement);
 if (params.get('fy')) orb.setFrame(+params.get('fy'), +params.get('frac') || 1);
 addEventListener('resize', fit); fit();
 window.orb = orb;
@@ -32,6 +39,7 @@ if (params.get('manual')) {
       frames++;
       // Self-check: the bright core must show at the centre. If not, retry without the glow pass, then give up.
       if (frames === 6 || frames === 12) {
+        if (canvas.clientHeight < 10) { fit(); if (frames === 12 && canvas.clientHeight < 10) { fail('canvas has no height'); return; } }
         const b = orb.centreBrightness();
         console.log('orb check ' + frames + ': centre=' + b + ' ' + JSON.stringify(orb.info()));
         if (b >= 40) { if (!readySent) { readySent = true; try { bridge0 && bridge0.ready(); } catch (e) {} } }
@@ -39,7 +47,9 @@ if (params.get('manual')) {
         else { fail('blank render ' + JSON.stringify(orb.info())); return; }
       }
     } catch (e) { fail('frame: ' + (e && e.message)); return; }
-    requestAnimationFrame(loop);
+    schedule();
   };
-  requestAnimationFrame(loop);
+  // requestAnimationFrame stops while the page thinks it's hidden; a timer keeps the orb moving then.
+  const schedule = () => { if (document.hidden) setTimeout(() => loop(performance.now()), 16); else requestAnimationFrame(loop); };
+  schedule();
 }

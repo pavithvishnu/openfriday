@@ -202,8 +202,14 @@ private fun HoloOrb(state: () -> String, frame: () -> String, onReady: () -> Uni
                 }
                 addJavascriptInterface(bridge, "Friday")
                 loadUrl("file:///android_asset/orb/index.html")
+                // Inside a dialog the WebView can start out thinking it's hidden (no animation frames); wake it once it's attached.
+                addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: android.view.View) { onResume(); resumeTimers(); post { requestLayout(); invalidate() } }
+                    override fun onViewDetachedFromWindow(v: android.view.View) {}
+                })
             }
         },
+        update = { it.visibility = android.view.View.VISIBLE; it.onResume() },
         onRelease = { it.stopLoading(); it.removeJavascriptInterface("Friday"); it.destroy() },
     )
 }

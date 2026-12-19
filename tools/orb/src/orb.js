@@ -162,7 +162,7 @@ function polyEdges(geo) {
 
 export function createOrb(canvas, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-  let pxRatio = Math.min(window.devicePixelRatio || 1, opts.maxPx || 2);
+  let pxRatio = Math.min(window.devicePixelRatio || 1, opts.maxPx || 1.75);
   renderer.setPixelRatio(pxRatio);
   renderer.setClearColor(0x000000, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
