@@ -120,23 +120,32 @@ class PhoneAgent @Inject constructor(
     }
 
     /**
-     * Shows the result on the bar with a "Next task" button. Tapping it listens for the next goal; Stop, "that's all",
-     * or five quiet minutes end phone control mode (null).
+     * Hands-free: after each task Friday listens for the next goal by itself. After two silent tries the bar waits
+     * with a mic button (and "Hey Friday" still works). Stop, "that's all", or five quiet minutes end the mode (null).
      */
     private suspend fun nextTask(result: String): String? {
         val svc = FridayAgentService.instance ?: return null
-        repeat(3) {
-            val wants = svc.ask("${result.take(90)}\nTap Next task and say what to do.", "🎤 Next task")
-            if (!wants || !mode.value) return null
-            svc.overlay(Overlay("Listening…", null))
-            val heard = withContext(Dispatchers.Main) {
-                val d = CompletableDeferred<String?>()
-                voice.listen { d.complete(it) }
-                d
-            }.await()?.trim()
+        var silent = 0
+        while (mode.value) {
+            if (silent >= 2) {
+                val wants = svc.ask("${result.take(80)}\nSay \"Hey ${voice.prefs.first().name}\" or tap the mic for the next task.", "🎤")
+                if (!wants || !mode.value) return null
+                silent = 0
+            }
+            svc.overlay(Overlay("Listening for your next task…", null))
+            // The wake word lets go of the mic while Friday listens.
+            WakeControl.holds.value += 1
+            val heard = try {
+                kotlinx.coroutines.delay(250)
+                withContext(Dispatchers.Main) {
+                    val d = CompletableDeferred<String?>()
+                    voice.listen { d.complete(it) }
+                    d
+                }.await()?.trim()
+            } finally { WakeControl.holds.value -= 1 }
             Log.i(TAG, "next task heard (${heard?.length ?: 0} chars)")
-            if (heard.isNullOrBlank()) return@repeat
-            if (Regex("""(?i)^(?:stop|that'?s all|done|nothing|no|phone control off|turn off phone control|exit|cancel)\b""").containsMatchIn(heard)) return null
+            if (heard.isNullOrBlank()) { silent++; continue }
+            if (Regex("""(?i)^(?:stop|that'?s all|that is all|done|nothing|no thanks?|phone control off|turn off phone control|exit|cancel)\b""").containsMatchIn(heard)) return null
             return heard
         }
         return null
