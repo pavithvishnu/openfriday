@@ -420,6 +420,7 @@ class PhoneAgent @Inject constructor(
     private suspend fun runOne(c: PhoneCommand, svc: FridayAgentService): Ran = when (c) {
         is PhoneCommand.Scroll -> {
             val before = svc.snapshot()?.signature()
+            val scrollsBefore = svc.scrolls
             repeat(c.times) { i ->
                 if (i > 0) delay(350)
                 when (c.dir) {
@@ -428,7 +429,7 @@ class PhoneAgent @Inject constructor(
                 }
             }
             delay(450)
-            val moved = before == null || svc.snapshot()?.signature() != before
+            val moved = svc.scrolls > scrollsBefore || before == null || svc.snapshot()?.signature() != before
             if (!moved) Ran(false, "Nothing moved. This screen may already be at the ${if (c.dir == PhoneCommand.Dir.UP) "top" else "end"}, or it doesn't scroll that way.")
             else Ran(true, if (c.dir == PhoneCommand.Dir.DOWN || c.dir == PhoneCommand.Dir.UP) "Scrolled ${c.dir.name.lowercase()}." else "Swiped ${c.dir.name.lowercase()}.")
         }
@@ -589,8 +590,22 @@ class FridayAgentService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         applicationContext.getSharedPreferences("phone_control", Context.MODE_PRIVATE).edit().putBoolean("wanted", true).apply()
+        // Listen for scrolls and content changes too (set here, not in the XML, so updates never switch the service off).
+        // Without them Android keeps serving an old copy of the screen, so a scroll looked like "nothing moved".
+        runCatching {
+            serviceInfo = serviceInfo.apply {
+                eventTypes = eventTypes or AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            }
+        }
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    /** Scroll events seen from other apps; a scroll counts as done when this goes up. */
+    @Volatile var scrolls = 0L
+        private set
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && event.packageName?.toString() != packageName) scrolls++
+    }
 
     private var lastVolDown = 0L
 
@@ -672,11 +687,15 @@ class FridayAgentService : AccessibilityService() {
      */
     suspend fun listItems(screen: Screen): List<AccessibilityNodeInfo> = withContext(Dispatchers.Main) {
         val width = resources.displayMetrics.widthPixels
-        fun inScroller(n: AccessibilityNodeInfo): Boolean { var p = n.parent; var d = 0; while (p != null && d < 12) { if (p.isScrollable) return true; p = p.parent; d++ }; return false }
+        fun scroller(n: AccessibilityNodeInfo): AccessibilityNodeInfo? { var p = n.parent; var d = 0; while (p != null && d < 12) { if (p.isScrollable) return p; p = p.parent; d++ }; return null }
         val rows = screen.nodes.mapIndexedNotNull { i, n ->
+            n.refresh()
             val r = Rect().also { n.getBoundsInScreen(it) }
             val label = screen.labels.getOrNull(i).orEmpty()
-            if (n.isClickable && !n.isEditable && r.width() > width * 0.45 && r.height() > 40 && label.isNotBlank() && inScroller(n)) n to r else null
+            val box = scroller(n)?.let { p -> Rect().also { p.getBoundsInScreen(it) } }
+            // Skip rows half hidden under the top of the list: "the first result" is the first one you can see.
+            if (n.isVisibleToUser && n.isClickable && !n.isEditable && r.width() > width * 0.45 && r.height() > 40 && label.isNotBlank() && box != null &&
+                r.top >= box.top - 4 && r.top < box.bottom) n to r else null
         }
         // One element per row, in reading order.
         rows.sortedBy { it.second.top }.fold(mutableListOf<Pair<AccessibilityNodeInfo, Rect>>()) { acc, cur ->
