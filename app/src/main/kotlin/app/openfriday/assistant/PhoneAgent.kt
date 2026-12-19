@@ -25,7 +25,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -130,6 +133,22 @@ class PhoneAgent @Inject constructor(
         return chainOf(main) to chainOf(private)
     }
 
+    @Volatile private var lastError: String? = null
+
+    /** One model call with a hard 35 s limit (a stuck network call can't hold the task); the error is kept for the reply. */
+    private suspend fun timed(driver: Driver, input: String): String? = coroutineScope {
+        lastError = null
+        val call = async(Dispatchers.IO) {
+            try { driver.ask(SYSTEM, input) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                lastError = e.message?.take(160); Log.w(TAG, "${driver.label} failed: ${e.message?.take(160)}"); null
+            }
+        }
+        withTimeoutOrNull(CALL_MS) { call.await() } ?: run {
+            if (call.isActive) { call.cancel(); Log.w(TAG, "${driver.label} gave no answer in ${CALL_MS / 1000} s") }
+            null
+        }
+    }
+
     /** Tries each model in turn when one fails (free limit, no network, empty answer); [Driver.label] names the last one used. */
     private fun chainOf(list: List<Driver>): Driver? {
         if (list.isEmpty()) return null
@@ -140,7 +159,7 @@ class PhoneAgent @Inject constructor(
             override val ask: suspend (String, String) -> String? = { sys, input ->
                 var answer: String? = null
                 for (d in list) {
-                    answer = try { d.ask(sys, input) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    answer = try { withTimeoutOrNull(CALL_MS / 2) { d.ask(sys, input) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         Log.w(TAG, "${d.label} failed: ${e.message?.take(120)}"); null
                     }?.takeIf { it.isNotBlank() }
                     if (answer != null) { used = d.label; break }
@@ -158,6 +177,7 @@ class PhoneAgent @Inject constructor(
             "(Gemini Nano only works inside Openfriday). Then ask again."
         model[0] = main?.label.orEmpty()
         svc.overlay(Overlay("Working on: $goal", null))
+        quickSearch(goal)?.let { return it }
         var ownScreens = 0
         // "Open Chrome and search…": open the app straight away rather than asking a model to find it.
         Regex("""(?i)^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s+(?:and|then|to)\b.*|,.*)?$""").find(goal.trim())?.groupValues?.get(1)?.let { app ->
@@ -204,9 +224,9 @@ class PhoneAgent @Inject constructor(
             // Small offline models sometimes fail on a long screen: retry with a shorter one, then fall back to Gemini Nano.
             val short = input.lines().take(50).joinToString("\n") { it.take(70) }
             val t0 = System.currentTimeMillis()
-            val raw = driver.ask(SYSTEM, input)
-                ?: driver.ask(SYSTEM, short)
-                ?: return "${driver.label} didn't answer, so I stopped. A free Gemini key (Settings → Assistant → Cloud AI) drives apps much better than small offline models."
+            val raw = timed(driver, input) ?: timed(driver, short)
+                ?: return (lastError?.let { "$it " } ?: "${driver.label} didn't answer in time, so I stopped. ") +
+                    "Add a second free key (NVIDIA or OpenRouter) in Settings → Connections so I can switch when one is busy."
             val a = parse(raw) ?: run { Log.w(TAG, "step ${step + 1}: reply wasn't an action (${raw.length} chars)"); done += "(the last reply wasn't a valid action)"; return@repeat }
             Log.i(TAG, "step ${step + 1} (${driver.label}, ${System.currentTimeMillis() - t0} ms, ${screen.pkg}): ${a.action}")
             val say = a.say.orEmpty()
@@ -259,6 +279,34 @@ class PhoneAgent @Inject constructor(
         Action(s("action")?.lowercase() ?: return null, o["id"]?.jsonPrimitive?.intOrNull, s("text"), s("app"), s("say"))
     }.getOrNull()
 
+    /** "Open YouTube and search lofi", "search Spider-Man on Chrome": one intent, no model needed. */
+    private fun quickSearch(goal: String): String? {
+        val g = goal.trim().removeSuffix(".")
+        val apps = "youtube|chrome|google|play store|maps|google maps|spotify"
+        val (app, q) = Regex("""(?i)^(?:please\s+)?(?:open\s+)?($apps)\s+(?:and\s+)?(?:search|look up|find)\s+(?:for\s+)?(.+)$""").find(g)
+            ?.let { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
+            ?: Regex("""(?i)^(?:please\s+)?(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+(?:on|in)\s+($apps)$""").find(g)
+                ?.let { it.groupValues[2].lowercase() to it.groupValues[1].trim() }
+            ?: return null
+        val enc = android.net.Uri.encode(q)
+        val intent = when (app) {
+            "youtube" -> Intent(Intent.ACTION_SEARCH).setPackage(EXT_YOUTUBE).putExtra("query", q)
+            "chrome" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$enc")).setPackage("com.android.chrome")
+            "google" -> Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q)
+            "play store" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://search?q=$enc"))
+            "spotify" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("spotify:search:$enc"))
+            else -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$enc"))
+        }
+        val ok = launch(intent) || (app == "youtube" && launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$enc"))))
+        Log.i(TAG, "quick search in $app: ${if (ok) "opened" else "failed"}")
+        return if (ok) "Here's $q on ${app.replaceFirstChar { it.uppercase() }}." else null
+    }
+
+    /** Starts from the Accessibility service when it's on: Android lets it open apps from the background. */
+    private fun launch(i: Intent): Boolean = runCatching {
+        (FridayAgentService.instance ?: context).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    }.getOrElse { Log.w(TAG, "couldn't open: ${it.message?.take(80)}"); false }
+
     private fun openApp(name: String): Boolean {
         val pm = context.packageManager
         val n = name.lowercase().trim()
@@ -266,12 +314,14 @@ class PhoneAgent @Inject constructor(
         val hit = apps.firstOrNull { it.loadLabel(pm).toString().lowercase() == n }
             ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(n) || n.contains(it.loadLabel(pm).toString().lowercase()) }
             ?: return false
-        return runCatching { context.startActivity(pm.getLaunchIntentForPackage(hit.activityInfo.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        return pm.getLaunchIntentForPackage(hit.activityInfo.packageName)?.let { launch(it) } ?: false
     }
 
     companion object {
         private const val TAG = "PhoneAgent"
         private const val MAX_STEPS = 25
+        private const val CALL_MS = 35_000L
+        private const val EXT_YOUTUBE = "com.google.android.youtube"
         /** Screens between "keep going?" check-ins. */
         private const val CHECK_IN = 8
 
