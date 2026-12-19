@@ -158,7 +158,7 @@ fun ModelPickerSheet(onDismiss: () -> Unit, onKeys: (() -> Unit)? = null, vm: Mo
                         RadioButton(chosen, { vm.choose(o); onDismiss() })
                         Column(Modifier.padding(start = 8.dp)) {
                             Text(o.label)
-                            o.id?.takeUnless { it.startsWith(ModelChoice.OFFLINE_PREFIX) }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            o.id?.takeUnless { it.startsWith(ModelChoice.OFFLINE_PREFIX) || it == ModelChoice.AUTO_ID || it == o.label }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }

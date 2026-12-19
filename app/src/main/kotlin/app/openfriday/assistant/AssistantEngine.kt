@@ -911,8 +911,12 @@ class AssistantEngine @Inject constructor(
             agent.mode.value = false
             return Reply("Phone control is off. I'll answer normally again.")
         }
-        if (!agent.mode.value || t.isBlank()) return null
-        return run(Intent.Agent(input.trim()), false)
+        if (t.isBlank()) return null
+        if (agent.mode.value) return run(Intent.Agent(input.trim()), false)
+        // "Scroll down", "go back", "tap the first result": act on the app on screen even outside phone control mode.
+        val cmds = PhoneCommand.parseAll(input)
+        if (cmds != null && agent.serviceOn() && cmds.all { PhoneCommand.onScreen(it) }) return run(Intent.Agent(input.trim()), false)
+        return null
     }
 
     private fun agentSetupReply() = Reply(

@@ -209,7 +209,8 @@ class PhoneAgent @Inject constructor(
             override val label get() = used
             override val ask: suspend (String, String) -> String? = { sys, input ->
                 var answer: String? = null
-                val order = list.sortedBy { d -> d.provider?.let { brain.resting(it) } ?: false }
+                // Resting models last; the one that answered last time first.
+                val order = list.sortedWith(compareBy({ d -> d.provider?.let { brain.resting(it) } ?: false }, { d -> d.provider == null || d.provider != brain.lastGood }))
                 for (d in order) {
                     answer = try {
                         capped(PER_MODEL_MS) { d.ask(sys, input) }.also {
@@ -233,7 +234,11 @@ class PhoneAgent @Inject constructor(
             "(Gemini Nano only works inside Openfriday). Then ask again."
         model[0] = main?.label.orEmpty()
         svc.overlay(Overlay("Working on: $goal", null))
-        quickSearch(goal)?.let { return it }
+        // Plain commands ("scroll down", "tap the first result", "go back") run straight away, with no AI.
+        PhoneCommand.parseAll(goal)?.let { cmds ->
+            Log.i(TAG, "commands: ${cmds.joinToString { it::class.simpleName.orEmpty() }}")
+            return runCommands(cmds, svc, done)
+        }
         var ownScreens = 0
         // "Open Chrome and search…": open the app straight away rather than asking a model to find it.
         Regex("""(?i)^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s+(?:and|then|to)\b.*|,.*)?$""").find(goal.trim())?.groupValues?.get(1)?.let { app ->
@@ -277,6 +282,7 @@ class PhoneAgent @Inject constructor(
                 appendLine(screen.lines.joinToString("\n"))
             }
             svc.overlay(Overlay("Step ${step + 1}: thinking (${driver.label})…", null))
+            if (step == 0) scope.launch { runCatching { voice.speak("Working on it.") } }
             // Small offline models sometimes fail on a long screen: retry with a shorter one, then fall back to Gemini Nano.
             val short = input.lines().take(50).joinToString("\n") { it.take(70) }
             val t0 = System.currentTimeMillis()
@@ -336,15 +342,8 @@ class PhoneAgent @Inject constructor(
         Action(s("action")?.lowercase() ?: return null, o["id"]?.jsonPrimitive?.intOrNull, s("text"), s("app"), s("say"))
     }.getOrNull()
 
-    /** "Open YouTube and search lofi", "search Spider-Man on Chrome": one intent, no model needed. */
-    private fun quickSearch(goal: String): String? {
-        val g = goal.trim().removeSuffix(".")
-        val apps = "youtube|chrome|google|play store|maps|google maps|spotify"
-        val (app, q) = Regex("""(?i)^(?:please\s+)?(?:open\s+)?($apps)\s+(?:and\s+)?(?:search|look up|find)\s+(?:for\s+)?(.+)$""").find(g)
-            ?.let { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
-            ?: Regex("""(?i)^(?:please\s+)?(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+(?:on|in)\s+($apps)$""").find(g)
-                ?.let { it.groupValues[2].lowercase() to it.groupValues[1].trim() }
-            ?: return null
+    /** Searches [q] in a named app with one intent ("open YouTube and search lofi"); no model needed. */
+    private fun appSearch(app: String, q: String): Boolean {
         val enc = android.net.Uri.encode(q)
         val intent = when (app) {
             "youtube" -> Intent(Intent.ACTION_SEARCH).setPackage(EXT_YOUTUBE).putExtra("query", q)
@@ -354,10 +353,116 @@ class PhoneAgent @Inject constructor(
             "spotify" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("spotify:search:$enc"))
             else -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$enc"))
         }
-        val ok = launch(intent) || (app == "youtube" && launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$enc"))))
-        Log.i(TAG, "quick search in $app: ${if (ok) "opened" else "failed"}")
-        return if (ok) "Here's $q on ${app.replaceFirstChar { it.uppercase() }}." else null
+        return launch(intent) || (app == "youtube" && launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$enc"))))
     }
+
+    /** Runs plain commands one after another; returns what to say. Stops at the first one that can't be done. */
+    private suspend fun runCommands(cmds: List<PhoneCommand>, svc: FridayAgentService, done: MutableList<String>): String {
+        var say = "Done."
+        // Let Friday's own sheet close first, so the command lands on the app behind it.
+        if (cmds.first() !is PhoneCommand.OpenApp && cmds.first() !is PhoneCommand.Search) delay(450)
+        for ((i, c) in cmds.withIndex()) {
+            if (i > 0) delay(if (cmds[i - 1] is PhoneCommand.OpenApp || cmds[i - 1] is PhoneCommand.Search) 1500 else 500)
+            val r = runOne(c, svc)
+            Log.i(TAG, "command ${c::class.simpleName}: ${if (r.ok) "ok" else "failed"}")
+            done += r.say
+            if (!r.ok) return r.say
+            say = r.say
+        }
+        return say
+    }
+
+    private data class Ran(val ok: Boolean, val say: String)
+
+    private suspend fun runOne(c: PhoneCommand, svc: FridayAgentService): Ran = when (c) {
+        is PhoneCommand.Scroll -> {
+            repeat(c.times) { i ->
+                if (i > 0) delay(350)
+                when (c.dir) {
+                    PhoneCommand.Dir.DOWN, PhoneCommand.Dir.UP -> svc.scroll(c.dir == PhoneCommand.Dir.DOWN)
+                    else -> svc.swipe(c.dir == PhoneCommand.Dir.LEFT)
+                }
+            }
+            Ran(true, if (c.dir == PhoneCommand.Dir.DOWN || c.dir == PhoneCommand.Dir.UP) "Scrolled ${c.dir.name.lowercase()}." else "Swiped ${c.dir.name.lowercase()}.")
+        }
+        PhoneCommand.Back -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK), "Back.")
+        PhoneCommand.Home -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME), "Home.")
+        PhoneCommand.Recents -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS), "Recent apps.")
+        PhoneCommand.Notifications -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS), "Notifications.")
+        PhoneCommand.QuickSettings -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS), "Quick settings.")
+        PhoneCommand.Screenshot -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT), "Screenshot taken.")
+        PhoneCommand.Enter -> {
+            val f = svc.focusedInput()
+            Ran(f?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true, if (f != null) "Done." else "There's no text box selected.")
+        }
+        PhoneCommand.ReadScreen -> {
+            val screen = svc.snapshot()
+            if (screen == null || screen.hasPin) Ran(false, "I can't read this screen.")
+            else Ran(true, screen.labels.filter { it.length > 2 && !it.startsWith("icon:") }.distinct().take(12).joinToString(". ").ifBlank { "There's nothing to read here." }.take(500))
+        }
+        is PhoneCommand.OpenApp -> if (openApp(c.name)) Ran(true, "Opened ${c.name}.") else Ran(false, "I couldn't find an app called ${c.name}.")
+        is PhoneCommand.Search -> c.app?.let { app ->
+            if (appSearch(app, c.query)) Ran(true, "Here's ${c.query} on ${app.replaceFirstChar { ch -> ch.uppercase() }}.") else Ran(false, "I couldn't open $app.")
+        } ?: searchHere(c.query, svc)
+        is PhoneCommand.Type -> {
+            val box = svc.focusedInput() ?: svc.snapshot()?.nodes?.firstOrNull { it.isEditable && !it.isPassword }
+            when {
+                box == null -> Ran(false, "I can't see a text box here.")
+                box.isPassword -> Ran(false, "I don't type passwords. Please type it yourself.")
+                else -> Ran(setText(box, c.text), "Typed it.")
+            }
+        }
+        is PhoneCommand.Tap -> tapCommand(c, svc)
+    }
+
+    private fun setText(n: AccessibilityNodeInfo, text: String): Boolean {
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    /** Finds the search box of the app on screen (tapping its search button if needed), types [q] and submits. */
+    private suspend fun searchHere(q: String, svc: FridayAgentService): Ran {
+        var screen = svc.snapshot() ?: return Ran(false, "I can't read the screen.")
+        var box = screen.nodes.firstOrNull { it.isEditable && !it.isPassword }
+        if (box == null) {
+            val i = screen.labels.indexOfFirst { Regex("(?i)\\bsearch\\b").containsMatchIn(it) }
+            if (i < 0) return Ran(false, "I can't find a search box here.")
+            svc.tap(screen.nodes[i]); delay(800)
+            screen = svc.snapshot() ?: return Ran(false, "I can't read the screen.")
+            box = svc.focusedInput() ?: screen.nodes.firstOrNull { it.isEditable && !it.isPassword } ?: return Ran(false, "I can't find a search box here.")
+        }
+        if (!setText(box, q)) return Ran(false, "I couldn't type in the search box.")
+        delay(200)
+        box.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        return Ran(true, "Searching for $q.")
+    }
+
+    /** Taps by name ("subscribe") or by position in the list on screen ("the second result"). */
+    private suspend fun tapCommand(c: PhoneCommand.Tap, svc: FridayAgentService): Ran {
+        val screen = svc.snapshot() ?: return Ran(false, "I can't read the screen.")
+        if (screen.hasPin) return Ran(false, "Enter your PIN yourself; I don't tap on PIN screens.")
+        val nth = c.nth
+        val pick: Pair<AccessibilityNodeInfo, String>? = if (nth != null) {
+            val items = svc.listItems(screen)
+            val idx = if (nth < 0) items.lastIndex else nth - 1
+            items.getOrNull(idx)?.let { n -> n to (screen.labels.getOrNull(screen.nodes.indexOf(n)) ?: "item $nth") }
+        } else {
+            val want = norm(c.target.orEmpty())
+            screen.nodes.indices.map { i -> i to norm(screen.labels[i]) }
+                .map { (i, l) -> i to when { l == want -> 4; l.startsWith(want) -> 3; Regex("\\b${Regex.escape(want)}\\b").containsMatchIn(l) -> 2; l.contains(want) -> 1; else -> 0 } }
+                .filter { it.second > 0 }
+                .maxWithOrNull(compareBy<Pair<Int, Int>>({ it.second }, { if (screen.nodes[it.first].isClickable) 1 else 0 }, { -it.first }))
+                ?.let { (i, _) -> screen.nodes[i] to screen.labels[i] }
+        }
+        pick ?: return Ran(false, if (c.nth != null) "I can't see a list to pick from here." else "I can't see \"${c.target}\" on the screen.")
+        val (node, label) = pick
+        if (needsOk(label) && !svc.ask("Tap \"${label.take(60)}\"?", "Allow")) return Ran(false, "Okay, I didn't tap it.")
+        svc.tap(node)
+        return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
+    }
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("^icon: "), "").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
 
     /** Starts from the Accessibility service when it's on: Android lets it open apps from the background. */
     private fun launch(i: Intent): Boolean = runCatching {
@@ -380,7 +485,7 @@ class PhoneAgent @Inject constructor(
         /** A whole step's model call, across every fallback. */
         private const val CALL_MS = 75_000L
         /** One model's turn in the fallback chain. */
-        private const val PER_MODEL_MS = 22_000L
+        private const val PER_MODEL_MS = 15_000L
         private const val EXT_YOUTUBE = "com.google.android.youtube"
         /** Screens between "keep going?" check-ins. */
         private const val CHECK_IN = 8
@@ -484,6 +589,30 @@ class FridayAgentService : AccessibilityService() {
         Screen(root.packageName?.toString().orEmpty(), lines, labels, nodes, pin)
     }
 
+    /** The text box that has the keyboard, if any. */
+    suspend fun focusedInput(): AccessibilityNodeInfo? = withContext(Dispatchers.Main) {
+        runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } }.getOrNull()
+    }
+
+    /**
+     * The rows of the main list on screen, top to bottom: wide, clickable elements inside a scrolling container,
+     * one per row (search results, videos, messages).
+     */
+    suspend fun listItems(screen: Screen): List<AccessibilityNodeInfo> = withContext(Dispatchers.Main) {
+        val width = resources.displayMetrics.widthPixels
+        fun inScroller(n: AccessibilityNodeInfo): Boolean { var p = n.parent; var d = 0; while (p != null && d < 12) { if (p.isScrollable) return true; p = p.parent; d++ }; return false }
+        val rows = screen.nodes.mapIndexedNotNull { i, n ->
+            val r = Rect().also { n.getBoundsInScreen(it) }
+            val label = screen.labels.getOrNull(i).orEmpty()
+            if (n.isClickable && !n.isEditable && r.width() > width * 0.45 && r.height() > 40 && label.isNotBlank() && inScroller(n)) n to r else null
+        }
+        // One element per row, in reading order.
+        rows.sortedBy { it.second.top }.fold(mutableListOf<Pair<AccessibilityNodeInfo, Rect>>()) { acc, cur ->
+            if (acc.none { kotlin.math.abs(it.second.top - cur.second.top) < 24 || it.second.contains(cur.second) || cur.second.contains(it.second) }) acc += cur
+            acc
+        }.map { it.first }
+    }
+
     /** Clicks the node, or its nearest clickable parent, or taps its centre. */
     suspend fun tap(n: AccessibilityNodeInfo) = withContext(Dispatchers.Main) {
         var c: AccessibilityNodeInfo? = n
@@ -498,6 +627,13 @@ class FridayAgentService : AccessibilityService() {
         val x = m.widthPixels / 2f
         val (from, to) = if (down) m.heightPixels * 0.7f to m.heightPixels * 0.3f else m.heightPixels * 0.3f to m.heightPixels * 0.7f
         gesture(Path().apply { moveTo(x, from); lineTo(x, to) }, 350)
+    }
+
+    suspend fun swipe(left: Boolean) = withContext(Dispatchers.Main) {
+        val m = resources.displayMetrics
+        val y = m.heightPixels / 2f
+        val (from, to) = if (left) m.widthPixels * 0.85f to m.widthPixels * 0.15f else m.widthPixels * 0.15f to m.widthPixels * 0.85f
+        gesture(Path().apply { moveTo(from, y); lineTo(to, y) }, 300)
     }
 
     private suspend fun gesture(p: Path, ms: Long) = suspendCoroutine { cont ->

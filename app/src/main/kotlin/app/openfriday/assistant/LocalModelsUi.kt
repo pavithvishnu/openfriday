@@ -108,7 +108,14 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
             "Run on this phone with no internet, so they can use your own data privately. Downloaded from Hugging Face over your connection. Pick one from the model chip in the Friday sheet.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        error?.let { e ->
+            Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Regex("""huggingface\.co/[\w.-]+/[\w.-]+""").find(e)?.value?.let { page ->
+                TextButton(onClick = {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://$page"))) }
+                }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Open the model page") }
+            }
+        }
         vm.local.catalog.forEach { s ->
             val have = s.id in installed
             val p = progress[s.id]

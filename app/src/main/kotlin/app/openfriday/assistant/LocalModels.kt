@@ -78,10 +78,20 @@ class LocalModels @Inject constructor(
 
     /** Starts a system download (survives the app closing; shows in the notification shade). */
     suspend fun download(s: Spec) {
+        // A second tap while it downloads used to delete the half-done file and fail both downloads.
+        if (prefs.getLong("dl_${s.id}", -1) >= 0 || has(s.id)) return
         val target = File(dir, "${s.id}.part")
         target.delete()
         val file = s.file.ifBlank { findFile(s.repo) ?: error("No .litertlm file found in huggingface.co/${s.repo}") }
-        val req = DownloadManager.Request(Uri.parse("https://huggingface.co/${s.repo}/resolve/${s.commit}/$file?download=true"))
+        val url = "https://huggingface.co/${s.repo}/resolve/${s.commit}/$file?download=true"
+        // Gemma models are gated: check access first, so a missing licence shows a clear message, not "unsuccessful".
+        if (s.gated) when (val code = accessCode(url)) {
+            401, 403 -> error(if (!hasToken()) "${s.label} needs a free Hugging Face token. Add it under Hugging Face token below."
+                else "Your Hugging Face account hasn't accepted Google's Gemma licence for ${s.label}. Open huggingface.co/${s.repo}, sign in, tap \"Agree and access repository\", then tap Download again.")
+            404 -> error("${s.label}'s file has moved on Hugging Face. Tell Friday's developer.")
+            else -> android.util.Log.i("LocalModels", "${s.id} access check: $code")
+        }
+        val req = DownloadManager.Request(Uri.parse(url))
             .setTitle("Openfriday: ${s.label}")
             .setDescription("Offline AI model")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -90,6 +100,17 @@ class LocalModels @Inject constructor(
         secrets.secret(TOKEN)?.let { req.addRequestHeader("Authorization", "Bearer $it") }
         prefs.edit().putLong("dl_${s.id}", dm.enqueue(req)).apply()
         progress.value = progress.value + (s.id to 0f)
+    }
+
+    /** HTTP status for the first byte of [url] with the saved token (-1 when offline). */
+    private suspend fun accessCode(url: String): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            secrets.secret(TOKEN)?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            c.setRequestProperty("Range", "bytes=0-0")
+            c.connectTimeout = 15_000; c.readTimeout = 15_000
+            c.responseCode.also { c.disconnect() }
+        }.getOrDefault(-1)
     }
 
     /** Looks up the model file in a Hugging Face repo (the smallest int8/int4 .litertlm, preferring a 4096 context). */
@@ -120,7 +141,7 @@ class LocalModels @Inject constructor(
                     }
                     DownloadManager.STATUS_FAILED -> {
                         val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                        error = if (reason == 401 || reason == 403) "${s.label} needs a Hugging Face token, and Google's Gemma licence accepted on huggingface.co/${s.repo}."
+                        error = if (reason == 401 || reason == 403) "${s.label} needs Google's Gemma licence accepted on huggingface.co/${s.repo} (sign in there, tap \"Agree and access repository\"), then Download again."
                         else "${s.label} didn't download (error $reason)."
                         prefs.edit().remove("dl_${s.id}").apply(); now.remove(s.id)
                     }

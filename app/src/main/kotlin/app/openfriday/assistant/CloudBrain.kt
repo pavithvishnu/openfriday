@@ -110,7 +110,7 @@ class CloudBrain @Inject constructor(
     ): Pair<Result, Provider> {
         var last: Throwable? = null
         for ((p, m) in chain(provider, model)) {
-            try { return run(p, m, system, history, input, tools, call).also { coolUntil.remove(p) } to p }
+            try { return run(p, m, system, history, input, tools, call).also { coolUntil.remove(p); lastGood = p } to p }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Throwable) { last = e; noteFailure(p, e) }
         }
@@ -128,6 +128,8 @@ class CloudBrain @Inject constructor(
     /** Providers that recently ran out of free use or timed out, and until when they rest. */
     private val coolUntil = java.util.concurrent.ConcurrentHashMap<Provider, Long>()
     fun resting(p: Provider) = (coolUntil[p] ?: 0L) > System.currentTimeMillis()
+    /** The provider that answered last; tried first next time. */
+    @Volatile var lastGood: Provider? = null
     /** Usable right now: a key (or home address) and not resting. */
     fun available(p: Provider) = hasKey(p) && !resting(p)
 
@@ -144,7 +146,7 @@ class CloudBrain @Inject constructor(
     }
 
     /** For Auto: the free cloud providers usable now, best first (Claude only when it's the person's choice). */
-    fun autoOrder(): List<Provider> = (Provider.free.filter { available(it) } + listOf(Provider.LOCAL).filter { available(it) })
+    fun autoOrder(): List<Provider> = (Provider.free.filter { available(it) }.sortedBy { if (it == lastGood) 0 else 1 } + listOf(Provider.LOCAL).filter { available(it) })
 
     /** Text cleaner (secrets and the owner's name masked) and the matching restorer for answers. */
     private suspend fun privacy(): Pair<(String) -> String, (String) -> String> {
@@ -426,8 +428,9 @@ class CloudBrain @Inject constructor(
 
     /** A short answer with no tools and no web search: used to translate and draft text the person already chose to send. */
     suspend fun complete(provider: Provider, model: String?, system: String, input: String): String = try {
-        if (provider == Provider.LOCAL) rawComplete(provider, model, system, input)
-        else { val (clean, restore) = privacy(); restore(rawComplete(provider, model, clean(system) + NAME_NOTE, clean(input))) }
+        (if (provider == Provider.LOCAL) rawComplete(provider, model, system, input)
+        else { val (clean, restore) = privacy(); restore(rawComplete(provider, model, clean(system) + NAME_NOTE, clean(input))) })
+            .also { if (it.isNotBlank()) { lastGood = provider; coolUntil.remove(provider) } }
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { noteFailure(provider, e); throw e }
 
     private suspend fun rawComplete(provider: Provider, model: String?, system: String, input: String): String = when (provider) {
