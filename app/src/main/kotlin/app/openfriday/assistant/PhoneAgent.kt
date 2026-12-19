@@ -152,7 +152,7 @@ class PhoneAgent @Inject constructor(
     }
 
     /** One model to drive with: cloud and home models through CloudBrain, offline ones on the phone. */
-    private open class Driver(open val label: String, val private: Boolean, open val ask: suspend (String, String) -> String?)
+    private open class Driver(open val label: String, val private: Boolean, val provider: CloudBrain.Provider? = null, open val ask: suspend (String, String) -> String?)
 
     /**
      * The models that can drive, best first: the chosen cloud model, then any other free cloud model with a key,
@@ -162,7 +162,7 @@ class PhoneAgent @Inject constructor(
     private suspend fun drivers(): Pair<Driver?, Driver?> {
         val p = voice.prefs.first()
         val chosen = CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) }
-        fun remote(pr: CloudBrain.Provider, m: String?) = Driver(pr.label, pr == CloudBrain.Provider.LOCAL) { sys, input -> brain.complete(pr, m, sys, input) }
+        fun remote(pr: CloudBrain.Provider, m: String?) = Driver(pr.label, pr == CloudBrain.Provider.LOCAL, pr) { sys, input -> brain.complete(pr, m, sys, input) }
         val offlineId = (if (p.brain == OnDevice.OFFLINE) p.brainModel else null) ?: local.installedChat().firstOrNull()
         val offline = offlineId?.let { id -> Driver(local.label(id), true) { sys, input -> local.generate(id, "$sys\n\n$input", 0.1f, 200) } }
         val home = if (brain.hasKey(CloudBrain.Provider.LOCAL)) remote(CloudBrain.Provider.LOCAL, if (chosen == CloudBrain.Provider.LOCAL) p.brainModel else null) else null
@@ -179,30 +179,43 @@ class PhoneAgent @Inject constructor(
     @Volatile private var lastError: String? = null
 
     /** One model call with a hard 35 s limit (a stuck network call can't hold the task); the error is kept for the reply. */
-    private suspend fun timed(driver: Driver, input: String): String? = coroutineScope {
+    private suspend fun timed(driver: Driver, input: String): String? {
         lastError = null
-        val call = async(Dispatchers.IO) {
-            try { driver.ask(SYSTEM, input) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                lastError = e.message?.take(160); Log.w(TAG, "${driver.label} failed: ${e.message?.take(160)}"); null
-            }
-        }
-        withTimeoutOrNull(CALL_MS) { call.await() } ?: run {
-            if (call.isActive) { call.cancel(); Log.w(TAG, "${driver.label} gave no answer in ${CALL_MS / 1000} s") }
-            null
+        return try {
+            capped(CALL_MS) { driver.ask(SYSTEM, input) } ?: run { Log.w(TAG, "${driver.label} gave no answer in ${CALL_MS / 1000} s"); null }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            lastError = e.message?.take(160); Log.w(TAG, "${driver.label} failed: ${e.message?.take(160)}"); null
         }
     }
 
-    /** Tries each model in turn when one fails (free limit, no network, empty answer); [Driver.label] names the last one used. */
+    /**
+     * Runs [block] off the task's own coroutine and stops waiting after [ms], even if a blocking network call
+     * underneath doesn't notice the cancel (it finishes, unseen, in the background).
+     */
+    private suspend fun <T> capped(ms: Long, block: suspend () -> T?): T? {
+        val d = scope.async(Dispatchers.IO) { block() }
+        return try { withTimeoutOrNull(ms) { d.await() } } finally { if (d.isActive) d.cancel() }
+    }
+
+    /**
+     * Tries each model in turn when one fails or is slow (free limit, no network, empty answer), skipping ones that
+     * are resting after a recent failure; [Driver.label] names the last one used.
+     */
     private fun chainOf(list: List<Driver>): Driver? {
         if (list.isEmpty()) return null
         if (list.size == 1) return list[0]
         var used = list[0].label
-        return object : Driver(list[0].label, list.all { it.private }, { _, _ -> null }) {
+        return object : Driver(list[0].label, list.all { it.private }, null, { _, _ -> null }) {
             override val label get() = used
             override val ask: suspend (String, String) -> String? = { sys, input ->
                 var answer: String? = null
-                for (d in list) {
-                    answer = try { withTimeoutOrNull(CALL_MS / 2) { d.ask(sys, input) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                val order = list.sortedBy { d -> d.provider?.let { brain.resting(it) } ?: false }
+                for (d in order) {
+                    answer = try {
+                        capped(PER_MODEL_MS) { d.ask(sys, input) }.also {
+                            if (it == null) { Log.w(TAG, "${d.label} gave no answer in ${PER_MODEL_MS / 1000} s"); d.provider?.let { p -> brain.noteFailure(p, java.io.InterruptedIOException("timeout")) } }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         Log.w(TAG, "${d.label} failed: ${e.message?.take(120)}"); null
                     }?.takeIf { it.isNotBlank() }
                     if (answer != null) { used = d.label; break }
@@ -267,7 +280,8 @@ class PhoneAgent @Inject constructor(
             // Small offline models sometimes fail on a long screen: retry with a shorter one, then fall back to Gemini Nano.
             val short = input.lines().take(50).joinToString("\n") { it.take(70) }
             val t0 = System.currentTimeMillis()
-            val raw = timed(driver, input) ?: timed(driver, short)
+            // Only offline models get a second try with a shorter screen; cloud ones already fell back to each other.
+            val raw = timed(driver, input) ?: (if (driver.private) timed(driver, short) else null)
                 ?: return (lastError?.let { "$it " } ?: "${driver.label} didn't answer in time, so I stopped. ") +
                     "Add a second free key (NVIDIA or OpenRouter) in Settings → Connections so I can switch when one is busy."
             val a = parse(raw) ?: run { Log.w(TAG, "step ${step + 1}: reply wasn't an action (${raw.length} chars)"); done += "(the last reply wasn't a valid action)"; return@repeat }
@@ -363,7 +377,10 @@ class PhoneAgent @Inject constructor(
     companion object {
         private const val TAG = "PhoneAgent"
         private const val MAX_STEPS = 25
-        private const val CALL_MS = 35_000L
+        /** A whole step's model call, across every fallback. */
+        private const val CALL_MS = 75_000L
+        /** One model's turn in the fallback chain. */
+        private const val PER_MODEL_MS = 22_000L
         private const val EXT_YOUTUBE = "com.google.android.youtube"
         /** Screens between "keep going?" check-ins. */
         private const val CHECK_IN = 8
