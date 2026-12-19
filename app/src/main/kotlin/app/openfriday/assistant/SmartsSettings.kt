@@ -127,13 +127,6 @@ fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettin
             },
             trailingContent = { Switch(agentOn, { flip(it) }) },
         )
-        if (!oneTap) ListItem(
-            headlineContent = { Text("Make it one tap") },
-            supportingContent = {
-                Text("Android switches phone control off after every update. To let ${prefs.name} switch it on by itself (and back on after updates), " +
-                    "run this once from the PC: adb shell pm grant app.openfriday android.permission.WRITE_SECURE_SETTINGS")
-            },
-        )
         val ctx = androidx.compose.ui.platform.LocalContext.current
         ListItem(
             modifier = Modifier.clickable {
