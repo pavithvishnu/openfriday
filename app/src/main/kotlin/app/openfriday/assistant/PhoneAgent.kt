@@ -70,7 +70,7 @@ class PhoneAgent @Inject constructor(
     private var job: Job? = null
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    init { FridayAgentService.stopRequested = { stop() } }
+    init { FridayAgentService.stopRequested = { mode.value = false; stop() } }
 
     fun serviceOn(): Boolean = FridayAgentService.instance != null
 
@@ -102,10 +102,44 @@ class PhoneAgent @Inject constructor(
             } finally { FridayStatus.stop() }
             Log.i(TAG, "task ended after ${steps.size} steps with ${model[0].ifBlank { "no model" }}: ${result.take(80)}")
             runCatching { log.add(AgentRun(System.currentTimeMillis(), goal, model[0].ifBlank { "no model" }, steps.toList(), result)) }
-            FridayAgentService.instance?.overlay(null)
             running.value = false
-            runCatching { voice.speak(result) }
+            if (!mode.value || result == "Stopped.") {
+                FridayAgentService.instance?.overlay(null)
+                runCatching { voice.speak(result) }
+                return@launch
+            }
+            // Phone control mode: report, then wait on the bar for the next task until it's turned off.
+            runCatching { voice.speakAndWait(result.take(300)) }
+            val next = nextTask(result)
+            if (next == null) {
+                mode.value = false
+                FridayAgentService.instance?.overlay(null)
+                runCatching { voice.speak("Phone control off.") }
+            } else scope.launch { start(next) }
         }
+    }
+
+    /**
+     * Shows the result on the bar with a "Next task" button. Tapping it listens for the next goal; Stop, "that's all",
+     * or five quiet minutes end phone control mode (null).
+     */
+    private suspend fun nextTask(result: String): String? {
+        val svc = FridayAgentService.instance ?: return null
+        repeat(3) {
+            val wants = svc.ask("${result.take(90)}\nTap Next task and say what to do.", "🎤 Next task")
+            if (!wants || !mode.value) return null
+            svc.overlay(Overlay("Listening…", null))
+            val heard = withContext(Dispatchers.Main) {
+                val d = CompletableDeferred<String?>()
+                voice.listen { d.complete(it) }
+                d
+            }.await()?.trim()
+            Log.i(TAG, "next task heard (${heard?.length ?: 0} chars)")
+            if (heard.isNullOrBlank()) return@repeat
+            if (Regex("""(?i)^(?:stop|that'?s all|done|nothing|no|phone control off|turn off phone control|exit|cancel)\b""").containsMatchIn(heard)) return null
+            return heard
+        }
+        return null
     }
 
     /** One model to drive with: cloud and home models through CloudBrain, offline ones on the phone. */
