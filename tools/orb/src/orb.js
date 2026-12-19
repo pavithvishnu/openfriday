@@ -576,9 +576,26 @@ export function createOrb(canvas, opts = {}) {
     }
   }
 
-  function render() { composer.render(); }
+  // Some phones can't render to the half-float targets the glow uses; then draw the scene directly (no bloom).
+  let direct = false;
+  function render() {
+    if (direct) { renderer.setClearColor(BG, 1); renderer.render(scene, camera); }
+    else composer.render();
+  }
+  /** Brightness 0..255 of the centre pixel right after a render (the core is there, so it should be bright). */
+  function centreBrightness() {
+    render();
+    const gl = renderer.getContext(), px = new Uint8Array(4);
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(Math.floor(w / 2), Math.floor(h * (1 - frame.fy)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return Math.max(px[0], px[1], px[2]);
+  }
+  function useDirect() { direct = true; }
+  const info = () => ({ w: renderer.domElement.width, h: renderer.domElement.height, direct,
+    floatTargets: renderer.extensions.has('EXT_color_buffer_float'), halfTargets: renderer.extensions.has('EXT_color_buffer_half_float') });
   return {
-    resize, step, render, adapt, setFrame,
+    resize, step, render, adapt, setFrame, centreBrightness, useDirect, info,
     setState(s) { if (TARGETS[s]) state = s; },
     setLevels(m, o) { micIn = Math.max(0, Math.min(1, m || 0)); outIn = Math.max(0, Math.min(1, o || 0)); },
     get state() { return state; },

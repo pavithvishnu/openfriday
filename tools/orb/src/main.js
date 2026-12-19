@@ -1,8 +1,15 @@
 import { createOrb } from './orb.js';
 const canvas = document.getElementById('c');
 const params = new URLSearchParams(location.search);
-const orb = createOrb(canvas, { particles: +params.get('particles') || 3200 });
-const fit = () => orb.resize(innerWidth, innerHeight);
+const bridge0 = window.Friday;
+const fail = (m) => { try { bridge0 && bridge0.failed(String(m)); } catch (e) {} };
+window.addEventListener('error', (e) => fail((e.message || 'error') + ' @' + (e.lineno || 0)));
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail('webgl context lost'); });
+let orb;
+try { orb = createOrb(canvas, { particles: +params.get('particles') || 3200 }); }
+catch (e) { fail('start: ' + (e && e.message)); throw e; }
+// The view can report 0×0 before layout; fall back to the screen size until it has a real size.
+const fit = () => orb.resize(innerWidth || screen.width || 400, innerHeight || screen.height || 800);
 if (params.get('fy')) orb.setFrame(+params.get('fy'), +params.get('frac') || 1);
 addEventListener('resize', fit); fit();
 window.orb = orb;
@@ -16,11 +23,22 @@ function poll() {
 if (params.get('manual')) {
   window.orbFrame = (dt) => { orb.step(dt); orb.render(); };
 } else {
-  let last = performance.now();
+  let last = performance.now(), frames = 0, lastW = 0, lastH = 0, readySent = false;
   const loop = (now) => {
     const dt = (now - last) / 1000; last = now;
-    poll(); orb.step(dt);
-    const t0 = performance.now(); orb.render(); orb.adapt(dt * 1000);
+    if (innerWidth !== lastW || innerHeight !== lastH) { lastW = innerWidth; lastH = innerHeight; if (lastW > 0 && lastH > 0) fit(); }
+    try {
+      poll(); orb.step(dt); orb.render(); orb.adapt(dt * 1000);
+      frames++;
+      // Self-check: the bright core must show at the centre. If not, retry without the glow pass, then give up.
+      if (frames === 6 || frames === 12) {
+        const b = orb.centreBrightness();
+        console.log('orb check ' + frames + ': centre=' + b + ' ' + JSON.stringify(orb.info()));
+        if (b >= 40) { if (!readySent) { readySent = true; try { bridge0 && bridge0.ready(); } catch (e) {} } }
+        else if (frames === 6) orb.useDirect();
+        else { fail('blank render ' + JSON.stringify(orb.info())); return; }
+      }
+    } catch (e) { fail('frame: ' + (e && e.message)); return; }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
