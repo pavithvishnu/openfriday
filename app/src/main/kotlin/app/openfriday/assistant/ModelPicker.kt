@@ -44,10 +44,13 @@ import javax.inject.Singleton
 @Singleton
 class ModelChoice @Inject constructor(private val voice: Voice, private val brain: CloudBrain, private val local: LocalModels) {
     val onDevice = CloudBrain.ModelOption(null, null, "Gemini Nano (on this phone)")
+    /** Friday picks per request: easy ones on the phone, hard ones on whichever free cloud model is available. */
+    val auto = CloudBrain.ModelOption(null, AUTO_ID, "Auto (picks for each task)")
 
     val label: Flow<String> = voice.prefs.map { p -> labelOf(p) }
 
     fun labelOf(p: VoicePrefs): String {
+        if (p.brain == OnDevice.AUTO) return "Auto"
         if (p.brain == OnDevice.OFFLINE) return p.brainModel?.let { local.label(it) } ?: "On-device"
         val prov = CloudBrain.Provider.of(p.brain) ?: return "On-device"
         if (prov == CloudBrain.Provider.LOCAL) return p.brainModel ?: "Home model"
@@ -61,10 +64,11 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
 
     /** On-device first, then every model each saved key can use. */
     suspend fun options(refresh: Boolean = false): List<CloudBrain.ModelOption> =
-        listOf(onDevice) + local.installedChat().map { CloudBrain.ModelOption(null, "$OFFLINE_PREFIX$it", local.label(it)) } +
+        listOf(auto, onDevice) + local.installedChat().map { CloudBrain.ModelOption(null, "$OFFLINE_PREFIX$it", local.label(it)) } +
             CloudBrain.Provider.entries.filter { brain.hasKey(it) }.flatMap { runCatching { brain.models(it, refresh) }.getOrDefault(emptyList()) }
 
     suspend fun choose(o: CloudBrain.ModelOption) = voice.update {
+        if (o.id == AUTO_ID) { it[VoicePrefs.BRAIN] = OnDevice.AUTO; it.remove(VoicePrefs.BRAIN_MODEL); return@update }
         val offline = o.id?.startsWith(OFFLINE_PREFIX) == true
         when {
             offline -> it[VoicePrefs.BRAIN] = OnDevice.OFFLINE
@@ -77,6 +81,7 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
 
     /** Whether [o] is the model in use. */
     fun isChosen(o: CloudBrain.ModelOption, p: VoicePrefs): Boolean = when {
+        o.id == AUTO_ID -> p.brain == OnDevice.AUTO
         o.id?.startsWith(OFFLINE_PREFIX) == true -> p.brain == OnDevice.OFFLINE && p.brainModel == o.id.removePrefix(OFFLINE_PREFIX)
         o.provider == null -> p.brain == null || (p.brain == OnDevice.OFFLINE && p.brainModel == null)
         else -> p.brain == o.provider.id && (p.brainModel ?: CloudBrain.defaultModel(o.provider)) == o.id
@@ -85,8 +90,9 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
     /** Picks the best match for a spoken name ("claude sonnet", "gemini flash", "on device"). */
     suspend fun chooseByName(name: String): CloudBrain.ModelOption? {
         val n = name.lowercase()
+        if (Regex("""^(?:auto|automatic|automatically|smart|best|any)(?: model| mode| choice)?$""").containsMatchIn(n.trim())) { choose(auto); return auto }
         val words = n.split(Regex("[^a-z0-9.]+")).filter { it.isNotBlank() && it !in setOf("model", "the", "my", "offline", "on", "device", "on-device", "local", "home") }
-        val all = options().filter { it.provider != null || it.id != null }
+        val all = options().filter { (it.provider != null || it.id != null) && it.id != AUTO_ID }
         if (words.isEmpty() || Regex("^(?:on-?device|nano|gemini nano|phone)( model)?$").containsMatchIn(n.trim())) {
             val pick = when {
                 Regex("home|network|server|ollama|lm studio").containsMatchIn(n) -> all.firstOrNull { it.provider == CloudBrain.Provider.LOCAL }
@@ -106,7 +112,7 @@ class ModelChoice @Inject constructor(private val voice: Voice, private val brai
 
     suspend fun current(): String = labelOf(voice.prefs.first())
 
-    companion object { const val OFFLINE_PREFIX = "offline:" }
+    companion object { const val OFFLINE_PREFIX = "offline:"; const val AUTO_ID = "auto" }
 }
 
 @HiltViewModel

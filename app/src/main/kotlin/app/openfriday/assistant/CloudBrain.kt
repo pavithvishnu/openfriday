@@ -110,9 +110,9 @@ class CloudBrain @Inject constructor(
     ): Pair<Result, Provider> {
         var last: Throwable? = null
         for ((p, m) in chain(provider, model)) {
-            try { return run(p, m, system, history, input, tools, call) to p }
+            try { return run(p, m, system, history, input, tools, call).also { coolUntil.remove(p) } to p }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Throwable) { last = e; android.util.Log.w("CloudBrain", "${p.id} failed: ${e.message}") }
+            catch (e: Throwable) { last = e; noteFailure(p, e) }
         }
         throw last ?: IllegalStateException("No AI answered")
     }
@@ -120,8 +120,31 @@ class CloudBrain @Inject constructor(
     /** The order [runWithFallback] tries: the choice first, then free providers with keys, then the home model. */
     fun chain(provider: Provider, model: String?): List<Pair<Provider, String?>> {
         if (provider == Provider.LOCAL) return listOf(provider to model)
-        return listOf(provider to model) + (Provider.free + Provider.LOCAL).filter { it != provider && hasKey(it) }.map { it to null }
+        val all = listOf(provider to model) + (Provider.free + Provider.LOCAL).filter { it != provider && hasKey(it) }.map { it to null }
+        // Providers that just hit their free limit or timed out go to the back for a while.
+        return all.sortedBy { (p, _) -> if (resting(p)) 1 else 0 }
     }
+
+    /** Providers that recently ran out of free use or timed out, and until when they rest. */
+    private val coolUntil = java.util.concurrent.ConcurrentHashMap<Provider, Long>()
+    fun resting(p: Provider) = (coolUntil[p] ?: 0L) > System.currentTimeMillis()
+    /** Usable right now: a key (or home address) and not resting. */
+    fun available(p: Provider) = hasKey(p) && !resting(p)
+
+    /** Remembers a failure: a used-up free limit rests the provider for 15 minutes, a timeout or server error for 3. */
+    fun noteFailure(p: Provider, e: Throwable) {
+        val m = e.message.orEmpty()
+        val mins = when {
+            Regex("(?i)429|free limit|quota|exhausted|rate").containsMatchIn(m) -> 15L
+            e is java.io.InterruptedIOException || Regex("(?i)timeout|timed out|HTTP 5\\d\\d|unavailable|overloaded").containsMatchIn(m) -> 3L
+            else -> 0L
+        }
+        if (mins > 0) coolUntil[p] = System.currentTimeMillis() + mins * 60_000
+        android.util.Log.w("CloudBrain", "${p.id} failed${if (mins > 0) ", resting $mins min" else ""}: ${m.take(140)}")
+    }
+
+    /** For Auto: the free cloud providers usable now, best first (Claude only when it's the person's choice). */
+    fun autoOrder(): List<Provider> = (Provider.free.filter { available(it) } + listOf(Provider.LOCAL).filter { available(it) })
 
     /** Text cleaner (secrets and the owner's name masked) and the matching restorer for answers. */
     private suspend fun privacy(): Pair<(String) -> String, (String) -> String> {
@@ -402,11 +425,10 @@ class CloudBrain @Inject constructor(
     }
 
     /** A short answer with no tools and no web search: used to translate and draft text the person already chose to send. */
-    suspend fun complete(provider: Provider, model: String?, system: String, input: String): String {
-        if (provider == Provider.LOCAL) return rawComplete(provider, model, system, input)
-        val (clean, restore) = privacy()
-        return restore(rawComplete(provider, model, clean(system) + NAME_NOTE, clean(input)))
-    }
+    suspend fun complete(provider: Provider, model: String?, system: String, input: String): String = try {
+        if (provider == Provider.LOCAL) rawComplete(provider, model, system, input)
+        else { val (clean, restore) = privacy(); restore(rawComplete(provider, model, clean(system) + NAME_NOTE, clean(input))) }
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { noteFailure(provider, e); throw e }
 
     private suspend fun rawComplete(provider: Provider, model: String?, system: String, input: String): String = when (provider) {
         Provider.LOCAL, Provider.NVIDIA, Provider.OPENROUTER -> openAi(provider, model, system, emptyList(), input, emptyList()) { _, _ -> "" }.text

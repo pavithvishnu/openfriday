@@ -544,7 +544,10 @@ class AssistantEngine @Inject constructor(
         is Intent.LifeReview -> smarts.weekReview().let { l -> Reply(l.take(5).joinToString(". ") { "${it.label}: ${it.value}" } + ".", route = "life_review") }
         is Intent.SwitchModel -> models.chooseByName(intent.name)?.let { Reply("Switched. ${it.label} will answer from now on.") }
             ?: Reply("I couldn't find that model. Add its key in Settings → Connections, or pick one from the model button at the top.", route = "connections")
-        is Intent.WhichModel -> Reply("Built-in commands run on the phone. Everything else goes to ${models.current()}.")
+        is Intent.WhichModel -> if (voice.prefs.first().brain == OnDevice.AUTO)
+            Reply("I'm on Auto: built-in commands and easy questions run on the phone, and harder ones go to " +
+                (brain.autoOrder().firstOrNull()?.label ?: "the phone, since no cloud model is free right now") + ", switching if one runs out.")
+            else Reply("Built-in commands run on the phone. Everything else goes to ${models.current()}.")
         is Intent.Language -> Reply("Just talk to me in English, Tamil, Hindi or Malayalam. I answer in the language you use.")
         is Intent.Agent -> when {
             !agent.serviceOn() -> if (agent.enable()) {
@@ -774,9 +777,14 @@ class AssistantEngine @Inject constructor(
      * The cloud AI (if the person set one up) with every connected MCP server's tools. Only the question and the
      * recent conversation are sent: no money, health or home data. Null when it's off or fails.
      */
-    private suspend fun cloud(text: String): Reply? {
+    private suspend fun cloud(text: String, force: Boolean = false): Reply? {
         val p = voice.prefs.first()
-        val provider = CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) } ?: return null
+        val auto = p.brain == OnDevice.AUTO
+        // Auto: easy requests stay on the phone when Gemini Nano is ready; hard ones go to the first cloud model free right now.
+        if (auto && !force && onDevice.nanoReady() && TaskRouter.level(text) == TaskRouter.Level.EASY) return null
+        val provider = (if (auto) brain.autoOrder().firstOrNull() else CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) }) ?: return null
+        val model = if (auto) null else p.brainModel
+        android.util.Log.i("AssistantEngine", "answering with ${provider.id}${if (auto) " (auto, ${TaskRouter.level(text)})" else ""}")
         val me = p.name
         val owner = settings.current().userName.ifBlank { "the owner" }
         val tools = runCatching { mcp.allTools() }.getOrDefault(emptyList())
@@ -784,7 +792,7 @@ class AssistantEngine @Inject constructor(
             "that read well aloud, without markdown. Use the tools when they help, and search the web for anything current; if a tool fails, say what went wrong in plain words. " +
             "Today is ${java.time.LocalDate.now()}."
         return runCatching {
-            val (r, _) = brain.runWithFallback(provider, p.brainModel, system, history.toList(), text, tools) { ref, args ->
+            val (r, _) = brain.runWithFallback(provider, model, system, history.toList(), text, tools) { ref, args ->
                 FridayStatus.busy {
                     runCatching { mcp.call(ref, args).let { (out, err) -> if (err) "Error: $out" else out } }
                         .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
@@ -861,7 +869,8 @@ class AssistantEngine @Inject constructor(
         val q = text.lowercase()
         val general = Regex("^(?:who|what|when|where|which|how|why|is|are|was|were|did|does|do|will|can|latest|current|today'?s)\\b").containsMatchIn(q) &&
             !Regex("\\b(?:my|mine|me|i|i'm|spent|spend|budget|portfolio|net worth|sleep|steps|heart|bill|salary)\\b").containsMatchIn(q)
-        if (general && brain.canSearchWeb()) {
+        val auto = voice.prefs.first().brain == OnDevice.AUTO
+        if (general && brain.canSearchWeb() && (!auto || TaskRouter.needsWeb(text) || !onDevice.nanoReady())) {
             runCatching { brain.webSearch(text, voice.prefs.first().brainModel, history.toList()) }.getOrNull()?.let {
                 return Reply(it.text, usedModel = true, links = it.sources)
             }
@@ -883,6 +892,8 @@ class AssistantEngine @Inject constructor(
             """.trimIndent(),
             temperature = 0.3f, maxTokens = 160,
         )
+        // Auto: Gemini Nano couldn't answer, so try a cloud model after all.
+        if (answer == null && auto) cloud(text, force = true)?.let { return it }
         return if (answer != null) Reply(answer, usedModel = true)
         else Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
     }

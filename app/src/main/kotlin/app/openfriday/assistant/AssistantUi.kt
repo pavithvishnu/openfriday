@@ -141,6 +141,12 @@ class AssistantViewModel @Inject constructor(
         viewModelScope.launch {
             val name = settings.current().userName
             val me = voice.prefs.first().name
+            // 0.20.7: Auto model choice becomes the default for anyone still on the plain on-device setting (once).
+            val flags = context.getSharedPreferences("phone_control", Context.MODE_PRIVATE)
+            if (!flags.getBoolean("auto_default_done", false)) {
+                if (voice.prefs.first().brain == null) voice.update { it[VoicePrefs.BRAIN] = OnDevice.AUTO }
+                flags.edit().putBoolean("auto_default_done", true).apply()
+            }
             val saved = restore()
             lines.value = listOf(ChatLine(false, greeting(name, me))) + saved
             nano.check(); nano.warmup()

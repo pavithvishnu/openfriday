@@ -125,8 +125,8 @@ class PhoneAgent @Inject constructor(
         val home = if (brain.hasKey(CloudBrain.Provider.LOCAL)) remote(CloudBrain.Provider.LOCAL, if (chosen == CloudBrain.Provider.LOCAL) p.brainModel else null) else null
         val cloud = buildList {
             if (chosen != null && chosen != CloudBrain.Provider.LOCAL) add(remote(chosen, p.brainModel))
-            CloudBrain.Provider.free.filter { it != chosen && brain.hasKey(it) }.forEach { add(remote(it, null)) }
-        }
+            CloudBrain.Provider.free.filter { it != chosen && brain.hasKey(it) }.sortedBy { brain.resting(it) }.forEach { add(remote(it, null)) }
+        }.sortedBy { d -> CloudBrain.Provider.entries.firstOrNull { it.label == d.label }?.let { brain.resting(it) } ?: false }
         val main = if (chosen == CloudBrain.Provider.LOCAL) listOfNotNull(home, offline) else cloud + listOfNotNull(home, offline)
         val private = listOfNotNull(home, offline)
         Log.i(TAG, "drivers: ${main.joinToString { it.label }.ifBlank { "none" }}; private: ${private.joinToString { it.label }.ifBlank { "none" }}")

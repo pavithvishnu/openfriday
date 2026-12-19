@@ -275,5 +275,11 @@ class OnDevice @Inject constructor(private val nano: GeminiNano, private val loc
         return nano.generate(prompt, temperature, maxTokens)
     }
     suspend fun generateNano(prompt: String, temperature: Float = 0.2f, maxTokens: Int = 256): String? = nano.generate(prompt, temperature, maxTokens)
-    companion object { const val OFFLINE = "offline" }
+    /** Gemini Nano is downloaded and ready on this phone. */
+    fun nanoReady() = nano.state.value == GeminiNano.State.READY
+    companion object {
+        const val OFFLINE = "offline"
+        /** Auto: Friday picks a model for each request, by how hard it is and what's available right now. */
+        const val AUTO = "auto"
+    }
 }
