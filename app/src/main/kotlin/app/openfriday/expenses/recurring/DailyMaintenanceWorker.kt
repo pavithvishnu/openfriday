@@ -30,12 +30,25 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val notifier: Notifier,
+    private val owed: app.openfriday.expenses.ui.MoneyOwed,
+    private val renewals: app.openfriday.life.Renewals,
+    private val reports: app.openfriday.report.MonthlyReports,
+    private val goals: app.openfriday.portfolio.data.GoalTracker,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
+    private val nudges: app.openfriday.portfolio.data.PortfolioNudges,
+    private val bus: app.openfriday.events.EventBus,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         detectRecurring()
         rollForward()
         remind()
+        runCatching { owed.matchCredits() }
+        runCatching { renewals.scanOnce(); renewals.remind() }
+        runCatching { reports.notifyIfDue() }
+        runCatching { goals.checkMilestones() }
+        runCatching { epf.scanOnce() }
+        runCatching { nudges.run() }
         return Result.success()
     }
 
@@ -84,6 +97,9 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         val s = settings.current()
         val now = System.currentTimeMillis()
         val fmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH).withZone(ZoneId.systemDefault())
+        db.bills().dueBetween(now, now + s.billReminderDays * DAY).forEach { b ->
+            bus.publish(app.openfriday.events.FridayEvent.bill(b.id, b.name, b.amountPaise, b.nextDue))
+        }
         db.bills().dueBetween(now, now + s.billReminderDays * DAY).filter { it.remindedForDue != it.nextDue }.forEach { b ->
             val amount = b.amountPaise?.let { if (s.hideAmounts) " (₹•••)" else " (${Money.formatInr(it, false)})" }.orEmpty()
             notifier.post(

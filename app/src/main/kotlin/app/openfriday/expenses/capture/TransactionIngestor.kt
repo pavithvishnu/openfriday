@@ -44,6 +44,11 @@ class TransactionIngestor @Inject constructor(
     private val settings: SettingsRepository,
     private val notifier: Notifier,
     private val watch: app.openfriday.wear.WatchSync,
+    private val renewals: app.openfriday.life.Renewals,
+    private val splits: app.openfriday.life.Splits,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
+    private val review: ReviewQueue,
+    private val bus: app.openfriday.events.EventBus,
 ) {
     private val mutex = Mutex()
 
@@ -53,11 +58,16 @@ class TransactionIngestor @Inject constructor(
         data object Statement : Outcome
         data object Unparsed : Outcome
         data object Skipped : Outcome
+        /** Parsed, but unclear: held in "Payments to check". */
+        data object Held : Outcome
     }
 
     /** [quiet] skips notifications, used when scanning old SMS. */
-    suspend fun onSms(sender: String, body: String, receivedAt: Long, quiet: Boolean = false): Outcome =
-        when (val r = SmsParser.parse(sender, body, receivedAt)) {
+    suspend fun onSms(sender: String, body: String, receivedAt: Long, quiet: Boolean = false): Outcome {
+        runCatching { renewals.onMessage(sender, body, receivedAt, quiet) }
+        // EPFO balance messages update the EPF holding; they are not spending.
+        if (runCatching { epf.onSms(sender, body, receivedAt, quiet) }.getOrDefault(false)) return Outcome.Skipped
+        return when (val r = SmsParser.parse(sender, body, receivedAt)) {
             is SmsParseResult.Transaction -> ingest(r.tx, quiet)
             is SmsParseResult.Statement -> { onStatement(r.statement); Outcome.Statement }
             SmsParseResult.Unrecognized -> {
@@ -70,17 +80,45 @@ class TransactionIngestor @Inject constructor(
             }
             is SmsParseResult.Ignored -> Outcome.Skipped
         }
+    }
+
+    /**
+     * Reads every "Not parsed" message again with the current parser: ones that now parse are added, ones that
+     * aren't banking messages are dropped, and the rest stay for review. Returns (added, removed).
+     */
+    suspend fun reparseUnparsed(): Pair<Int, Int> {
+        var added = 0; var removed = 0
+        for (m in db.unparsed().all()) {
+            if (m.source != "SMS") continue
+            if (runCatching { epf.onSms(m.sender, m.body, m.receivedAt, quiet = true) }.getOrDefault(false)) { db.unparsed().delete(m.id); removed++; continue }
+            when (val r = SmsParser.parse(m.sender, m.body, m.receivedAt)) {
+                is SmsParseResult.Transaction -> { if (ingest(r.tx, quiet = true) is Outcome.Added) added++; db.unparsed().delete(m.id); removed++ }
+                is SmsParseResult.Statement -> { onStatement(r.statement); db.unparsed().delete(m.id); removed++ }
+                is SmsParseResult.Ignored -> { db.unparsed().delete(m.id); removed++ }
+                SmsParseResult.Unrecognized -> Unit
+            }
+        }
+        return added to removed
+    }
 
     suspend fun onNotification(pkg: String, title: String?, text: String?, postedAt: Long): Outcome {
         val tx = NotificationParser.parse(pkg, title, text, postedAt) ?: return Outcome.Skipped
         return ingest(tx, quiet = false)
     }
 
-    suspend fun ingest(p: ParsedTransaction, quiet: Boolean): Outcome {
+    suspend fun ingest(p: ParsedTransaction, quiet: Boolean, checked: Boolean = false): Outcome {
+        if (!checked) {
+            val doubts = app.openfriday.parsing.ParseConfidence.doubts(p)
+            if (doubts.isNotEmpty()) { review.hold(p, doubts); return Outcome.Held }
+        }
         val outcome = mutex.withLock { store(p) }
         if (outcome is Outcome.Added) {
             if (!quiet) afterInsert(outcome.id)
-            runCatching { TodayWidget().updateAll(context) }
+            runCatching {
+                val cat = db.transactions().get(outcome.id)?.categoryId?.let { db.categories().get(it)?.name }
+                bus.publish(app.openfriday.events.FridayEvent.transaction(outcome.id, p.amountPaise, p.direction == Direction.DEBIT, cat, quiet))
+            }
+            app.openfriday.expenses.widget.updateAllWidgets(context)
             runCatching { watch.push() }
         }
         return outcome
@@ -139,6 +177,7 @@ class TransactionIngestor @Inject constructor(
                 upiId = p.upiId,
                 isTransfer = decision.isTransfer,
                 origin = p.origin,
+                note = if (p.autopay) "Autopay" else null,
             ),
         )
         return Outcome.Added(id)
@@ -201,6 +240,7 @@ class TransactionIngestor @Inject constructor(
                 route = "transaction/$id", actionLabel = "Change category", actionRoute = "transaction/$id",
             )
         }
+        if (tx.direction == "CREDIT") runCatching { splits.onCredit(merchantName ?: tx.upiId, tx.amountPaise) }
         if (tx.direction != "DEBIT" || tx.isTransfer || category?.isSpending == false) return
 
         checkBudgets(tx, category?.id, s.hideAmounts)

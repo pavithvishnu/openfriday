@@ -12,7 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.openfriday.ui.theme.OpenfridayTheme
@@ -23,7 +23,7 @@ class HealthPrivacyActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             OpenfridayTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("How Openfriday uses health data", style = MaterialTheme.typography.headlineSmall)
                         Text("Openfriday reads activity, sleep, heart, body and vitals from Health Connect to show daily summaries, trends, your morning brief and your watch tiles.")

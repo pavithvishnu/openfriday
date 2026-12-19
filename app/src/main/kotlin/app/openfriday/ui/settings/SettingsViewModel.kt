@@ -41,6 +41,9 @@ class SettingsViewModel @Inject constructor(
     fun notificationAccessGranted(): Boolean =
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
+    fun setUserName(v: String) = viewModelScope.launch { repo.setUserName(v) }
+    fun setThemeMode(v: app.openfriday.core.settings.ThemeMode) = viewModelScope.launch { repo.setThemeMode(v) }
+    fun setDynamicColour(v: Boolean) = viewModelScope.launch { repo.setDynamicColour(v) }
     fun setAppLock(v: Boolean) = viewModelScope.launch { repo.setAppLock(v); if (!v) lock.unlock() }
     fun setLockTimeout(s: Int) = viewModelScope.launch { repo.setLockTimeout(s) }
     fun setHideAmounts(v: Boolean) = viewModelScope.launch { repo.setHideAmounts(v) }

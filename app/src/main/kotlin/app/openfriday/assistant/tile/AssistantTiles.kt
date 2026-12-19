@@ -30,7 +30,16 @@ private fun TileService.open(route: String) {
 
 /** Opens the assistant and starts listening. */
 class AskTileService : TileService() {
-    override fun onClick() { super.onClick(); open("assistant?voice=1") }
+    override fun onClick() {
+        super.onClick()
+        val intent = Intent(this, app.openfriday.assistant.AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 77, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
+    }
 }
 
 /** Runs the first favourite SmartThings scene (or the only scene). */
@@ -66,4 +75,40 @@ class SceneTileService : TileService() {
     private fun Tile.subtitleCompat(text: String) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) subtitle = text }
 
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
+}
+
+/** Hides or shows all amounts (₹•••) in one tap from Quick Settings. */
+@AndroidEntryPoint
+class HideAmountsTileService : TileService() {
+    @Inject lateinit var settings: app.openfriday.core.settings.SettingsRepository
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private fun show(hidden: Boolean) {
+        qsTile?.apply {
+            state = if (hidden) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            label = if (hidden) "Amounts hidden" else "Amounts shown"
+            updateTile()
+        }
+    }
+
+    override fun onStartListening() {
+        super.onStartListening()
+        scope.launch { show(settings.current().hideAmounts) }
+    }
+
+    override fun onClick() {
+        super.onClick()
+        scope.launch {
+            val now = !settings.current().hideAmounts
+            settings.setHideAmounts(now)
+            show(now)
+        }
+    }
+
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+}
+
+/** Opens a new reminder. */
+class ReminderTileService : TileService() {
+    override fun onClick() { super.onClick(); open("add_reminder") }
 }

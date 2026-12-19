@@ -56,6 +56,7 @@ class HealthRepository @Inject constructor(
     private val source: HealthConnectSource,
     private val dao: HealthDao,
     private val prefs: HealthPrefs,
+    private val bus: app.openfriday.events.EventBus,
 ) {
     private val mutex = Mutex()
     private val zone get() = ZoneId.systemDefault()
@@ -85,6 +86,9 @@ class HealthRepository @Inject constructor(
             val from = today.minusDays(days.toLong() - 1)
             val dailies = source.dailies(from, today)
             dailies.forEach { dao.upsertDaily(it) }
+            // Last night's sleep as an event (only the last two days, so the first 90-day sync doesn't flood it).
+            dailies.filter { it.sleepMin != null && it.date >= today.minusDays(1).toString() }
+                .forEach { d -> bus.publish(app.openfriday.events.FridayEvent.sleep(d.date, d.sleepMin ?: 0)) }
             val workouts = source.workouts(from, today)
             dao.upsertWorkouts(workouts)
             prefs.markSynced(days)

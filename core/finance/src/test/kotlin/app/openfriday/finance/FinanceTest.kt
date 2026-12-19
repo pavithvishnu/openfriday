@@ -241,4 +241,38 @@ class PriceFeedsTest {
         assertTrue(s.missed) // November done, December 5 has passed by more than 5 days without a purchase... last is Oct 5
         assertNotNull(s.nextDate)
     }
+
+    @Test fun goldFundsCountAsGold() {
+        assertEquals(mapOf(Bucket.GOLD to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "SBI Gold Direct Plan Growth"))
+        assertEquals(mapOf(Bucket.GOLD to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "LIC MF Gold ETF FoF Direct Growth"))
+        assertEquals(0.5, BucketSplit.of(AssetClass.MUTUAL_FUND, "HDFC Balanced Advantage Fund Direct Growth")[Bucket.DEBT])
+        assertEquals(mapOf(Bucket.EQUITY to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "ICICI Prudential Nifty200 Value 30 Index Fund"))
+        assertEquals(mapOf(Bucket.DEBT to 1.0), BucketSplit.of(AssetClass.MUTUAL_FUND, "Parag Parikh Liquid Fund"))
+        assertEquals(mapOf(Bucket.EQUITY to 1.0), BucketSplit.of(AssetClass.STOCK, "Gold Plus Glass"))
+    }
+
+    @Test fun yahooSearchPicksUsListing() {
+        val body = """{"quotes":[{"symbol":"APC.F","quoteType":"EQUITY"},{"symbol":"AAPL","quoteType":"EQUITY"},{"symbol":"AAPL.MX","quoteType":"EQUITY"}]}"""
+        assertEquals("AAPL", PriceFeeds.parseYahooSearchUs(body))
+        assertEquals("BRK-B", PriceFeeds.parseYahooSearchUs("""{"quotes":[{"symbol":"BRK-B","quoteType":"EQUITY"}]}"""))
+        assertNull(PriceFeeds.parseYahooSearchUs("""{"quotes":[]}"""))
+    }
+
+    @Test fun indmoneyUsDollarReport() {
+        val csv = "Holdings Details\nAs Of Date,2026-12-15\n" +
+            "Symbol,Name,Quantity,($) Cost Price,($) Invested Value,($) Market Price,($) Market Value,($) Unrealized Returns,Broker\n" +
+            "AAPL,Apple,0.09113241,273.558,24.93,332.67,30.317,5.387,INDMONEY GLOBAL\n" +
+            "Disclaimer:-"
+        val r = HoldingsImport.parseCsv(csv).single()
+        assertEquals("USD", r.currency)
+        assertEquals("AAPL", r.symbol)
+        assertEquals(24_93L, r.investedPaise)
+        assertEquals(30_32L, r.currentValuePaise)
+        assertEquals(273.558, r.avgPrice!!, 1e-9)
+    }
+
+    @Test fun rupeeReportStaysInr() {
+        val csv = "Stock Name,ISIN,Quantity,Average buy price,Buy value\nReliance Industries,INE002A01018,10,1200.50,12005"
+        assertEquals("INR", HoldingsImport.parseCsv(csv).single().currency)
+    }
 }

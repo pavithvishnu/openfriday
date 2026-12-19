@@ -27,6 +27,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var settingsRepo: SettingsRepository
     @Inject lateinit var voice: app.openfriday.assistant.Voice
     @Inject lateinit var wakeModel: app.openfriday.assistant.WakeModel
+    @Inject lateinit var cameras: app.openfriday.home.camera.Cameras
 
     /** A screen to open, from a notification, the widget or the quick settings tile. */
     private val pendingRoute = MutableStateFlow<String?>(null)
@@ -44,7 +45,7 @@ class MainActivity : FragmentActivity() {
                 if (s?.blockScreenshots != false) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            OpenfridayTheme {
+            OpenfridayTheme(mode = s?.themeMode ?: app.openfriday.core.settings.ThemeMode.SYSTEM, dynamic = s?.dynamicColour ?: true) {
                 CompositionLocalProvider(LocalHideAmounts provides (s?.hideAmounts ?: false)) {
                     when {
                         s == null -> Unit
@@ -62,6 +63,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { cameras.syncService() }
         // The wake word can only start its microphone while the app is visible (also after a reboot).
         lifecycleScope.launch {
             if (voice.prefs.first().wakeWord && wakeModel.isReady() && app.openfriday.assistant.WakeWordService.hasMic(this@MainActivity)) {
@@ -78,6 +80,7 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         when {
             intent?.action == ACTION_ADD_EXPENSE -> pendingRoute.value = "add"
+            intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_VOICE_COMMAND -> pendingRoute.value = "assistant?voice=1"
             intent?.getStringExtra(EXTRA_ROUTE) != null -> pendingRoute.value = intent.getStringExtra(EXTRA_ROUTE)
         }
     }

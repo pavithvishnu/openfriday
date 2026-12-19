@@ -176,6 +176,41 @@ object Capabilities {
     fun listValue(status: Map<String, String>, key: String): List<String> =
         status[key]?.removePrefix("[")?.removeSuffix("]")?.split(',')?.map { it.trim().trim('"') }?.filter { it.isNotBlank() }.orEmpty()
 
+    fun swing(mode: String) = StCommand("fanOscillationMode", "setFanOscillationMode", listOf(JsonPrimitive(mode)))
+    fun acOptionalMode(mode: String) = StCommand("custom.airConditionerOptionalMode", "setAcOptionalMode", listOf(JsonPrimitive(mode)))
+
+    /** Samsung ACs list capabilities their model lacks (for example swing) in custom.disabledCapabilities. */
+    fun enabledCaps(caps: List<String>, status: Map<String, String>): List<String> {
+        val off = listValue(status, "custom.disabledCapabilities.disabledCapabilities").toSet()
+        return if (off.isEmpty()) caps else caps.filterNot { it in off }
+    }
+
+    fun swingLabel(mode: String): String = when (mode) {
+        "fixed" -> "Off"
+        "vertical" -> "Up and down"
+        "horizontal" -> "Left and right"
+        "all" -> "All directions"
+        "indirect" -> "Indirect"
+        "direct" -> "Direct"
+        "fixedCenter" -> "Fixed centre"
+        "fixedLeft" -> "Fixed left"
+        "fixedRight" -> "Fixed right"
+        "far" -> "Far"
+        else -> words(mode)
+    }
+
+    fun optionalModeLabel(mode: String): String = when (mode) {
+        "off" -> "Off"
+        "windFree" -> "WindFree"
+        "windFreeSleep" -> "WindFree sleep"
+        "speed" -> "Turbo"
+        else -> words(mode)
+    }
+
+    /** "windFreeSleep" -> "Wind free sleep". */
+    private fun words(camel: String): String =
+        camel.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").lowercase().replaceFirstChar(Char::uppercase)
+
     fun fanSpeed(speed: Int) = StCommand("fanSpeed", "setFanSpeed", listOf(JsonPrimitive(speed)))
     fun lock() = StCommand("lock", "lock")
     fun unlock() = StCommand("lock", "unlock")

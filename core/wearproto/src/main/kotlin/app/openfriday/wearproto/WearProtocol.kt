@@ -20,6 +20,8 @@ object WearPaths {
     /** Message from the watch: a question for the assistant (UTF-8); the phone answers on [ANSWER]. */
     const val ASK = "/openfriday/ask"
     const val ANSWER = "/openfriday/answer"
+    /** Message from the watch: habit id (UTF-8) to tick or untick for today. */
+    const val HABIT_TOGGLE = "/openfriday/habit/toggle"
     const val KEY_JSON = "json"
 }
 
@@ -31,6 +33,9 @@ data class WatchDevice(val id: String, val name: String, val on: Boolean?, val s
 
 @Serializable
 data class WatchScene(val id: String, val name: String)
+
+@Serializable
+data class WatchHabit(val id: Long, val name: String, val streak: Int, val doneToday: Boolean, val dueToday: Boolean = true)
 
 @Serializable
 data class WatchSummary(
@@ -53,6 +58,9 @@ data class WatchSummary(
     val categories: List<WatchCategory> = emptyList(),
     val devices: List<WatchDevice> = emptyList(),
     val scenes: List<WatchScene> = emptyList(),
+    /** Short lines for the next day: events, reminders and renewals, soonest first. */
+    val upNext: List<String> = emptyList(),
+    val habits: List<WatchHabit> = emptyList(),
 ) {
     val budgetLeftPaise: Long? get() = monthBudgetPaise?.let { it - monthSpentPaise }
 }

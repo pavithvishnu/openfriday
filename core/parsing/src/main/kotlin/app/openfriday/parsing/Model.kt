@@ -11,7 +11,7 @@ enum class Bank(val displayName: String) {
 
 enum class InstrumentType { BANK_ACCOUNT, CREDIT_CARD, DEBIT_CARD, WALLET, UPI_APP }
 
-enum class CaptureSource { SMS, NOTIFICATION, MANUAL, RECEIPT, IMPORT }
+enum class CaptureSource { SMS, NOTIFICATION, MANUAL, RECEIPT, IMPORT, EMAIL }
 
 /** Fields pulled out of one bank SMS or payment notification. Raw text is never kept here. */
 data class ParsedTransaction(
@@ -32,6 +32,8 @@ data class ParsedTransaction(
     val origin: String,
     /** True when the message itself says this is a self transfer. */
     val selfTransferHint: Boolean = false,
+    /** True for UPI AutoPay, NACH/ACH, e-mandate and standing instruction debits. */
+    val autopay: Boolean = false,
 )
 
 /** A credit card statement or bill reminder SMS. */

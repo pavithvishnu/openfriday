@@ -64,6 +64,9 @@ interface TransactionDao {
     @Query("$ROW_SELECT WHERE t.occurredAt BETWEEN :from AND :to ORDER BY t.occurredAt DESC")
     fun observeRows(from: Long, to: Long): Flow<List<TransactionRow>>
 
+    @Query("$ROW_SELECT WHERE t.occurredAt BETWEEN :from AND :to ORDER BY t.occurredAt DESC")
+    suspend fun rows(from: Long, to: Long): List<TransactionRow>
+
     @Query("$ROW_SELECT ORDER BY t.occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionRow>>
 
@@ -97,6 +100,12 @@ interface TransactionDao {
            WHERE $SPEND_FILTER AND t.occurredAt BETWEEN :from AND :to"""
     )
     suspend fun spent(from: Long, to: Long): Long
+
+    @Query(
+        """SELECT COALESCE(SUM($SIGNED_AMOUNT), 0) FROM `transaction` t LEFT JOIN category c ON c.id = t.categoryId
+           WHERE $SPEND_FILTER AND t.accountId = :accountId AND t.occurredAt BETWEEN :from AND :to"""
+    )
+    suspend fun spentOnAccount(accountId: Long, from: Long, to: Long): Long
 
     @Query(
         """SELECT COALESCE(SUM($SIGNED_AMOUNT), 0) FROM `transaction` t LEFT JOIN category c ON c.id = t.categoryId
@@ -235,6 +244,7 @@ interface UnparsedDao {
     @Query("SELECT * FROM unparsed_message ORDER BY receivedAt DESC") fun observeAll(): Flow<List<UnparsedMessageEntity>>
     @Query("SELECT COUNT(*) FROM unparsed_message") fun observeCount(): Flow<Int>
     @Query("DELETE FROM unparsed_message WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM unparsed_message") suspend fun all(): List<UnparsedMessageEntity>
 }
 
 @Dao

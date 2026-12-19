@@ -32,20 +32,38 @@ data class ValuedHolding(
     val value: HoldingValue,
     val price: Double?,
     val priceDate: String?,
-)
+) {
+    /** Where the value comes from and how fresh it is ("AMFI NAV · yesterday"). */
+    val source: app.openfriday.finance.ValueSource.Info get() = app.openfriday.finance.ValueSource.of(
+        assetClass, priceDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }, holding.manualPrice1e4 != null,
+        holding.manualValueDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            ?: java.time.Instant.ofEpochMilli(holding.updatedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate(),
+        epfFromSms = holding.platform == "EPFO",
+    )
+}
 
 data class ValuedLiability(val liability: LiabilityEntity, val outstandingPaise: Long)
 
 data class PortfolioState(
     val holdings: List<ValuedHolding>,
     val liabilities: List<ValuedLiability>,
+    /** Latest bank and wallet balances (from SMS and email alerts). Cards are left out: their "balance" is a limit, not money. */
+    val cashPaise: Long = 0,
 ) {
+    /** Investments only (the portfolio value). */
     val assetsPaise get() = holdings.sumOf { it.value.valuePaise }
     val liabilitiesPaise get() = liabilities.sumOf { it.outstandingPaise }
-    val netWorthPaise get() = assetsPaise - liabilitiesPaise
+    /** Got chose (2026-12-17) that net worth counts bank balances too: investments + bank and wallets − loans. */
+    val netWorthPaise get() = assetsPaise + cashPaise - liabilitiesPaise
     val investedPaise get() = holdings.sumOf { it.value.investedPaise }
     val dayChangePaise get() = holdings.sumOf { it.value.dayChangePaise ?: 0L }
-    val byBucket: Map<Bucket, Long> get() = holdings.groupBy { it.assetClass.bucket }.mapValues { (_, v) -> v.sumOf { it.value.valuePaise } }
+    val byBucket: Map<Bucket, Long> get() {
+        val m = mutableMapOf<Bucket, Double>()
+        holdings.forEach { h ->
+            app.openfriday.finance.BucketSplit.of(h.assetClass, h.holding.name).forEach { (b, share) -> m[b] = (m[b] ?: 0.0) + h.value.valuePaise * share }
+        }
+        return m.mapValues { it.value.toLong() }
+    }
     val byClass: Map<AssetClass, Long> get() = holdings.groupBy { it.assetClass }.mapValues { (_, v) -> v.sumOf { it.value.valuePaise } }
 }
 
@@ -62,13 +80,16 @@ class PortfolioRepository @Inject constructor(private val db: AppDatabase) {
     private val dao = db.portfolio()
 
     fun observeState(): Flow<PortfolioState> =
-        combine(dao.observeHoldings(), dao.observePrices(), dao.observeLiabilities()) { holdings, prices, liabilities ->
-            build(holdings, prices, liabilities)
+        combine(dao.observeHoldings(), dao.observePrices(), dao.observeLiabilities(), db.accounts().observeAll()) { holdings, prices, liabilities, accounts ->
+            build(holdings, prices, liabilities, accounts)
         }
 
-    suspend fun state(): PortfolioState = build(dao.allHoldings().filter { !it.closed }, dao.allPrices(), dao.allLiabilities())
+    suspend fun state(): PortfolioState = build(dao.allHoldings().filter { !it.closed }, dao.allPrices(), dao.allLiabilities(), db.accounts().all())
 
-    private fun build(holdings: List<HoldingEntity>, prices: List<PriceEntity>, liabilities: List<LiabilityEntity>): PortfolioState {
+    private fun cash(accounts: List<app.openfriday.core.db.AccountEntity>) =
+        accounts.filter { it.type == "BANK" || it.type == "WALLET" }.sumOf { it.balancePaise ?: 0L }
+
+    private fun build(holdings: List<HoldingEntity>, prices: List<PriceEntity>, liabilities: List<LiabilityEntity>, accounts: List<app.openfriday.core.db.AccountEntity>): PortfolioState {
         val today = LocalDate.now()
         val byKey = prices.groupBy { it.symbolOrIsin }.mapValues { (_, v) -> v.sortedByDescending { it.date } }
         val valued = holdings.map { h ->
@@ -91,7 +112,7 @@ class PortfolioRepository @Inject constructor(private val db: AppDatabase) {
             )
             ValuedLiability(l, out)
         }
-        return PortfolioState(valued, libs)
+        return PortfolioState(valued, libs, cash(accounts))
     }
 
     /** Overall XIRR from every investment transaction plus today's value. */
@@ -139,7 +160,7 @@ class PortfolioRepository @Inject constructor(private val db: AppDatabase) {
     suspend fun snapshotNetWorth() {
         val s = state()
         val json = Json.encodeToString(s.byClass.mapKeys { it.key.name })
-        dao.upsertSnapshot(NetWorthSnapshotEntity(LocalDate.now().toString(), s.assetsPaise, s.liabilitiesPaise, json))
+        dao.upsertSnapshot(NetWorthSnapshotEntity(LocalDate.now().toString(), s.assetsPaise + s.cashPaise, s.liabilitiesPaise, json))
     }
 
     // ---- edits ----

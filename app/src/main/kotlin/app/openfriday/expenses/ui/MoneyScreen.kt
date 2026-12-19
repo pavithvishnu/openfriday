@@ -19,13 +19,27 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import app.openfriday.ui.common.GlossyExtendedFab as ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +91,8 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
     val rows by vm.rows.collectAsState()
     val budget by vm.overallBudget.collectAsState()
     val unparsed by vm.unparsedCount.collectAsState()
+    val toCheck = vm.toCheck.collectAsState().value.size
+    val insights by vm.insights.collectAsState()
     var menu by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -83,14 +100,21 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
             TopAppBar(
                 title = { Text("Money") },
                 actions = {
-                    IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
-                    BadgedBox(badge = { if (unparsed > 0) Badge { Text("$unparsed") } }) {
+                    // Add sits in the top bar (Samsung Health style) so nothing floats over the lists.
+                    IconButton(onClick = { nav.navigate("add") }) { Icon(Icons.Filled.Add, "Add expense") }
+                    val hidden = app.openfriday.ui.common.LocalHideAmounts.current
+                    IconButton(onClick = vm::toggleHide) {
+                        Icon(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) "Show amounts" else "Hide amounts")
+                    }
+                    BadgedBox(badge = { if (unparsed + toCheck > 0) Badge(Modifier.offset(x = (-10).dp, y = 8.dp)) { Text("${unparsed + toCheck}") } }, modifier = Modifier.padding(end = 6.dp)) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         listOf(
-                            "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Accounts" to "accounts",
+                            "Search" to "search",
+                            "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Split expenses" to "splits", "Subscriptions" to "subscriptions", "This month's payments" to "due_month", "Money owed to you" to "owed", "Credit cards" to "cards", "Scan a bill" to "scan_receipt", "Accounts" to "accounts",
                             "Categories and rules" to "categories",
+                            (if (toCheck > 0) "Payments to check ($toCheck)" else "Payments to check") to "review_queue",
                             (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
                             "Settings" to "settings",
                         ).forEach { (label, route) ->
@@ -100,11 +124,8 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                 },
             )
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { nav.navigate("add") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
-        },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp + app.openfriday.ui.common.LocalBarInset.current)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = vm::previousMonth) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
@@ -119,11 +140,33 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
             }
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionCard("Spent") {
-                        Text(money(spent), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                        budget?.let { BudgetBar("Monthly budget", spent, it) }
-                        Spacer(Modifier.height(8.dp))
-                        DailyBars(month, byDay)
+                    app.openfriday.ui.common.Tile(Modifier.fillMaxWidth(), title = "Spent", color = app.openfriday.ui.common.TileColors.Blue) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                app.openfriday.ui.common.TileValue(money(spent), budget?.let { b ->
+                                    if (b >= spent) "${money(b - spent)} left of ${money(b)}" else "${money(spent - b)} over budget"
+                                })
+                            }
+                            budget?.let { b ->
+                                val f = spent.toFloat() / b.coerceAtLeast(1)
+                                app.openfriday.ui.common.Ring(f, if (f > 1f) Color(0xFFFFB4A9) else Color.White, Modifier.size(84.dp), stroke = 10.dp) {
+                                    Text("${(f * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        DailyBars(month, byDay, Color.White, divider = false)
+                    }
+                    MoneyShortcuts(nav)
+                    if (insights.isNotEmpty()) app.openfriday.ui.common.Tile(Modifier.fillMaxWidth(), title = "Insights", color = app.openfriday.ui.common.TileColors.Teal,
+                        art = Icons.Outlined.Insights) {
+                        insights.forEach { i ->
+                            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                                Text(if (i.up) "▲" else "▼", Modifier.padding(end = 8.dp, top = 1.dp), style = MaterialTheme.typography.labelMedium)
+                                Text(if (app.openfriday.ui.common.LocalHideAmounts.current) i.text.replace(Regex("₹[\\d,]+"), "₹•••") else i.text,
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                     }
                     if (byCategory.isNotEmpty()) SectionCard("By category", onClick = { nav.navigate("budgets") }) {
                         CategoryBreakdown(byCategory)
@@ -182,11 +225,11 @@ fun CategoryBreakdown(items: List<CategoryTotal>) {
 }
 
 @Composable
-fun DailyBars(month: YearMonth, days: List<DayTotal>) {
+fun DailyBars(month: YearMonth, days: List<DayTotal>, color: Color = MaterialTheme.colorScheme.primary, divider: Boolean = true) {
     val byDate = days.associate { it.day to it.totalPaise }
     val values = (1..month.lengthOfMonth()).map { byDate[month.atDay(it).toString()] ?: 0L }
     val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1)
-    val bar = MaterialTheme.colorScheme.primary
+    val bar = color
     val today = LocalDate.now(TimeRange.zone)
     Box(Modifier.fillMaxWidth().height(72.dp)) {
         Canvas(Modifier.fillMaxSize()) {
@@ -203,5 +246,34 @@ fun DailyBars(month: YearMonth, days: List<DayTotal>) {
             }
         }
     }
-    HorizontalDivider()
+    if (divider) HorizontalDivider()
+}
+
+@Composable
+private fun MoneyShortcuts(nav: NavController) {
+    val items = listOf(
+        Triple("Bills", Icons.Outlined.Receipt, app.openfriday.ui.common.TileColors.Orange) to "bills",
+        Triple("Budgets", Icons.Outlined.PieChart, app.openfriday.ui.common.TileColors.Gold) to "budgets",
+        Triple("Cards", Icons.Outlined.CreditCard, app.openfriday.ui.common.TileColors.Indigo) to "cards",
+        Triple("Subs", Icons.Outlined.Autorenew, app.openfriday.ui.common.TileColors.Pink) to "subscriptions",
+        Triple("Owed", Icons.Outlined.Group, app.openfriday.ui.common.TileColors.Green) to "owed",
+        Triple("Due", Icons.Outlined.CalendarMonth, app.openfriday.ui.common.TileColors.Teal) to "due_month",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { items.chunked(3).forEach { rowItems ->
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        rowItems.forEach { (t, route) ->
+            val (label, icon, c) = t
+            androidx.compose.material3.Surface(onClick = { nav.navigate(route) }, modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(22.dp), color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
+                Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(22.dp), tint = Color.White)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(label, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+    } }
 }

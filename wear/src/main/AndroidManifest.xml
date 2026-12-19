@@ -75,6 +75,42 @@
         </service>
 
         <service
+            android:name=".FridayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_add_expense"
+            android:label="@string/tile_friday"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/ic_launcher_foreground" />
+        </service>
+
+        <service
+            android:name=".HealthTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_add_expense"
+            android:label="@string/tile_health"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/ic_launcher_foreground" />
+        </service>
+
+        <service
+            android:name=".UpNextTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_add_expense"
+            android:label="@string/tile_upnext"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/ic_launcher_foreground" />
+        </service>
+
+        <service
             android:name=".BudgetComplicationService"
             android:exported="true"
             android:icon="@drawable/ic_add_expense"
@@ -105,6 +141,19 @@
             android:exported="true"
             android:icon="@drawable/ic_add_expense"
             android:label="@string/comp_spent"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+
+        <service
+            android:name=".AskComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_add_expense"
+            android:label="@string/comp_ask"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />

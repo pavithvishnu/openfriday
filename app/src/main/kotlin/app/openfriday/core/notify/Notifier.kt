@@ -27,12 +27,49 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
         UNUSUAL("unusual", "Unusual spending", NotificationManager.IMPORTANCE_HIGH),
         BRIEF("brief", "Morning brief", NotificationManager.IMPORTANCE_DEFAULT),
         BACKUP("backup", "Backup", NotificationManager.IMPORTANCE_LOW),
-        REMINDERS("reminders", "Medicine and habit reminders", NotificationManager.IMPORTANCE_HIGH),
+        REMINDERS("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH),
+        ROUTINES("routines", "Home routines", NotificationManager.IMPORTANCE_LOW),
+        CAMERA("camera", "Camera motion", NotificationManager.IMPORTANCE_HIGH),
     }
 
     fun createChannels() {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannels(Channel.entries.map { NotificationChannel(it.id, it.title, it.importance) })
+        nm.createNotificationChannels(Channel.entries.map { build(it) })
+    }
+
+    private fun build(c: Channel): NotificationChannel = NotificationChannel(channelId(context, c), c.title, c.importance).apply {
+        val p = prefs(context)
+        if (p.getBoolean("custom_${c.id}", false)) {
+            val uri = p.getString("sound_${c.id}", null)?.let(android.net.Uri::parse)
+            setSound(uri, android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        }
+    }
+
+    /** The sound picked for this channel: null = phone default, "" = silent. */
+    fun soundOf(c: Channel): String? = prefs(context).let { p -> if (p.getBoolean("custom_${c.id}", false)) p.getString("sound_${c.id}", null) ?: "" else null }
+
+    /**
+     * Android fixes a channel's sound when it is created, so a new sound means a new channel id:
+     * the old channel is deleted and a fresh one made with the sound (null uri = silent).
+     */
+    fun setSound(c: Channel, uri: android.net.Uri?, useDefault: Boolean = false) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val p = prefs(context)
+        nm.deleteNotificationChannel(channelId(context, c))
+        p.edit().putString("id_${c.id}", "${c.id}_${System.currentTimeMillis() % 1_000_000}")
+            .putBoolean("custom_${c.id}", !useDefault)
+            .putString("sound_${c.id}", uri?.toString()).apply()
+        nm.createNotificationChannel(build(c))
+    }
+
+    fun test(c: Channel) = post(c, 9_990_000 + c.ordinal, "Test: ${c.title}", "This is how ${c.title.lowercase()} will sound.")
+
+    companion object {
+        private fun prefs(context: Context) = context.getSharedPreferences("notification_sounds", Context.MODE_PRIVATE)
+        /** The live channel id for [c]; changes each time its sound is changed. */
+        fun channelId(context: Context, c: Channel): String = prefs(context).getString("id_${c.id}", null) ?: c.id
     }
 
     private fun openIntent(route: String?, requestCode: Int): PendingIntent {
@@ -54,8 +91,8 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
         bigText: String? = null,
     ) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val builder = NotificationCompat.Builder(context, channel.id)
-            .setSmallIcon(R.drawable.ic_add_expense)
+        val builder = NotificationCompat.Builder(context, channelId(context, channel))
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText ?: text))

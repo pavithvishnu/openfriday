@@ -40,14 +40,14 @@ class HomeViewModel @Inject constructor(
         val r = runCatching { repo.sync() }
         busy.value = false
         r.onSuccess { n -> connected.value = true; message.value = "Connected: $n devices."; runCatching { watch.push() } }
-            .onFailure { connected.value = repo.hasToken(); message.value = errorText(it) }
+            .onFailure { connected.value = repo.hasToken(); syncError(it) }
     }
 
     fun disconnect() = viewModelScope.launch { repo.setToken(null); connected.value = false }
 
     fun sync() = viewModelScope.launch {
         busy.value = true
-        runCatching { repo.sync() }.onFailure { message.value = errorText(it) }.onSuccess { runCatching { watch.push() } }
+        runCatching { repo.sync() }.onFailure { syncError(it) }.onSuccess { runCatching { watch.push() } }
         busy.value = false
     }
 
@@ -57,7 +57,7 @@ class HomeViewModel @Inject constructor(
         polling = viewModelScope.launch {
             if (repo.lastSync() == null || devices.value.isEmpty()) runCatching { repo.sync() }
             while (isActive) {
-                runCatching { repo.refreshStatus(devices.value.map { it.id }) }.onFailure { if (it is SmartThingsAuthException) { message.value = errorText(it); return@launch } }
+                runCatching { repo.refreshStatus(devices.value.map { it.id }) }.onFailure { if (it is SmartThingsAuthException) return@launch }
                 delay(20_000)
             }
         }
@@ -83,6 +83,9 @@ class HomeViewModel @Inject constructor(
     fun status(d: DeviceEntity) = repo.status(d)
     fun kind(d: DeviceEntity): DeviceKind = repo.kind(d)
     fun caps(d: DeviceEntity) = repo.capabilities(d)
+
+    /** Background syncs: the token card at the top already explains a refused token, so no pop-up for that. */
+    private fun syncError(t: Throwable) { if (t !is SmartThingsAuthException) message.value = errorText(t) }
 
     private fun errorText(t: Throwable) = when (t) {
         is SmartThingsAuthException -> "SmartThings didn't accept the token. Personal tokens expire after 24 hours: create a new one."

@@ -22,7 +22,7 @@ private const val WHITE = 0xFFFFFFFF.toInt()
 private const val GREY = 0xFFB0BEC5.toInt()
 private const val GREEN = 0xFF81C784.toInt()
 private const val RED = 0xFFE57373.toInt()
-private const val ACCENT = 0xFF80DEEA.toInt()
+private const val ACCENT = 0xFF5AC8FA.toInt()
 
 private fun text(t: String, size: Float, color: Int = WHITE, bold: Boolean = false): LayoutElementBuilders.LayoutElement =
     LayoutElementBuilders.Text.Builder()
@@ -152,7 +152,7 @@ class HomeTileService : SummaryTileService() {
     }
 
     private fun chip(label: String, on: Boolean, click: ModifiersBuilders.Modifiers, wide: Boolean = false): LayoutElementBuilders.LayoutElement {
-        val bg = if (on) ACCENT else 0xFF303030.toInt()
+        val bg = if (on) ACCENT else 0xFF1A2D4A.toInt()
         val mods = ModifiersBuilders.Modifiers.Builder()
             .setClickable(click.clickable!!)
             .setBackground(
@@ -170,5 +170,68 @@ class HomeTileService : SummaryTileService() {
             .setModifiers(mods)
             .addContent(text(label, 12f, if (on) 0xFF000000.toInt() else WHITE, bold = true))
             .build()
+    }
+}
+
+private fun button(label: String, color: Int, click: ModifiersBuilders.Modifiers, width: Float, height: Float = 44f, textColor: Int = 0xFF000000.toInt()): LayoutElementBuilders.LayoutElement =
+    LayoutElementBuilders.Box.Builder()
+        .setWidth(dp(width)).setHeight(dp(height))
+        .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+        .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+        .setModifiers(
+            ModifiersBuilders.Modifiers.Builder()
+                .setClickable(click.clickable!!)
+                .setBackground(
+                    ModifiersBuilders.Background.Builder().setColor(argb(color))
+                        .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(height / 2)).build()).build(),
+                ).build(),
+        )
+        .addContent(text(label, 14f, textColor, bold = true))
+        .build()
+
+private const val GOLD = 0xFF3D7BFF.toInt()
+
+/** One tap to talk to Friday, one to log an expense. */
+class FridayTileService : SummaryTileService() {
+    override fun layout(s: WatchSummary?): LayoutElementBuilders.LayoutElement =
+        centred(
+            ModifiersBuilders.Modifiers.Builder().build(),
+            text("Friday", 13f, GREY),
+            spacer(6f),
+            button("Ask Friday", GOLD, openApp(packageName, "ask"), 120f, 52f, WHITE),
+            spacer(8f),
+            button("+ Expense", 0xFF1A2D4A.toInt(), openApp(packageName, "add"), 120f, 40f, WHITE),
+            spacer(6f),
+            text(s?.let { "Today ${compactRupees(it.spentTodayPaise, it.hideAmounts)}" } ?: "", 12f, GREY),
+        )
+}
+
+/** Steps against the goal, last night's sleep and resting heart rate. */
+class HealthTileService : SummaryTileService() {
+    override fun layout(s: WatchSummary?): LayoutElementBuilders.LayoutElement {
+        val open = openApp(packageName, "home")
+        if (s == null) return centred(open, text("Health", 16f, bold = true), text("Open the phone app to sync", 12f, GREY))
+        val pct = s.steps?.let { (it * 100 / s.stepsGoal.coerceAtLeast(1)).coerceAtMost(999) }
+        return centred(
+            open,
+            text("Steps", 12f, GREY),
+            text(s.steps?.let { "%,d".format(it) } ?: "–", 28f, bold = true),
+            text(pct?.let { "$it% of %,d".format(s.stepsGoal) } ?: "No data yet", 12f, if ((pct ?: 0) >= 100) GREEN else ACCENT),
+            spacer(8f),
+            text("Sleep " + (s.sleepMinutes?.let { "${it / 60}h ${it % 60}m" } ?: "–"), 14f),
+            text("Resting HR " + (s.restingHr?.let { "$it bpm" } ?: "–"), 14f, RED),
+        )
+    }
+}
+
+/** Next events, reminders and renewals from the phone. */
+class UpNextTileService : SummaryTileService() {
+    override fun layout(s: WatchSummary?): LayoutElementBuilders.LayoutElement {
+        val open = openApp(packageName, "ask")
+        val items = s?.upNext.orEmpty()
+        if (items.isEmpty()) return centred(open, text("Up next", 13f, GREY), spacer(4f), text("Nothing in the next day", 14f), spacer(8f), text("Tap to ask Friday", 12f, ACCENT))
+        val lines = mutableListOf(text("Up next", 13f, GREY), spacer(4f))
+        items.take(4).forEachIndexed { i, t -> lines += text(t.take(24), if (i == 0) 15f else 13f, if (i == 0) WHITE else GREY, bold = i == 0); lines += spacer(3f) }
+        return centred(open, *lines.toTypedArray())
     }
 }

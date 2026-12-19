@@ -18,7 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -26,19 +26,19 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.FilterChip
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassButton as OutlinedButton
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
+import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
@@ -74,7 +74,7 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
 
     var amount by rememberSaveable { mutableStateOf(if (vm.prefillAmount > 0) (vm.prefillAmount / 100.0).toString().removeSuffix(".0") else "") }
     var direction by rememberSaveable { mutableStateOf("DEBIT") }
-    var merchant by rememberSaveable { mutableStateOf("") }
+    var merchant by rememberSaveable { mutableStateOf(vm.prefillMerchant ?: "") }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var at by rememberSaveable { mutableLongStateOf(if (vm.prefillAt > 0) vm.prefillAt else System.currentTimeMillis()) }
     var note by rememberSaveable { mutableStateOf(vm.prefillNote ?: "") }
@@ -86,6 +86,7 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
     var showDate by rememberSaveable { mutableStateOf(false) }
     var showTime by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var splitting by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(loaded) {
         val l = loaded ?: return@LaunchedEffect
@@ -113,7 +114,10 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
             TopAppBar(
                 title = { Text(if (isEdit) "Transaction" else "Add expense") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { if (isEdit) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") } },
+                actions = {
+                    if (isEdit && loaded?.tx?.direction == "DEBIT") TextButton(onClick = { splitting = true }) { Text("Split") }
+                    if (isEdit) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") }
+                },
             )
         },
     ) { padding ->
@@ -212,6 +216,11 @@ fun TransactionEditScreen(id: Long, onDone: () -> Unit, vm: TransactionEditViewM
             dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } },
             text = { TimePicker(state) },
         )
+    }
+    if (splitting) {
+        loaded?.let { l ->
+            app.openfriday.life.SplitDialog(onDismiss = { splitting = false }, totalPaise = l.tx.amountPaise, note = l.merchantName, transactionId = l.tx.id)
+        }
     }
     if (confirmDelete) {
         AlertDialog(

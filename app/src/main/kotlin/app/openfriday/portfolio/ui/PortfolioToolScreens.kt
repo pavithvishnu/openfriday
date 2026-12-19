@@ -24,20 +24,20 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import app.openfriday.ui.common.GlossyFilterChip as FilterChip
+import app.openfriday.ui.common.GlossyFab as FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -105,7 +105,16 @@ fun ImportScreen(nav: NavController, vm: ImportViewModel = hiltViewModel()) {
                 )
             }
             SectionCard("Groww, INDmoney or any broker: holdings file") {
-                Text("Download the holdings report as Excel or CSV from the app or website, then pick it here. Columns are matched by name (name, ISIN or symbol, quantity, average price).")
+                Text("Download the holdings report as Excel or CSV from the app or website, then pick it here. Columns are matched by name (name, ISIN or symbol, quantity, average price).\n\nFor tax: pick the realised P&L / capital gains report too (Groww: Reports → Stocks/Mutual funds → Capital gains; INDmoney: Reports → P&L). Its buy and sell dates fill in the Tax screen.")
+            }
+            SectionCard("PF (EPF): passbook PDF or EPFO SMS") {
+                Text("Friday reads EPFO's monthly credit and yearly interest SMS on its own and keeps one EPF holding per PF account up to date.")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "For the full balance now, download the member passbook from passbook.epfindia.gov.in (sign in with your UAN, pick the member ID, " +
+                        "Download Passbook) and pick the PDF here. Do it once per member ID if you have an old and a new employer.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
             }
             Button(
                 onClick = { pick.launch(arrayOf("application/pdf", "text/csv", "text/comma-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*")) },
@@ -150,7 +159,7 @@ fun GoalsScreen(nav: NavController, vm: GoalsViewModel = hiltViewModel()) {
         if (goals.isEmpty()) {
             EmptyState("Add a goal such as Emergency fund or House, then link holdings to it from each holding's page.", Modifier.padding(pad))
         } else {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(goals, key = { it.id }) { g ->
                     val linked = state.holdings.filter { it.holding.goalId == g.id }
                     val have = linked.sumOf { it.value.valuePaise }
@@ -160,14 +169,19 @@ fun GoalsScreen(nav: NavController, vm: GoalsViewModel = hiltViewModel()) {
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(progress = { frac.toFloat() }, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(6.dp))
+                        val pace = app.openfriday.portfolio.data.GoalTracker.pace(g, have, LocalDate.now())
                         val sub = buildString {
                             append("${linked.size} holding${if (linked.size == 1) "" else "s"} linked")
-                            g.targetDate?.let { d ->
-                                val months = java.time.temporal.ChronoUnit.MONTHS.between(LocalDate.now(), LocalDate.parse(d)).coerceAtLeast(1)
-                                val gap = g.targetPaise - have
-                                if (gap > 0) append(" · about ${money(gap / months)} a month needed until $d (before returns)")
-                                else append(" · reached")
+                            if (have >= g.targetPaise) append(" · reached")
+                            else if (g.targetDate != null) {
+                                append(" · ${pace.monthsLeft} months left")
+                                pace.monthlyWithReturnPaise?.let { append("\nSIP about ${money(it)} a month at 10% returns (${money(pace.monthlyNoReturnPaise ?: 0)} without)") }
                             }
+                        }
+                        pace.aheadPaise?.takeIf { have < g.targetPaise }?.let { a ->
+                            Text(if (a >= 0) "On track, ${money(a)} ahead" else "${money(-a)} behind where you'd want to be",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (a >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                         }
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -216,7 +230,7 @@ fun TaxScreen(nav: NavController, vm: TaxViewModel = hiltViewModel()) {
     val fy by vm.fy.collectAsState()
 
     ToolScaffold("Capital gains and tax", nav) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     IconButton(onClick = { vm.setFy(fy - 1) }) { Icon(Icons.Outlined.ChevronLeft, "Previous year") }
@@ -283,9 +297,9 @@ fun TaxScreen(nav: NavController, vm: TaxViewModel = hiltViewModel()) {
 
 @Composable
 private fun TaxLine(label: String, paise: Long, bold: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, Modifier.weight(1f), fontWeight = if (bold) FontWeight.SemiBold else null)
-        Text(money(paise), fontWeight = if (bold) FontWeight.SemiBold else null)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), fontWeight = if (bold) FontWeight.SemiBold else null)
+        Text(money(paise), fontWeight = if (bold) FontWeight.SemiBold else null, maxLines = 1, softWrap = false)
     }
 }
 
@@ -309,7 +323,7 @@ fun AlertsScreen(nav: NavController, vm: AlertsViewModel = hiltViewModel()) {
         if (alerts.isEmpty()) {
             EmptyState("Get a notification when Nifty drops 2% in a day, or gold goes below a price. Checked at each price refresh.", Modifier.padding(pad))
         } else {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp)) {
                 items(alerts, key = { it.id }) { a ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -346,7 +360,7 @@ fun AlertsScreen(nav: NavController, vm: AlertsViewModel = hiltViewModel()) {
                     Text("When it", style = MaterialTheme.typography.labelLarge)
                     alertKinds.forEach { (k, l) ->
                         Row(Modifier.fillMaxWidth().clickable { kind = k }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.RadioButton(kind == k, { kind = k })
+                            app.openfriday.ui.common.GlossyRadio(kind == k, { kind = k })
                             Text(l)
                         }
                     }
@@ -382,7 +396,7 @@ fun LoansScreen(nav: NavController, vm: LiabilitiesViewModel = hiltViewModel()) 
         if (state.liabilities.isEmpty()) {
             EmptyState("Add a home, car or personal loan to see what you owe and your true net worth.", Modifier.padding(pad))
         } else {
-            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     SectionCard("Total outstanding") { Text(money(state.liabilitiesPaise), style = MaterialTheme.typography.headlineSmall) }
                 }

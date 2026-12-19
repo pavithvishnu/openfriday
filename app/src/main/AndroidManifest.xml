@@ -2,15 +2,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- "What's this?": read the latest screenshot, only when asked. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Only granted by hand over adb (pm grant): lets Friday switch phone control on itself and back on after updates. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- Health Connect (phase 4) -->
@@ -36,11 +49,23 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- Voice assistant (phase 5); speech is recognised on the phone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <!-- "Open WhatsApp": Friday looks up launchable apps by name. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -50,6 +75,7 @@
     </queries>
 
     <application
+        android:networkSecurityConfig="@xml/network_security_config"
         android:name=".OpenfridayApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -61,6 +87,14 @@
         android:theme="@style/Theme.Openfriday"
         tools:targetApi="36">
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="app.openfriday.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
@@ -70,6 +104,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="app.openfriday.action.ADD_EXPENSE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -128,6 +163,27 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".assistant.tile.HideAmountsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_assistant"
+            android:label="@string/tile_hide"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".assistant.tile.ReminderTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_assistant"
+            android:label="@string/tile_reminder"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".expenses.widget.TodayWidgetReceiver"
             android:exported="true"
@@ -138,6 +194,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".expenses.widget.BalanceWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_balance">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/balance_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".expenses.widget.RemindersWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_reminders">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/reminders_widget_info" />
         </receiver>
 
         <receiver
@@ -160,6 +240,71 @@
                 tools:node="remove" />
         </provider>
         <!-- Health Connect shows this when Got taps the privacy policy link on the permission screen. -->
+        <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
+        <!-- Quick assistant over other apps. Digital assistant gesture (swipe from a bottom corner or hold Home). -->
+        <receiver android:name=".assistant.PackageReplacedReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <service
+            android:name=".assistant.FridayAgentService"
+            android:exported="false"
+            android:label="Openfriday: Friday uses apps for you"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/friday_agent" />
+        </service>
+        <activity
+            android:name=".assistant.ShareToFridayActivity"
+            android:exported="true"
+            android:label="Ask Friday"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".assistant.AssistActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.openfriday.assist"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Openfriday.Assist"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".assistant.OAuthRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="app.openfriday" android:host="oauth" android:path="/callback" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".health.ui.HealthPrivacyActivity"
             android:exported="true"
@@ -180,8 +325,31 @@
         </activity-alias>
 
         <receiver
+            android:name=".life.TaskReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".life.RoutineTriggerReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".health.reminders.ReminderReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".health.reminders.WaterReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".health.ui.BedtimeReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".life.JournalPromptReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".life.PlaceReceiver"
+            android:exported="false" />
+        <service
+            android:name=".home.camera.CameraMotionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Listens for "Friday" offline while the wake word is on. -->
         <service

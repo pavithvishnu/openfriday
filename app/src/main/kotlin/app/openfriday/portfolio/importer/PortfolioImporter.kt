@@ -31,6 +31,7 @@ import javax.inject.Singleton
 class PortfolioImporter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: AppDatabase,
+    private val epf: app.openfriday.portfolio.data.EpfSync,
 ) {
     private val dao = db.portfolio()
 
@@ -51,9 +52,17 @@ class PortfolioImporter @Inject constructor(
         val isPdf = type == "application/pdf" || bytes.take(4).toByteArray().decodeToString() == "%PDF"
         val isZip = bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
         when {
-            isPdf -> importCas(pdfText(bytes, password))
-            isZip -> importRows(HoldingsImport.parseXlsx(bytes))
-            else -> importRows(HoldingsImport.parseCsv(bytes.decodeToString()))
+            isPdf -> pdfText(bytes, password).let { text ->
+                if (app.openfriday.parsing.EpfParser.looksLikePassbook(text)) {
+                    val line = epf.importPassbook(text) ?: "This looks like an EPF passbook, but no member ID or balance could be read."
+                    Summary(0, if (line.startsWith("EPF")) 1 else 0, 0, listOf(line))
+                } else importCas(text)
+            }
+            // A realised P&L / capital gains report has buy and sell dates; anything else is a holdings report.
+            isZip -> app.openfriday.finance.GainsImport.parseSheets(app.openfriday.finance.Xlsx.allSheets(bytes)).takeIf { it.isNotEmpty() }?.let { importGains(it) }
+                ?: importRows(HoldingsImport.parseXlsx(bytes))
+            else -> app.openfriday.finance.GainsImport.parseCsv(bytes.decodeToString()).takeIf { it.isNotEmpty() }?.let { importGains(it) }
+                ?: importRows(HoldingsImport.parseCsv(bytes.decodeToString()))
         }
     }
 
@@ -120,6 +129,44 @@ class PortfolioImporter @Inject constructor(
         Summary(added, updated, txCount, notes)
     }
 
+    /**
+     * Imports a broker's realised gains report as matched buy and sell trades, so the Tax screen can count them.
+     * Holdings' current units are not touched. Funds that already have CAS history are skipped to avoid counting twice.
+     */
+    suspend fun importGains(rows: List<app.openfriday.finance.GainsImport.Row>): Summary = db.withTransaction {
+        val existingTxns = dao.allTxns()
+        val casHoldings = existingTxns.filter { it.source == "CAS" }.map { it.holdingId }.toSet()
+        val seen = existingTxns.filter { it.source == "PNL" }.map { "${it.holdingId}|${it.type}|${it.date}|${kotlin.math.abs(it.units)}" }.toMutableSet()
+        var added = 0; var trades = 0; var skipped = 0
+        for (r in rows) {
+            val cls = when {
+                r.isFund && isDebt(r.name) -> AssetClass.DEBT_FUND
+                r.isFund -> AssetClass.MUTUAL_FUND
+                r.isin?.startsWith("IN") == false -> AssetClass.US_STOCK
+                else -> AssetClass.STOCK
+            }
+            var h = r.isin?.let { dao.byIsin(it, null) } ?: dao.byName(r.name, cls.name)
+            if (h != null && h.id in casHoldings) { skipped++; continue }
+            if (h == null) {
+                val id = dao.insertHolding(HoldingEntity(assetClass = cls.name, name = r.name, isin = r.isin, units = 0.0, platform = "Import", closed = true))
+                h = HoldingEntity(id = id, assetClass = cls.name, name = r.name)
+                added++
+            }
+            val buyKey = "${h.id}|BUY|${r.buyDate}|${r.quantity}"
+            val sellKey = "${h.id}|SELL|${r.sellDate}|${r.quantity}"
+            if (buyKey in seen && sellKey in seen) continue
+            seen += buyKey; seen += sellKey
+            dao.insertTxn(InvestmentTxnEntity(holdingId = h.id, type = "BUY", units = r.quantity, price1e4 = Math.round(r.buyPrice * PRICE_SCALE),
+                amountPaise = Math.round(r.quantity * r.buyPrice * 100), date = r.buyDate.toString(), source = "PNL"))
+            dao.insertTxn(InvestmentTxnEntity(holdingId = h.id, type = "SELL", units = -r.quantity, price1e4 = Math.round(r.sellPrice * PRICE_SCALE),
+                amountPaise = Math.round(r.quantity * r.sellPrice * 100), date = r.sellDate.toString(), source = "PNL"))
+            trades++
+        }
+        val notes = mutableListOf("Read as a capital gains report: $trades sales added. See Invest → Tax.")
+        if (skipped > 0) notes += "$skipped rows skipped: those funds already have full history from your CAS."
+        Summary(added, 0, trades * 2, notes)
+    }
+
     suspend fun importRows(rows: List<HoldingsImport.Row>): Summary {
         if (rows.isEmpty()) return Summary(0, 0, 0, listOf("No holdings found. Export your holdings from Groww or INDmoney as Excel or CSV."))
         val navs = if (rows.any { it.kind == HoldingsImport.Kind.MUTUAL_FUND && it.isin == null }) {
@@ -127,11 +174,19 @@ class PortfolioImporter @Inject constructor(
         } else emptyList()
         var added = 0; var updated = 0
         val notes = mutableListOf<String>()
+        // Dollar reports: convert to rupees at today's rate. Live prices replace the file's price on the next refresh.
+        val usdInr = if (rows.any { it.currency == "USD" }) {
+            runCatching { PriceFeeds.parseYahooChart(fetch(PriceFeeds.yahooChartUrl(PriceFeeds.fxSymbol("USD"))))?.price }.getOrNull()
+                ?: FALLBACK_USD_INR.also { notes += "Couldn't get today's dollar rate, so ₹$it per $ was used until prices refresh." }
+        } else 1.0
         db.withTransaction {
             for (row in rows) {
                 val isMf = row.kind == HoldingsImport.Kind.MUTUAL_FUND
                 val isin = row.isin ?: if (isMf) matchScheme(row.name, navs) else null
+                val isUsd = row.currency == "USD"
+                val fx = if (isUsd) usdInr else 1.0
                 val cls = when {
+                    isUsd -> AssetClass.US_STOCK
                     isMf && isDebt(row.name) -> AssetClass.DEBT_FUND
                     isMf -> AssetClass.MUTUAL_FUND
                     isin?.startsWith("INF") == true -> AssetClass.ETF
@@ -139,14 +194,18 @@ class PortfolioImporter @Inject constructor(
                     isin != null && !isin.startsWith("IN") -> AssetClass.US_STOCK
                     else -> AssetClass.STOCK
                 }
-                val invested = row.investedPaise ?: row.avgPrice?.let { Math.round(it * row.quantity * 100) } ?: row.currentValuePaise ?: 0L
+                val invested = Math.round((row.investedPaise ?: row.avgPrice?.let { Math.round(it * row.quantity * 100) } ?: row.currentValuePaise ?: 0L) * fx)
+                // Earlier versions saved dollar rows as Indian stocks ("AAPL.NS"): pick those up and fix them.
                 val existing = isin?.let { dao.byIsin(it, row.folio) } ?: dao.byName(row.name, cls.name)
-                val cv = row.currentValuePaise
+                    ?: if (isUsd) dao.byName(row.name, AssetClass.STOCK.name) else null
+                val cv = row.currentValuePaise?.let { Math.round(it * fx) }
                 val manualPrice = if (isin == null && cv != null) Math.round(cv / 100.0 / row.quantity * PRICE_SCALE) else null
-                val h = (existing ?: HoldingEntity(assetClass = cls.name, name = row.name, platform = "Import"))
+                val fixUs = isUsd && existing != null && existing.assetClass != cls.name
+                val h = (existing ?: HoldingEntity(assetClass = cls.name, name = row.name, platform = if (isUsd) "INDmoney US" else "Import"))
                     .copy(
+                        assetClass = cls.name,
                         isin = isin ?: existing?.isin,
-                        symbol = existing?.symbol ?: row.symbol?.let { if (cls == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
+                        symbol = existing?.symbol?.takeUnless { fixUs } ?: row.symbol?.let { if (cls == AssetClass.US_STOCK) PriceFeeds.usSymbol(it) else if (it.contains('.')) it else "$it.NS" } ?: if (isMf) isin else null,
                         units = row.quantity, investedPaise = invested,
                         avgCost1e4 = Math.round(invested / 100.0 / row.quantity * PRICE_SCALE),
                         folioOrDemat = row.folio ?: existing?.folioOrDemat,
@@ -177,6 +236,8 @@ class PortfolioImporter @Inject constructor(
         "liquid|overnight|money market|gilt|bond|debt|duration|corporate|banking (&|and) psu|credit risk|floater|treasury|income fund|ultra short|low duration|short term|medium term|dynamic bond",
         RegexOption.IGNORE_CASE,
     ).containsMatchIn(name)
+
+    private companion object { const val FALLBACK_USD_INR = 90.0 }
 
     private fun fetch(url: String): String = OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
 }

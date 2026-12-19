@@ -156,3 +156,14 @@ once from alphacephei.com). Say "Friday", wait for the beep, then ask. The answe
 notification. Android only lets the microphone start while the app is on screen, so after a restart open Openfriday
 once to resume listening. Allow unrestricted battery use so Samsung doesn't stop it.
 Settings > Assistant voice picks the speech engine (Samsung or Google), the voice, speed and pitch.
+
+### Natural voice
+
+Settings > Assistant voice > "Natural voice" downloads the Kokoro neural voice model (about 100 MB, from the
+sherpa-onnx GitHub releases) and speaks on the phone with sherpa-onnx; 11 voices (American and British).
+The sherpa-onnx AAR comes from its GitHub release through an Ivy repository in settings.gradle.kts.
+
+### Digital assistant instead of the wake word
+
+Settings > Assistant > "Open Friday without an always-on mic" opens Android's default apps; pick Openfriday as the
+Digital assistant app, then swipe up from a bottom corner (or hold Home) to talk.

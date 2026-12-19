@@ -25,6 +25,7 @@ junit = "4.13.2"
 pdfbox = "2.0.27.0"
 healthConnect = "1.1.0"
 playServicesWearable = "20.0.1"
+playServicesLocation = "21.3.0"
 wearTiles = "1.6.2"
 protolayout = "1.4.2"
 wearCompose = "1.6.2"
@@ -32,6 +33,8 @@ complications = "1.3.0"
 concurrentFutures = "1.3.0"
 mlkitGenai = "1.0.0"
 vosk = "0.3.75"
+sherpaOnnx = "1.13.8"
+commonsCompress = "1.27.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -64,6 +67,7 @@ datastore-preferences = { module = "androidx.datastore:datastore-preferences", v
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
+anthropic-java = { module = "com.anthropic:anthropic-java", version = "3.22.0" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
@@ -72,6 +76,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
 health-connect = { module = "androidx.health.connect:connect-client", version.ref = "healthConnect" }
 play-services-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playServicesWearable" }
+play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 wear-tiles = { module = "androidx.wear.tiles:tiles", version.ref = "wearTiles" }
 wear-protolayout = { module = "androidx.wear.protolayout:protolayout", version.ref = "protolayout" }
 wear-protolayout-expression = { module = "androidx.wear.protolayout:protolayout-expression", version.ref = "protolayout" }
@@ -82,7 +87,19 @@ wear-compose-navigation = { module = "androidx.wear.compose:compose-navigation",
 wear-complications-source = { module = "androidx.wear.watchface:watchface-complications-data-source-ktx", version.ref = "complications" }
 concurrent-futures = { module = "androidx.concurrent:concurrent-futures-ktx", version.ref = "concurrentFutures" }
 mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitGenai" }
+mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
+mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
+litertlm = { module = "com.google.ai.edge.litertlm:litertlm-android", version = "0.21.0" }
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version = "1.10.1" }
+media3-rtsp = { module = "androidx.media3:media3-exoplayer-rtsp", version = "1.10.1" }
+media3-ui = { module = "androidx.media3:media3-ui", version = "1.10.1" }
 vosk-android = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
+sherpa-onnx = { module = "com.k2fsa:sherpa-onnx", version.ref = "sherpaOnnx" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+mediapipe-vision = { module = "com.google.mediapipe:tasks-vision", version = "1.5.0" }
+camerax-camera2 = { module = "androidx.camera:camera-camera2", version = "1.6.2" }
+camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version = "1.6.2" }
+camerax-view = { module = "androidx.camera:camera-view", version = "1.6.2" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

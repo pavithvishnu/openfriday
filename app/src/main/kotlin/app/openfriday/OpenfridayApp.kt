@@ -8,6 +8,7 @@ import app.openfriday.core.BackgroundJobs
 import app.openfriday.core.notify.Notifier
 import app.openfriday.core.security.AppLockManager
 import app.openfriday.core.settings.SettingsRepository
+import app.openfriday.expenses.capture.TransactionIngestor
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,13 @@ class OpenfridayApp : Application(), Configuration.Provider {
     @Inject lateinit var lock: AppLockManager
     @Inject lateinit var jobs: BackgroundJobs
     @Inject lateinit var brief: MorningBriefScheduler
+    @Inject lateinit var evening: app.openfriday.brief.EveningScheduler
+    @Inject lateinit var water: app.openfriday.health.reminders.WaterReminders
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var ingestor: TransactionIngestor
+    @Inject lateinit var routines: app.openfriday.life.Routines
+    @Inject lateinit var tasks: app.openfriday.life.TaskReminders
+    @Inject lateinit var bus: app.openfriday.events.EventBus
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -33,9 +40,18 @@ class OpenfridayApp : Application(), Configuration.Provider {
         super.onCreate()
         notifier.createChannels()
         lock.start()
+        runCatching { app.openfriday.assistant.PhoneControl(this).restoreAfterUpdate() }
+        // Finish any event a handler hadn't finished when Android stopped the app.
+        runCatching { bus.replay() }
         scope.launch {
             jobs.ensureScheduled()
             brief.reschedule(settings.current(), replace = false)
+            evening.reschedule()
+            water.schedule()
+            // Re-check "Not parsed" SMS with the current parser: drops promos, picks up bank formats added since.
+            runCatching { ingestor.reparseUnparsed() }
+            runCatching { tasks.rescheduleAll() }
+            runCatching { routines.rearm() }
         }
     }
 }

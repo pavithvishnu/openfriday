@@ -33,7 +33,10 @@ class HealthViewModel @Inject constructor(
     private val prefs: HealthPrefs,
     private val dao: HealthDao,
     private val watch: WatchSync,
+    private val evening: app.openfriday.brief.EveningBuilder,
 ) : ViewModel() {
+    val weekly = MutableStateFlow<List<app.openfriday.health.WeeklySummary.Line>>(emptyList())
+    fun loadWeekly() = viewModelScope.launch { weekly.value = runCatching { evening.weeklyHealth() }.getOrDefault(emptyList()) }
     enum class Access { CHECKING, UNAVAILABLE, NEEDS_UPDATE, NOT_GRANTED, GRANTED }
 
     val access = MutableStateFlow(Access.CHECKING)
@@ -101,8 +104,11 @@ class HealthViewModel @Inject constructor(
 class RemindersViewModel @Inject constructor(
     private val dao: HealthDao,
     private val scheduler: ReminderScheduler,
+    private val water: app.openfriday.health.reminders.WaterReminders,
 ) : ViewModel() {
     val reminders = dao.observeReminders().st(this, emptyList())
+    val waterConfig = kotlinx.coroutines.flow.MutableStateFlow(water.config())
+    fun saveWater(c: app.openfriday.health.reminders.WaterReminders.Config) { water.save(c); waterConfig.value = c }
 
     fun save(r: ReminderEntity) = viewModelScope.launch {
         val id = if (r.id == 0L) dao.insertReminder(r) else { dao.updateReminder(r); r.id }

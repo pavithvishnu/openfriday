@@ -64,6 +64,7 @@ class ReminderReceiver : BroadcastReceiver() {
     @Inject lateinit var dao: HealthDao
     @Inject lateinit var scheduler: ReminderScheduler
     @Inject lateinit var repo: HealthRepository
+    @Inject lateinit var bus: app.openfriday.events.EventBus
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, 0L)
@@ -74,6 +75,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     FIRE -> {
                         show(context, r)
+                        bus.publish(app.openfriday.events.FridayEvent.reminder(r.id, r.kind, System.currentTimeMillis()))
                         // A small delay past the minute so the next run is tomorrow's, not this one again.
                         scheduler.schedule(r, LocalDateTime.now().plusMinutes(1))
                     }
@@ -110,8 +112,8 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "health").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(context, Notifier.Channel.REMINDERS.id)
-            .setSmallIcon(R.drawable.ic_add_expense)
+        val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
+            .setSmallIcon(R.drawable.ic_stat_friday)
             .setContentTitle(r.title)
             .setContentText(if (r.kind == "MEDICINE") "Time to take it" else "Reminder")
             .setContentIntent(open)

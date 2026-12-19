@@ -1,6 +1,7 @@
 package app.openfriday.assistant
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuleParserTest {
@@ -47,5 +48,38 @@ class RuleParserTest {
         assertEquals(Intent.Device("ac", DeviceAction.TEMPERATURE, 23.0), RuleParser.fromLlm("```json\n{\"intent\":\"device\",\"target\":\"ac\",\"action\":\"temperature\",\"value\":23}\n```", "x"))
         assertEquals(Intent.AddExpense(99_00, "coffee"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":99,\"what\":\"coffee\"}", "x"))
         assertEquals(Intent.Open("x"), RuleParser.fromLlm("sorry", "x"))
+    }
+
+    @Test fun weatherNewsMaps() {
+        assertEquals(Intent.Weather(0), p("what's the weather"))
+        assertEquals(Intent.Weather(1), p("will it rain tomorrow?"))
+        assertEquals(Intent.Weather(7, "mumbai"), p("weather in mumbai this week"))
+        assertEquals(Intent.News(NewsScope.TOP), p("what's the latest news"))
+        assertEquals(Intent.News(NewsScope.LOCAL), p("local news"))
+        assertEquals(Intent.News(NewsScope.WORLD), p("international headlines"))
+        assertEquals(Intent.News(NewsScope.NATIONAL), p("national news"))
+        assertEquals(Intent.News(NewsScope.TOPIC, "cricket"), p("news about cricket"))
+        assertEquals(Intent.News(NewsScope.TOPIC, "tech"), p("tech news"))
+        assertEquals(Intent.Directions("airport"), p("navigate to the airport"))
+        assertEquals(Intent.Directions("marina beach"), p("how far is marina beach"))
+        assertEquals(Intent.Nearby("petrol pump"), p("nearest petrol pump"))
+        assertEquals(Intent.Nearby("atm"), p("find an atm near me"))
+    }
+
+    @Test fun customWakeName() {
+        assertEquals(Intent.BudgetLeft, RuleParser.parse("Jarvis, budget left", "jarvis"))
+        assertEquals(Intent.Weather(0), RuleParser.parse("hey jarvis what's the weather", "jarvis"))
+    }
+
+    @Test fun mediaAndApps() {
+        assertEquals(Intent.Play("arijit singh", "spotify"), RuleParser.parse("play arijit singh on spotify"))
+        assertEquals(Intent.Play("lofi beats", "youtube"), RuleParser.parse("hey friday play lofi beats on youtube"))
+        assertEquals(Intent.Play("cricket highlights", "youtube"), RuleParser.parse("youtube cricket highlights"))
+        assertEquals(Intent.Play("kesariya", "youtube music"), RuleParser.parse("play kesariya on youtube music"))
+        assertEquals(Intent.Play("music", null), RuleParser.parse("play some music"))
+        assertEquals(Intent.OpenApp("whatsapp"), RuleParser.parse("open whatsapp"))
+        assertEquals(Intent.OpenApp("camera"), RuleParser.parse("can you open the camera app"))
+        assertTrue(RuleParser.parse("open the garage") is Intent.Device)
+        assertTrue(RuleParser.parse("start good night") is Intent.Scene)
     }
 }

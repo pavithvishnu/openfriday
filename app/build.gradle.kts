@@ -26,8 +26,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "6").toInt()
-        versionName = "0.5.0"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "92").toInt()
+        versionName = "0.24.1"
     }
 
     signingConfigs {
@@ -88,7 +88,19 @@ dependencies {
     implementation(project(":core:home"))
     implementation(project(":core:assistant"))
     implementation(libs.mlkit.genai.prompt)
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.translate)
+    implementation(libs.litertlm)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.rtsp)
+    implementation(libs.media3.ui)
     implementation(libs.vosk.android)
+    implementation(libs.sherpa.onnx) { artifact { type = "aar" } }
+    implementation(libs.commons.compress)
+    implementation(libs.mediapipe.vision) { exclude(group = "com.google.ai.edge.litert", module = "litert") }
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     implementation(libs.health.connect)
     implementation(libs.play.services.wearable)
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
@@ -128,9 +140,11 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)
     implementation(libs.serialization.json)
+    implementation(libs.anthropic.java)
     implementation(libs.play.services.auth)
     implementation(libs.bouncycastle)
     implementation(libs.okhttp)
+    implementation(libs.play.services.location)
 
     testImplementation(libs.junit)
 }

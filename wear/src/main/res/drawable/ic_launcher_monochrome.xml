@@ -1,4 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M45,40h20v6h-13v6h11v6h-11v12h-7z" />
+    <!-- Openfriday oF wave mark (concept 03): our own artwork. -->
+    <group android:pivotX="55.5" android:pivotY="53.4" android:scaleX="0.56" android:scaleY="0.56" android:translateX="-1.50" android:translateY="0.60">
+        <path android:pathData="M37.61,52.52 A13.2,13.2 0 1,0 34.49,72.19 C42.99,66.89 53,33 66,32.8" android:strokeWidth="8" android:fillColor="#00000000" android:strokeColor="#FFFFFFFF">
+        </path>
+        <path android:pathData="M64,28.8 L97,28.8 L90.8,36.8 L64,36.8 Z" android:fillColor="#FFFFFFFF">
+        </path>
+        <path android:pathData="M58,49 L86,49 L80,57 L56.5,57 Z" android:fillColor="#FFFFFFFF">
+        </path>
+        <path android:pathData="M53.5,63 L62,63 L70.5,78 L61.5,78 Z" android:fillColor="#FFFFFFFF">
+        </path>
+    </group>
 </vector>

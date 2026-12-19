@@ -58,6 +58,11 @@ class MorningBriefBuilder @Inject constructor(
     private val bills: RecurringBillDao,
     private val health: app.openfriday.health.data.HealthRepository,
     private val portfolio: app.openfriday.core.db.PortfolioDao,
+    private val calendar: app.openfriday.life.CalendarRepository,
+    private val life: app.openfriday.core.db.LifeDao,
+    private val renewals: app.openfriday.life.Renewals,
+    private val world: app.openfriday.assistant.WorldRepository,
+    private val accounts: app.openfriday.core.db.AccountDao,
 ) {
     suspend fun build(settings: AppSettings): BriefComposer.Brief {
         val today = LocalDate.now(TimeRange.zone)
@@ -85,7 +90,11 @@ class MorningBriefBuilder @Inject constructor(
                     over80.map { (b, s) -> BriefComposer.BudgetLine(catNames[b.categoryId] ?: "A category", s, b.limitPaise) }
                 } else emptyList(),
                 billsDueSoon = if (BriefCard.BILLS in settings.briefCards) {
-                    due.map { BriefComposer.BillDue(it.name, it.amountPaise, it.nextDue) }
+                    due.map { BriefComposer.BillDue(it.name, it.amountPaise, it.nextDue) } +
+                        renewals.dueWithin(settings.billReminderDays.coerceAtLeast(3).toLong()).map {
+                            BriefComposer.BillDue(it.title + " renewal", it.amountPaise,
+                                java.time.LocalDate.parse(it.dueDate).atStartOfDay(TimeRange.zone).toInstant().toEpochMilli())
+                        }
                 } else emptyList(),
                 hideAmounts = settings.hideAmounts,
                 zone = TimeRange.zone,
@@ -94,9 +103,48 @@ class MorningBriefBuilder @Inject constructor(
         val lines = brief.lines.toMutableList()
         if (BriefCard.YESTERDAY !in settings.briefCards) lines.removeAt(0)
         if (BriefCard.BUDGET !in settings.briefCards && lines.isNotEmpty() && lines[0].startsWith("This month")) lines.removeAt(0)
-        if (BriefCard.HEALTH in settings.briefCards) healthLine()?.let { lines += it }
+        if (BriefCard.CALENDAR in settings.briefCards) calendarLine(today)?.let { lines.add(0, it) }
+        if (BriefCard.WEATHER in settings.briefCards) weatherLine()?.let { lines.add(if (BriefCard.CALENDAR in settings.briefCards && lines.isNotEmpty()) 1 else 0, it) }
+        if (BriefCard.BALANCE in settings.briefCards && !settings.hideAmounts) balanceLine()?.let { lines += it }
         if (BriefCard.NET_WORTH in settings.briefCards && !settings.hideAmounts) netWorthLine()?.let { lines += it }
+        if (BriefCard.HEALTH in settings.briefCards) healthLine()?.let { lines += it }
+        if (BriefCard.NEWS in settings.briefCards) newsLine()?.let { lines += it }
         return brief.copy(lines = lines.ifEmpty { listOf("Have a good day.") })
+    }
+
+    private suspend fun calendarLine(today: LocalDate): String? {
+        val events = calendar.eventsOn(today)
+        val zone = java.time.ZoneId.systemDefault()
+        val rem = life.openReminders().filter { java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == today }
+        val items = events.map { app.openfriday.life.CalendarRepository.describe(it) } + rem.map { "${app.openfriday.life.CalendarRepository.time(it.at)} ${it.text}" }
+        if (items.isEmpty()) return if (calendar.hasPermission()) "Calendar is free today." else null
+        return "Today: " + items.take(4).joinToString("; ") + if (items.size > 4) " and ${items.size - 4} more." else "."
+    }
+
+    private suspend fun weatherLine(): String? = runCatching {
+        val w = kotlinx.coroutines.withTimeoutOrNull(8000) { world.weather() } ?: return null
+        val f = w.forecast
+        val d = f.days.firstOrNull()
+        buildString {
+            append("Weather" + (w.place?.let { " in $it" } ?: "") + ": ")
+            append("%.0f°, ".format(f.temp) + app.openfriday.assistant.OpenMeteo.describe(f.code).lowercase())
+            d?.let { append("; high %.0f°, low %.0f°".format(it.max, it.min)); it.rainChance?.takeIf { c -> c >= 20 }?.let { c -> append(", $c% chance of rain") } }
+            f.aqi?.let { append(". Air quality $it") }
+            append(".")
+        }
+    }.getOrNull()
+
+    private suspend fun newsLine(): String? = runCatching {
+        val (_, items) = kotlinx.coroutines.withTimeoutOrNull(8000) { world.news(app.openfriday.assistant.NewsScope.TOP) } ?: return null
+        if (items.isEmpty()) null else "News: " + items.take(3).joinToString("; ") { it.title } + "."
+    }.getOrNull()
+
+    private suspend fun balanceLine(): String? {
+        val withBal = accounts.all().filter { it.balancePaise != null }.sortedByDescending { it.balanceAt ?: 0 }
+        if (withBal.isEmpty()) return null
+        return "Balances: " + withBal.take(4).joinToString(", ") { a ->
+            (a.bank ?: a.name) + (a.last4?.let { " ··$it" } ?: "") + " ₹" + "%,.0f".format(a.balancePaise!! / 100.0)
+        } + "."
     }
 
     private suspend fun healthLine(): String? {
@@ -131,6 +179,7 @@ class MorningBriefWorker @AssistedInject constructor(
     private val scheduler: MorningBriefScheduler,
     private val healthRepo: app.openfriday.health.data.HealthRepository,
     private val healthSource: app.openfriday.health.data.HealthConnectSource,
+    private val smarts: app.openfriday.assistant.Smarts,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val s = settings.current()
@@ -143,6 +192,7 @@ class MorningBriefWorker @AssistedInject constructor(
                 route = "today", bigText = brief.lines.joinToString("\n"),
             )
         }
+        runCatching { smarts.morningNudges() }
         // Book tomorrow. Using a one-time job each day keeps the time exact to the minute Got chose.
         // APPEND_OR_REPLACE queues it behind this run instead of cancelling it; starting from a few minutes ahead
         // avoids a second brief today if this run fired a moment early.

@@ -1,5 +1,7 @@
 package app.openfriday.ui.settings
 
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import android.app.PendingIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -16,18 +18,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.openfriday.ui.common.GlossyButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
+import app.openfriday.ui.common.GlassListItem as ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.openfriday.ui.common.GlassButton as OutlinedButton
+import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -204,15 +206,33 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
 private fun PassphraseForm(onSet: (String) -> Unit) {
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
     val ok = p1.length >= 10 && p1 == p2
     Text("Choose a backup passphrase", style = MaterialTheme.typography.titleMedium)
     Text(
         "You need it to restore on a new phone. Save it in your password manager now: if it is lost, the backups cannot be opened by anyone, including you.",
         color = MaterialTheme.colorScheme.error,
     )
+    val eye: @Composable () -> Unit = {
+        androidx.compose.material3.IconButton(onClick = { show = !show }) {
+            androidx.compose.material3.Icon(
+                if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                if (show) "Hide passphrase" else "Show passphrase",
+            )
+        }
+    }
+    val vt = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation()
+    val kb = androidx.compose.foundation.text.KeyboardOptions(
+        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+    )
     OutlinedTextField(p1, { p1 = it }, label = { Text("Passphrase (10+ characters)") }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        visualTransformation = vt, keyboardOptions = kb, trailingIcon = eye, modifier = Modifier.fillMaxWidth(),
+        supportingText = { if (p1.isNotEmpty() && p1.length < 10) Text("${10 - p1.length} more characters needed") })
     OutlinedTextField(p2, { p2 = it }, label = { Text("Repeat passphrase") }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        visualTransformation = vt, keyboardOptions = kb, trailingIcon = eye, modifier = Modifier.fillMaxWidth(),
+        isError = p2.isNotEmpty() && p2 != p1,
+        supportingText = { if (p2.isNotEmpty() && p2 != p1) Text("Passphrases don't match (check capitals and spaces)") })
     OutlinedButton(onClick = { onSet(p1) }, enabled = ok) { Text("Save and back up") }
 }

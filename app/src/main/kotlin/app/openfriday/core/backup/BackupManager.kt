@@ -54,6 +54,10 @@ data class BackupPayload(
     val workouts: List<WorkoutEntity> = emptyList(),
     val healthLogs: List<HealthLogEntity> = emptyList(),
     val reminders: List<ReminderEntity> = emptyList(),
+    val taskReminders: List<app.openfriday.core.db.TaskReminderEntity> = emptyList(),
+    val routines: List<app.openfriday.core.db.RoutineEntity> = emptyList(),
+    val renewals: List<app.openfriday.core.db.RenewalEntity> = emptyList(),
+    val splits: List<app.openfriday.core.db.SplitEntity> = emptyList(),
 )
 
 /** Exports the database to an encrypted file in Drive's appDataFolder, and restores from one. */
@@ -88,6 +92,10 @@ class BackupManager @Inject constructor(
                 workouts = db.health().allWorkouts(),
                 healthLogs = db.health().allLogs(),
                 reminders = db.health().allReminders(),
+                taskReminders = db.life().allTaskReminders(),
+                routines = db.life().routines(),
+                renewals = db.life().renewals(),
+                splits = db.life().splits(),
             )
         }
     }
@@ -123,6 +131,7 @@ class BackupManager @Inject constructor(
                     clearTxns(); clearHoldings(); clearPrices(); clearLiabilities(); clearSnapshots(); clearGoals(); clearAlerts()
                 }
                 with(db.health()) { clearDaily(); clearWorkouts(); clearLogs(); clearReminders() }
+                with(db.life()) { clearTaskReminders(); clearRoutines(); clearRenewals(); clearSplits() }
                 db.categories().insertAll(payload.categories)
                 db.accounts().insertAll(payload.accounts)
                 db.merchants().insertAll(payload.merchants)
@@ -144,6 +153,12 @@ class BackupManager @Inject constructor(
                     insertWorkouts(payload.workouts)
                     insertLogs(payload.healthLogs)
                     insertReminders(payload.reminders)
+                }
+                with(db.life()) {
+                    insertTaskReminders(payload.taskReminders)
+                    insertRoutines(payload.routines)
+                    insertRenewals(payload.renewals)
+                    insertSplits(payload.splits)
                 }
             }
         }

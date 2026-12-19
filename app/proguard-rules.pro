@@ -29,3 +29,56 @@
 -keep class org.vosk.** { *; }
 -dontwarn java.awt.**
 -dontwarn com.sun.jna.**
+
+# sherpa-onnx (natural voice): JNI reads these config classes' fields by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-dontwarn org.apache.commons.compress.**
+
+# sherpa-onnx (natural voice): native code finds Kotlin classes, fields and the audio callback's
+# invoke([F)Ljava/lang/Integer; by name, so R8 must not rename or drop them.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class app.openfriday.assistant.NaturalVoice$Feed { *; }
+# Vosk (wake word) goes through JNA, which also binds by name.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn java.awt.**
+
+# Anthropic Java SDK (Claude, optional cloud AI). Jackson builds its models by reflection, so keep only what
+# Jackson looks up: annotated constructors/members, the custom (de)serializers and Kotlin metadata.
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
+-keepclassmembers class com.anthropic.** {
+    @com.fasterxml.jackson.annotation.JsonCreator *;
+    @com.fasterxml.jackson.annotation.JsonProperty *;
+    @com.fasterxml.jackson.annotation.JsonAnySetter *;
+    @com.fasterxml.jackson.annotation.JsonAnyGetter *;
+    @com.fasterxml.jackson.annotation.JsonValue *;
+}
+-keep @com.fasterxml.jackson.databind.annotation.JsonDeserialize class com.anthropic.** { *; }
+-keep @com.fasterxml.jackson.databind.annotation.JsonSerialize class com.anthropic.** { *; }
+-keep class com.anthropic.**$Deserializer { *; }
+-keep class com.anthropic.**$Serializer { *; }
+-keep class com.anthropic.core.** { *; }
+-keep class com.fasterxml.jackson.databind.ext.** { *; }
+-keep class com.fasterxml.jackson.module.kotlin.** { *; }
+-keep class kotlin.Metadata { *; }
+-dontwarn com.fasterxml.jackson.**
+-dontwarn com.anthropic.**
+-dontwarn io.opentelemetry.**
+-dontwarn com.github.victools.**
+-dontwarn io.swagger.**
+-dontwarn com.google.errorprone.**
+-dontwarn javax.annotation.**
+-dontwarn java.beans.**
+
+# LiteRT-LM (offline models): JNI calls back into these classes by name and reads JSON with Gson.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn com.google.ai.edge.**
+
+# MediaPipe vision tasks (camera vision): native code and protobuf-lite options read by reflection.
+-keep class com.google.mediapipe.** { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+-dontwarn com.google.mediapipe.**
+
+# WebView bridge for the voice orb
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }

@@ -54,6 +54,7 @@ object SummaryStore {
             TileService.getUpdater(context).requestUpdate(TodayTileService::class.java)
             TileService.getUpdater(context).requestUpdate(PortfolioTileService::class.java)
             TileService.getUpdater(context).requestUpdate(HomeTileService::class.java)
+            listOf(FridayTileService::class.java, HealthTileService::class.java, UpNextTileService::class.java).forEach { TileService.getUpdater(context).requestUpdate(it) }
         }
         listOf(BudgetComplicationService::class.java, NetWorthComplicationService::class.java, SpentComplicationService::class.java).forEach {
             runCatching { ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, it)).requestUpdateAll() }
@@ -85,4 +86,5 @@ object PhoneLink {
     suspend fun scene(context: Context, sceneId: String) = send(context, WearPaths.HOME_SCENE, sceneId.toByteArray())
 
     suspend fun ask(context: Context, question: String) = send(context, WearPaths.ASK, question.toByteArray())
+    suspend fun habit(context: Context, id: Long) = send(context, WearPaths.HABIT_TOGGLE, id.toString().toByteArray())
 }
