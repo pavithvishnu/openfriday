@@ -158,6 +158,11 @@ class PhoneAgent @Inject constructor(
             "(Gemini Nano only works inside Openfriday). Then ask again."
         model[0] = main?.label.orEmpty()
         svc.overlay(Overlay("Working on: $goal", null))
+        var ownScreens = 0
+        // "Open Chrome and search…": open the app straight away rather than asking a model to find it.
+        Regex("""(?i)^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s+(?:and|then|to)\b.*|,.*)?$""").find(goal.trim())?.groupValues?.get(1)?.let { app ->
+            if (openApp(app)) { done += "opened $app"; Log.i(TAG, "opened the app named in the goal") }
+        }
         repeat(MAX_STEPS) { step ->
             if (step > 0 && step % CHECK_IN == 0) {
                 val more = svc.ask("I've gone through $step screens and I'm not done yet. Keep going?", "Keep going")
@@ -166,10 +171,18 @@ class PhoneAgent @Inject constructor(
             }
             delay(if (step == 0) 900 else 1400)
             val screen = svc.snapshot() ?: return "I can't read the screen right now."
+            // Friday's own screen (the sheet still closing): never read it, just get out of the way.
+            if (screen.pkg == context.packageName) {
+                if (++ownScreens > 2) return "Openfriday stayed on screen, so I couldn't get to the app. Try again from the home screen."
+                Log.i(TAG, "step ${step + 1}: Openfriday on screen, going home")
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                return@repeat
+            }
             val sensitiveApp = isSensitive(screen.pkg) || screen.hasPin
             val driver = if (sensitiveApp) privateDriver else main
             driver?.let { model[0] = it.label }
             if (driver == null) {
+                Log.i(TAG, "step ${step + 1}: protected app ${screen.pkg}, no private model")
                 val ok = svc.ask("This is a money or health app, so I won't send it to a cloud model. Finish this part yourself, then tap Continue.", "Continue")
                 if (!ok) return "Stopped."
                 done += "the person handled a step in ${screen.pkg} themselves"
@@ -190,11 +203,12 @@ class PhoneAgent @Inject constructor(
             svc.overlay(Overlay("Step ${step + 1}: thinking (${driver.label})…", null))
             // Small offline models sometimes fail on a long screen: retry with a shorter one, then fall back to Gemini Nano.
             val short = input.lines().take(50).joinToString("\n") { it.take(70) }
+            val t0 = System.currentTimeMillis()
             val raw = driver.ask(SYSTEM, input)
                 ?: driver.ask(SYSTEM, short)
                 ?: return "${driver.label} didn't answer, so I stopped. A free Gemini key (Settings → Assistant → Cloud AI) drives apps much better than small offline models."
             val a = parse(raw) ?: run { Log.w(TAG, "step ${step + 1}: reply wasn't an action (${raw.length} chars)"); done += "(the last reply wasn't a valid action)"; return@repeat }
-            Log.i(TAG, "step ${step + 1} (${driver.label}, ${screen.pkg}): ${a.action}")
+            Log.i(TAG, "step ${step + 1} (${driver.label}, ${System.currentTimeMillis() - t0} ms, ${screen.pkg}): ${a.action}")
             val say = a.say.orEmpty()
             when (a.action) {
                 "done" -> return say.ifBlank { "Done." }
@@ -271,7 +285,7 @@ class PhoneAgent @Inject constructor(
             "com.csam.icici.bank.imobile", "com.snapwork.hdfc", "com.hdfcbank.payzapp", "com.canarabank.mobility", "com.sbi.lotusintouch",
             "com.samsung.android.spay", "com.nextbillion.groww", "in.indwealth", "com.zerodha.kite3", "com.mobikwik_new", "com.freecharge.android",
             "com.sec.android.app.shealth", "com.google.android.apps.fitness", "com.google.android.apps.healthdata", "com.fitbit.FitbitMobile",
-            "com.android.vending.billing", "app.openfriday",
+            "com.android.vending.billing",
         )
 
         fun isSensitive(pkg: String) = pkg in sensitivePkgs || Regex("(?i)bank|upi|wallet|pay\\b|health|insurance|loan|mutualfund|demat").containsMatchIn(pkg)
@@ -324,7 +338,13 @@ class FridayAgentService : AccessibilityService() {
 
     /** The screen as numbered elements the model can pick from. */
     suspend fun snapshot(): Screen? = withContext(Dispatchers.Main) {
-        val root = rootInActiveWindow ?: return@withContext null
+        // The app window on screen, skipping Friday's own sheet or bar if it is still there.
+        val appRoots = runCatching {
+            windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedByDescending { (if (it.isActive) 2 else 0) + (if (it.isFocused) 1 else 0) }
+                .mapNotNull { it.root }
+        }.getOrDefault(emptyList())
+        val root = appRoots.firstOrNull { it.packageName?.toString() != packageName } ?: rootInActiveWindow ?: return@withContext null
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         val lines = mutableListOf<String>()
         val labels = mutableListOf<String>()
@@ -385,6 +405,7 @@ class FridayAgentService : AccessibilityService() {
         withContext(Dispatchers.Main) { overlay(Overlay(question, button)) }
         // Nobody answered for 5 minutes: switch off rather than wait on screen forever.
         val ok = kotlinx.coroutines.withTimeoutOrNull(QUIET_MS) { d.await() } ?: false
+        Log.i("PhoneAgent", "asked the person (${question.take(40)}…): ${if (ok) "continue" else "stop"}")
         return ok.also { withContext(Dispatchers.Main) { overlay(Overlay(if (it) "Continuing…" else "Stopping…", null)) } }
     }
 
