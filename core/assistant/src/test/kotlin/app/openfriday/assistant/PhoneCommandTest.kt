@@ -51,4 +51,10 @@ class PhoneCommandTest {
         assertNull(PhoneCommand.parseAll("send mom the photo I took yesterday on whatsapp"))
         assertNull(PhoneCommand.parseAll("order my usual from swiggy"))
     }
+
+    @org.junit.Test fun goHomeIsAnOnScreenCommandNotASmartHomeScene() {
+        val c = PhoneCommand.parse("go home")
+        assertEquals(PhoneCommand.Home, c)
+        org.junit.Assert.assertTrue(PhoneCommand.onScreen(c!!))
+    }
 }

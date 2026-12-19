@@ -34,7 +34,7 @@ sealed interface PhoneCommand {
 
         /** Commands that act on the app on screen (safe to send to phone control even when its mode is off). */
         fun onScreen(c: PhoneCommand) = c is Scroll || c is Back || c is Tap || c is Type || c is Enter || c is ReadScreen ||
-            c is Recents || c is Notifications || c is QuickSettings || c is Screenshot
+            c is Recents || c is Notifications || c is QuickSettings || c is Screenshot || c is Home
 
         /** Every part of [text] as commands ("open chrome then search lofi"), or null if any part is a real goal. */
         fun parseAll(text: String): List<PhoneCommand>? {

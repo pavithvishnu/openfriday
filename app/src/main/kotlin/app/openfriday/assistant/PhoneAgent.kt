@@ -283,7 +283,7 @@ class PhoneAgent @Inject constructor(
                 return@repeat
             }
             // Check the last step worked: if the screen didn't change after a tap, type or scroll, say so; stop when stuck.
-            val sig = screen.pkg + "|" + screen.labels.take(25).joinToString("|")
+            val sig = screen.signature()
             if (step > 0 && sig == lastSig && lastAction in setOf("tap", "type", "scroll_down", "scroll_up")) {
                 stuck++
                 done += "(the screen didn't change after that $lastAction)"
@@ -399,8 +399,11 @@ class PhoneAgent @Inject constructor(
     /** Runs plain commands one after another; returns what to say. Stops at the first one that can't be done. */
     private suspend fun runCommands(cmds: List<PhoneCommand>, svc: FridayAgentService, done: MutableList<String>): String {
         var say = "Done."
-        // Let Friday's own sheet close first, so the command lands on the app behind it.
-        if (cmds.first() !is PhoneCommand.OpenApp && cmds.first() !is PhoneCommand.Search) delay(450)
+        // Let Friday's own sheet close first, so the command lands on the app behind it, not on Friday.
+        if (cmds.first() !is PhoneCommand.OpenApp && cmds.first() !is PhoneCommand.Search) {
+            val gone = svc.waitForOwnWindowGone()
+            Log.i(TAG, "own window ${if (gone) "gone" else "still showing"} before commands")
+        }
         for ((i, c) in cmds.withIndex()) {
             if (i > 0) delay(if (cmds[i - 1] is PhoneCommand.OpenApp || cmds[i - 1] is PhoneCommand.Search) 1500 else 500)
             val r = runOne(c, svc)
@@ -416,6 +419,7 @@ class PhoneAgent @Inject constructor(
 
     private suspend fun runOne(c: PhoneCommand, svc: FridayAgentService): Ran = when (c) {
         is PhoneCommand.Scroll -> {
+            val before = svc.snapshot()?.signature()
             repeat(c.times) { i ->
                 if (i > 0) delay(350)
                 when (c.dir) {
@@ -423,7 +427,10 @@ class PhoneAgent @Inject constructor(
                     else -> svc.swipe(c.dir == PhoneCommand.Dir.LEFT)
                 }
             }
-            Ran(true, if (c.dir == PhoneCommand.Dir.DOWN || c.dir == PhoneCommand.Dir.UP) "Scrolled ${c.dir.name.lowercase()}." else "Swiped ${c.dir.name.lowercase()}.")
+            delay(450)
+            val moved = before == null || svc.snapshot()?.signature() != before
+            if (!moved) Ran(false, "Nothing moved. This screen may already be at the ${if (c.dir == PhoneCommand.Dir.UP) "top" else "end"}, or it doesn't scroll that way.")
+            else Ran(true, if (c.dir == PhoneCommand.Dir.DOWN || c.dir == PhoneCommand.Dir.UP) "Scrolled ${c.dir.name.lowercase()}." else "Swiped ${c.dir.name.lowercase()}.")
         }
         PhoneCommand.Back -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK), "Back.")
         PhoneCommand.Home -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME), "Home.")
@@ -568,7 +575,11 @@ data class Overlay(val text: String, val button: String?)
 
 /** The Accessibility service Friday uses to read the screen and tap for the person, only while a task runs. */
 class FridayAgentService : AccessibilityService() {
-    data class Screen(val pkg: String, val lines: List<String>, val labels: List<String>, val nodes: List<AccessibilityNodeInfo>, val hasPin: Boolean)
+    data class Screen(val pkg: String, val lines: List<String>, val labels: List<String>, val nodes: List<AccessibilityNodeInfo>, val hasPin: Boolean) {
+        /** Changes when anything on screen moves or changes: labels plus where the first elements sit. */
+        fun signature(): String = pkg + "|" + labels.joinToString("|") + "|" +
+            nodes.take(12).joinToString(",") { n -> Rect().also { r -> n.getBoundsInScreen(r) }.top.toString() }
+    }
 
     private var view: LinearLayout? = null
     private var label: TextView? = null
@@ -633,6 +644,21 @@ class FridayAgentService : AccessibilityService() {
         }
         walk(root, 0)
         Screen(root.packageName?.toString().orEmpty(), lines, labels, nodes, pin)
+    }
+
+    /** True while one of Openfriday's own app windows (the Friday sheet or voice screen) is on screen. */
+    private fun ownWindowShowing(): Boolean = runCatching {
+        windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() == packageName }
+    }.getOrDefault(false)
+
+    /** Waits (up to [ms]) for Friday's sheet to close, so taps, scrolls and Back reach the app behind it. */
+    suspend fun waitForOwnWindowGone(ms: Long = 3000): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (!withContext(Dispatchers.Main) { ownWindowShowing() }) { kotlinx.coroutines.delay(250); return true }
+            kotlinx.coroutines.delay(100)
+        }
+        return false
     }
 
     /** The text box that has the keyboard, if any. */
