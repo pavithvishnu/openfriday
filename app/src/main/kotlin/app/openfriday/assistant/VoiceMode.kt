@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material3.Icon
@@ -85,6 +86,7 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
     var screen by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var orbFrame by remember { mutableStateOf("0.42,0.92") }
     val working by FridayStatus.working.collectAsState()
+    val agentMode by vm.agentMode.collectAsState()
     val stateName = when { isError -> "error"; working -> "working"; thinking -> "thinking"; isListening -> "listening"; speaking -> "speaking"; else -> "idle" }
     // Read from the WebView's JS thread every frame, so plain volatile-style holders rather than Compose state reads.
     val levelsNow = "%s,%.3f,%.3f".format(java.util.Locale.US, stateName, if (isListening) level else 0f, if (speaking) maxOf(outSystem, outNatural) else 0f)
@@ -106,6 +108,7 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
                     when {
                         muted -> "Mic off"
                         isError -> "Can't listen right now · tap to retry"
+                        isListening && agentMode -> "Phone control · say what to do"
                         isListening -> "Listening"
                         working -> "Working"
                         thinking -> "Thinking"
@@ -150,6 +153,8 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
                     RoundButton(Icons.Outlined.Keyboard, "Type instead", Color(0xFF1E2430), Color.White) { onKeyboard() }
                     RoundButton(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (muted) "Turn mic on" else "Turn mic off",
                         if (muted) Color(0xFFEF5350) else Color(0xFF1E2430), Color.White) { vm.toggleMute() }
+                    RoundButton(Icons.Outlined.TouchApp, if (agentMode) "Turn phone control off" else "Phone control: let Friday use your apps",
+                        if (agentMode) Color(0xFFFF9D32) else Color(0xFF1E2430), if (agentMode) Color.Black else Color.White) { vm.toggleAgentMode() }
                     RoundButton(Icons.Outlined.Close, "End voice chat", Color.White, Color.Black) { onClose() }
                 }
             }

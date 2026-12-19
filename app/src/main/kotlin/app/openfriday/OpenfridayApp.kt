@@ -39,6 +39,7 @@ class OpenfridayApp : Application(), Configuration.Provider {
         super.onCreate()
         notifier.createChannels()
         lock.start()
+        runCatching { app.openfriday.assistant.PhoneControl(this).restoreAfterUpdate() }
         scope.launch {
             jobs.ensureScheduled()
             brief.reschedule(settings.current(), replace = false)

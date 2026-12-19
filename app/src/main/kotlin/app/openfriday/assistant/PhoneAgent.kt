@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -69,9 +70,19 @@ class PhoneAgent @Inject constructor(
     init { FridayAgentService.stopRequested = { stop() } }
 
     fun serviceOn(): Boolean = FridayAgentService.instance != null
-    fun openSettings() = runCatching {
-        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
+
+    /** Phone control mode: while on, everything said or typed to Friday goes straight to the agent. */
+    val mode = MutableStateFlow(false)
+    private val pc = PhoneControl(context)
+    fun canSwitchItself() = pc.canSwitchItself()
+    fun restricted() = pc.restricted()
+    fun enable() = pc.enable()
+    fun disable() { mode.value = false; pc.disable() }
+
+    /** The model that will drive, for the setup screen; null means none can (only Gemini Nano). */
+    suspend fun driverLabel(): String? = drivers().first?.label
+
+    fun openSettings() = pc.openSettings()
 
     fun stop() { job?.cancel(); job = null; running.value = false; FridayAgentService.instance?.overlay(null) }
 
@@ -82,9 +93,11 @@ class PhoneAgent @Inject constructor(
             val steps = mutableListOf<String>()
             val model = arrayOf("")
             FridayStatus.start()
+            Log.i(TAG, "task started (${goal.length} chars)")
             val result = try {
                 runCatching { loop(goal, steps, model) }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) "Stopped." else "I had to stop: ${e.message}" }
             } finally { FridayStatus.stop() }
+            Log.i(TAG, "task ended after ${steps.size} steps with ${model[0].ifBlank { "no model" }}: ${result.take(80)}")
             runCatching { log.add(AgentRun(System.currentTimeMillis(), goal, model[0].ifBlank { "no model" }, steps.toList(), result)) }
             FridayAgentService.instance?.overlay(null)
             running.value = false
@@ -93,30 +106,56 @@ class PhoneAgent @Inject constructor(
     }
 
     /** One model to drive with: cloud and home models through CloudBrain, offline ones on the phone. */
-    private data class Driver(val label: String, val private: Boolean, val ask: suspend (String, String) -> String?)
+    private open class Driver(open val label: String, val private: Boolean, open val ask: suspend (String, String) -> String?)
 
+    /**
+     * The models that can drive, best first: the chosen cloud model, then any other free cloud model with a key,
+     * then the home-network model, then an offline model. Gemini Nano can't (Google only runs it while Openfriday is
+     * on screen). The second driver is for bank, UPI and health screens: home-network or offline only.
+     */
     private suspend fun drivers(): Pair<Driver?, Driver?> {
         val p = voice.prefs.first()
-        val prov = CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) }
+        val chosen = CloudBrain.Provider.of(p.brain)?.takeIf { brain.hasKey(it) }
         fun remote(pr: CloudBrain.Provider, m: String?) = Driver(pr.label, pr == CloudBrain.Provider.LOCAL) { sys, input -> brain.complete(pr, m, sys, input) }
         val offlineId = (if (p.brain == OnDevice.OFFLINE) p.brainModel else null) ?: local.installedChat().firstOrNull()
         val offline = offlineId?.let { id -> Driver(local.label(id), true) { sys, input -> local.generate(id, "$sys\n\n$input", 0.1f, 200) } }
-        val home = if (brain.hasKey(CloudBrain.Provider.LOCAL)) remote(CloudBrain.Provider.LOCAL, if (prov == CloudBrain.Provider.LOCAL) p.brainModel else null) else null
-        val main = when {
-            prov != null -> remote(prov, p.brainModel)
-            offline != null -> offline
-            else -> Driver("Gemini Nano", true) { sys, input -> onDevice.generate("$sys\n\n$input", 0.1f, 200) }
+        val home = if (brain.hasKey(CloudBrain.Provider.LOCAL)) remote(CloudBrain.Provider.LOCAL, if (chosen == CloudBrain.Provider.LOCAL) p.brainModel else null) else null
+        val cloud = buildList {
+            if (chosen != null && chosen != CloudBrain.Provider.LOCAL) add(remote(chosen, p.brainModel))
+            CloudBrain.Provider.free.filter { it != chosen && brain.hasKey(it) }.forEach { add(remote(it, null)) }
         }
-        val private = if (main.private) main else home ?: offline
-        return main to private
+        val main = if (chosen == CloudBrain.Provider.LOCAL) listOfNotNull(home, offline) else cloud + listOfNotNull(home, offline)
+        val private = listOfNotNull(home, offline)
+        Log.i(TAG, "drivers: ${main.joinToString { it.label }.ifBlank { "none" }}; private: ${private.joinToString { it.label }.ifBlank { "none" }}")
+        return chainOf(main) to chainOf(private)
+    }
+
+    /** Tries each model in turn when one fails (free limit, no network, empty answer); [Driver.label] names the last one used. */
+    private fun chainOf(list: List<Driver>): Driver? {
+        if (list.isEmpty()) return null
+        if (list.size == 1) return list[0]
+        var used = list[0].label
+        return object : Driver(list[0].label, list.all { it.private }, { _, _ -> null }) {
+            override val label get() = used
+            override val ask: suspend (String, String) -> String? = { sys, input ->
+                var answer: String? = null
+                for (d in list) {
+                    answer = try { d.ask(sys, input) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                        Log.w(TAG, "${d.label} failed: ${e.message?.take(120)}"); null
+                    }?.takeIf { it.isNotBlank() }
+                    if (answer != null) { used = d.label; break }
+                }
+                answer
+            }
+        }
     }
 
     private suspend fun loop(goal: String, done: MutableList<String>, model: Array<String>): String {
         val svc = FridayAgentService.instance ?: return "Turn on Openfriday under Accessibility → Installed apps first."
         val (main, privateDriver) = drivers()
         // Google only lets Gemini Nano run while Openfriday itself is on screen, so it can't drive other apps.
-        if (main?.label == "Gemini Nano") return "Gemini Nano only works while Openfriday is on screen, so it can't use other apps. " +
-            "Pick an offline model or add a free Gemini key in Settings → Assistant → Cloud AI, then ask again."
+        if (main == null) return "I need a model that can use apps: add a free Gemini, NVIDIA or OpenRouter key in Settings → Connections " +
+            "(Gemini Nano only works inside Openfriday). Then ask again."
         model[0] = main?.label.orEmpty()
         svc.overlay(Overlay("Working on: $goal", null))
         repeat(MAX_STEPS) { step ->
@@ -154,7 +193,8 @@ class PhoneAgent @Inject constructor(
             val raw = driver.ask(SYSTEM, input)
                 ?: driver.ask(SYSTEM, short)
                 ?: return "${driver.label} didn't answer, so I stopped. A free Gemini key (Settings → Assistant → Cloud AI) drives apps much better than small offline models."
-            val a = parse(raw) ?: run { done += "(the last reply wasn't a valid action)"; return@repeat }
+            val a = parse(raw) ?: run { Log.w(TAG, "step ${step + 1}: reply wasn't an action (${raw.length} chars)"); done += "(the last reply wasn't a valid action)"; return@repeat }
+            Log.i(TAG, "step ${step + 1} (${driver.label}, ${screen.pkg}): ${a.action}")
             val say = a.say.orEmpty()
             when (a.action) {
                 "done" -> return say.ifBlank { "Done." }
@@ -216,6 +256,7 @@ class PhoneAgent @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "PhoneAgent"
         private const val MAX_STEPS = 25
         /** Screens between "keep going?" check-ins. */
         private const val CHECK_IN = 8
@@ -259,7 +300,10 @@ class FridayAgentService : AccessibilityService() {
     private var allow: Button? = null
     private var pending: CompletableDeferred<Boolean>? = null
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() {
+        instance = this
+        applicationContext.getSharedPreferences("phone_control", Context.MODE_PRIVATE).edit().putBoolean("wanted", true).apply()
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     private var lastVolDown = 0L
@@ -397,5 +441,73 @@ class FridayAgentService : AccessibilityService() {
         /** Set by PhoneAgent so the overlay's Stop ends the task. */
         @Volatile var stopRequested: (() -> Unit)? = null
         private const val QUIET_MS = 5 * 60_000L
+    }
+}
+
+/** Starts the app after an update, so [PhoneAgent.restoreAfterUpdate] can switch phone control back on. */
+class PackageReplacedReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) PhoneControl(context).restoreAfterUpdate()
+    }
+}
+
+/** Switching the Accessibility service on and off; light enough to run when the app starts. */
+class PhoneControl(private val context: Context) {
+    private val prefs = context.getSharedPreferences("phone_control", Context.MODE_PRIVATE)
+    private val component get() = android.content.ComponentName(context, FridayAgentService::class.java).flattenToString()
+    private val resolver get() = context.contentResolver
+
+    /** True once Got ran `adb shell pm grant app.openfriday android.permission.WRITE_SECURE_SETTINGS`: then one tap turns it on. */
+    fun canSwitchItself() = context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Android blocks Accessibility for apps installed outside a store until "Allow restricted settings" is tapped in App info. */
+    fun restricted(): Boolean = runCatching {
+        val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+        ops.unsafeCheckOpNoThrow("android:access_restricted_settings", android.os.Process.myUid(), context.packageName) != android.app.AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+
+    private fun services() = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').filter { it.isNotBlank() }
+    private fun listed() = services().any { it.equals(component, ignoreCase = true) }
+
+    /**
+     * Turns phone control on. With the secure-settings grant it switches the service on itself (and again after each
+     * update, which Android uses to switch it off). Without it, it opens Openfriday's own Accessibility page, or
+     * App info first when restricted settings still block it. Returns true when it's on now.
+     */
+    fun enable(): Boolean {
+        prefs.edit().putBoolean("wanted", true).apply()
+        if (canSwitchItself() && switchOn()) return true
+        val intent = if (restricted()) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+            else Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, component)
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { openSettings() }
+        return false
+    }
+
+    /** Turns it off: with the grant it switches the service off, otherwise it opens the Accessibility page. */
+    fun disable() {
+        prefs.edit().putBoolean("wanted", false).apply()
+        val done = canSwitchItself() && runCatching {
+            Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                services().filterNot { it.equals(component, ignoreCase = true) }.joinToString(":"))
+        }.isSuccess
+        if (!done) openSettings()
+    }
+
+    fun openSettings() = runCatching {
+        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun switchOn(): Boolean = runCatching {
+        if (!listed()) Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (services() + component).joinToString(":"))
+        Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        true
+    }.getOrElse { android.util.Log.w("PhoneAgent", "couldn't switch the service on: ${it.message}"); false }
+
+    /** An update switches the service off, so switch it back on if Got wanted it. */
+    fun restoreAfterUpdate() {
+        if (prefs.getBoolean("wanted", false) && canSwitchItself() && !listed()) {
+            android.util.Log.i("PhoneAgent", "switching phone control back on after an update")
+            switchOn()
+        }
     }
 }

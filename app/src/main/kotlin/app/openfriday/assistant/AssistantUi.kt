@@ -103,8 +103,21 @@ class AssistantViewModel @Inject constructor(
     val voice: Voice,
     val nano: GeminiNano,
     private val settings: app.openfriday.core.settings.SettingsRepository,
+    private val agent: PhoneAgent,
     models: ModelChoice,
 ) : ViewModel() {
+    /** Phone control mode: requests go straight to the agent that uses apps. */
+    val agentMode = agent.mode
+    fun toggleAgentMode() {
+        if (agent.mode.value) { agent.mode.value = false; caption.value = "Phone control off."; return }
+        if (!agent.serviceOn() && !agent.enable()) {
+            caption.value = if (agent.restricted()) "In App info, tap ⋮ → Allow restricted settings, then tap the hand again."
+                else "Turn on the switch on the page that opened, then come back and tap the hand again."
+            return
+        }
+        agent.mode.value = true
+        caption.value = "Phone control on. Tell me what to do on your phone."
+    }
     /** The model that answers open questions, shown on the chip in the header. */
     val modelLabel = models.label.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     /** A permission to ask for, and the question to send again once granted. */

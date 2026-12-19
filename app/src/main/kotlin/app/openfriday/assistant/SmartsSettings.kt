@@ -50,7 +50,11 @@ class SmartsSettingsViewModel @Inject constructor(
     models: ModelChoice,
 ) : ViewModel() {
     fun agentOn() = agent.serviceOn()
-    fun openAgentSettings() = agent.openSettings()
+    fun agentBlocked() = agent.restricted()
+    fun agentOneTap() = agent.canSwitchItself()
+    fun setAgent(on: Boolean) { if (on) agent.enable() else agent.disable() }
+    val agentDriver = MutableStateFlow<String?>("…")
+    fun refreshDriver() = viewModelScope.launch { agentDriver.value = runCatching { agent.driverLabel() }.getOrNull() }
     val prefs = voice.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePrefs())
     val model = models.label.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val facts = MutableStateFlow(memory.all())
@@ -97,12 +101,38 @@ fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettin
     )
     if (part == "control") {
         var agentOn by remember { mutableStateOf(vm.agentOn()) }
-        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { agentOn = vm.agentOn(); onPauseOrDispose { } }
+        var blocked by remember { mutableStateOf(false) }
+        var oneTap by remember { mutableStateOf(false) }
+        val driver by vm.agentDriver.collectAsState()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            agentOn = vm.agentOn(); blocked = vm.agentBlocked(); oneTap = vm.agentOneTap(); vm.refreshDriver(); onPauseOrDispose { }
+        }
+        fun flip(on: Boolean) {
+            vm.setAgent(on)
+            // With one-tap access the service connects within a moment; read the real state again.
+            scope.launch { repeat(6) { kotlinx.coroutines.delay(500); agentOn = vm.agentOn() } }
+        }
         ListItem(
-            modifier = Modifier.clickable { vm.openAgentSettings() },
-            headlineContent = { Text("Use apps for you") },
-            supportingContent = { Text(if (agentOn) "Say “book an Uber home”. Asks before paying or sending." else "Off. Tap, then Installed apps → Openfriday.") },
-            trailingContent = { Switch(agentOn, { vm.openAgentSettings() }) },
+            modifier = Modifier.clickable { flip(!agentOn) },
+            headlineContent = { Text("Phone control") },
+            supportingContent = {
+                Text(when {
+                    agentOn && driver == null -> "On, but it needs a model that can use apps: add a free Gemini, NVIDIA or OpenRouter key in Connections."
+                    agentOn -> "On · drives with ${driver ?: "…"}. Tap the hand in voice mode, or say “phone control on”. Asks before paying or sending."
+                    blocked && !oneTap -> "Blocked by Android. Tap, then ⋮ at the top right → Allow restricted settings, and tap here again."
+                    oneTap -> "Off. Tap to switch it on."
+                    else -> "Off. Tap, then turn on the switch on Openfriday's page."
+                })
+            },
+            trailingContent = { Switch(agentOn, { flip(it) }) },
+        )
+        if (!oneTap) ListItem(
+            headlineContent = { Text("Make it one tap") },
+            supportingContent = {
+                Text("Android switches phone control off after every update. To let ${prefs.name} switch it on by itself (and back on after updates), " +
+                    "run this once from the PC: adb shell pm grant app.openfriday android.permission.WRITE_SECURE_SETTINGS")
+            },
         )
         val ctx = androidx.compose.ui.platform.LocalContext.current
         ListItem(

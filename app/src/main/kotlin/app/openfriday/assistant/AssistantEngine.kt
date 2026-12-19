@@ -146,6 +146,7 @@ class AssistantEngine @Inject constructor(
         if (System.currentTimeMillis() - lastAt > 10 * 60_000) reset()
         lastAt = System.currentTimeMillis()
         val name = voice.prefs.first().name
+        phoneControl(input)?.let { return it }
         multiStep(input, name, fromWatch)?.let { return it }
         if (Regex("""^(?:please )?forget my voice\b""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) {
             voiceId.forget()
@@ -546,14 +547,11 @@ class AssistantEngine @Inject constructor(
         is Intent.WhichModel -> Reply("Built-in commands run on the phone. Everything else goes to ${models.current()}.")
         is Intent.Language -> Reply("Just talk to me in English, Tamil, Hindi or Malayalam. I answer in the language you use.")
         is Intent.Agent -> when {
-            !agent.serviceOn() -> Reply(
-                "To use apps for you I need Accessibility access. Android blocks it for apps installed outside the Play Store, so first: " +
-                    "on the App info page I'm opening, tap ⋮ at the top right, then Allow restricted settings. " +
-                    "Then go to Settings → Accessibility → Installed apps → Openfriday and turn it on. You can untick \"Tap Accessibility button\" there to hide the bubble. " +
-                    "I only read the screen while a task runs, and I stop for your OK before paying or sending anything.",
-                launch = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:app.openfriday"))
-                    .toUri(android.content.Intent.URI_INTENT_SCHEME),
-            )
+            !agent.serviceOn() -> if (agent.enable()) {
+                kotlinx.coroutines.delay(1500)
+                if (agent.serviceOn()) { agent.start(intent.goal); Reply("Phone control switched on. On it: watch the bar at the top; tap Stop any time.", closeSheet = true) }
+                else Reply("I switched phone control on; give it a second and ask again.")
+            } else agentSetupReply()
             else -> { agent.start(intent.goal); Reply("On it. Watch the bar at the top; tap Stop any time.", closeSheet = true) }
         }
         is Intent.Across -> smarts.across(intent.kind).let { (t, r) -> Reply(t, route = r) }
@@ -888,6 +886,28 @@ class AssistantEngine @Inject constructor(
         return if (answer != null) Reply(answer, usedModel = true)
         else Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
     }
+
+    /** "Turn on phone control" and, while phone control mode is on, every request: straight to the agent. */
+    private suspend fun phoneControl(input: String): Reply? {
+        val t = input.trim().lowercase().removeSuffix(".")
+        val names = """(?:phone control|skydive|agent mode|use apps(?: for me)?|control mode)"""
+        if (Regex("""^(?:turn on|switch on|start|enable|open)\s+$names$|^$names\s+on$""").matches(t)) {
+            if (!agent.serviceOn() && !agent.enable()) return agentSetupReply()
+            agent.mode.value = true
+            return Reply("Phone control is on. Tell me what to do, like \"open YouTube and search lofi\". Say \"phone control off\" when you're done.")
+        }
+        if (Regex("""^(?:turn off|switch off|stop|disable|exit|close)\s+$names$|^$names\s+off$""").matches(t)) {
+            agent.mode.value = false
+            return Reply("Phone control is off. I'll answer normally again.")
+        }
+        if (!agent.mode.value || t.isBlank()) return null
+        return run(Intent.Agent(input.trim()), false)
+    }
+
+    private fun agentSetupReply() = Reply(
+        if (agent.restricted()) "Android still blocks Accessibility for Openfriday. On the App info page I'm opening, tap ⋮ at the top right, then Allow restricted settings, and ask me again."
+        else "Turn on the switch on the page I'm opening, then come back and ask again. I only read the screen while a task runs, and I stop for your OK before paying or sending anything.",
+    )
 
     private suspend fun contextSummary(): String = buildString {
         memory.all().take(12).takeIf { it.isNotEmpty() }?.let { appendLine("Things the person asked you to remember: " + it.joinToString("; ") { f -> f.text }) }
