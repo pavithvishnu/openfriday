@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in the phone or watch app does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste real personal data.** Replace names, account and card digits, UPI IDs, reference numbers,
+        phone numbers, emails and amounts with fake ones, and crop screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: "From Android Settings > Apps > Openfriday, or: adb shell dumpsys package app.openfriday | grep versionName"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: e.g. Galaxy S26 Ultra, One UI 9 / Android 17; Galaxy Watch8, Wear OS 6
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: Relevant `adb logcat` lines, with personal data removed.
+      render: text

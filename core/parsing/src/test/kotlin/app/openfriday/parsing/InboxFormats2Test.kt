@@ -3,7 +3,7 @@ package app.openfriday.parsing
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Second batch of wording from Got's inbox (6 months, Dec 2026), digits changed. D = debit, C = credit, I = ignore. */
+/** Second batch of real Indian bank and biller SMS wording; names, numbers and digits replaced. D = debit, C = credit, I = ignore. */
 class InboxFormats2Test {
     private val samples = listOf(
         Triple("VM-HDFCBK-S", "D", "Toll Paid! Rs.95 for KA01AB1234 At NELAMANGALA TOLL PLAZA On 2026-12-14 10:20:30 Wallet Bal: Rs.455.50 Not you? Visit http://hdfc.bank.in/x HDFC Bank"),

@@ -10,7 +10,7 @@ object ValueSource {
     }
 
     /**
-     * [priceDate]: date of the feed price used, null if none. [manualPrice]: a price Got typed.
+     * [priceDate]: date of the feed price used, null if none. [manualPrice]: a price the user typed.
      * [manualValueDate]: date of a typed or imported value (EPF/PPF balance, NPS, property). [epfFromSms]: the EPF value came from EPFO SMS.
      */
     fun of(cls: AssetClass, priceDate: LocalDate?, manualPrice: Boolean, manualValueDate: LocalDate?, epfFromSms: Boolean = false, today: LocalDate = LocalDate.now()): Info {

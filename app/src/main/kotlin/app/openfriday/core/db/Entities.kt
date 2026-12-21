@@ -138,7 +138,7 @@ data class RecurringBillEntity(
 )
 
 /**
- * Bank-looking messages the parser could not read. Kept on the phone only (encrypted) so Got can add them by hand;
+ * Bank-looking messages the parser could not read. Kept on the phone only (encrypted) so the user can add them by hand;
  * deleted when dismissed. Never backed up.
  */
 @Entity(tableName = "unparsed_message", indices = [Index("receivedAt")])

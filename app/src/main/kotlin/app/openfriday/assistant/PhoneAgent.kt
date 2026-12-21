@@ -52,7 +52,7 @@ import kotlin.coroutines.suspendCoroutine
  * - Before any tap that pays, sends, books, orders, posts, transfers or deletes, it stops and asks the person.
  * - It never types into PIN or password fields; the person enters those and taps Continue.
  * - Screens from bank, UPI, payment, investing and health apps go only to the home-network or offline model,
- *   never to a cloud model (Got's choice, 18 Dec 2026). With no such model it hands that step back.
+ *   never to a cloud model (by design). With no such model it hands that step back.
  * - At most 25 steps; after every 8 screens it asks whether to keep going. A Stop button is always on screen,
  *   pressing volume-down twice stops it, and a question left unanswered for 5 minutes ends the task.
  * - Every tap and typed text is kept in [AgentLog] on the phone.
@@ -260,7 +260,7 @@ class PhoneAgent @Inject constructor(
         Regex("""(?i)^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s+(?:and|then|to)\b.*|,.*)?$""").find(goal.trim())?.groupValues?.get(1)?.let { app ->
             if (openApp(app)) { done += "opened $app"; Log.i(TAG, "opened the app named in the goal") }
         }
-        // Plan first: show and say the steps, so Got knows what's about to happen (Stop on the bar cancels).
+        // Plan first: show and say the steps, so the user knows what's about to happen (Stop on the bar cancels).
         val plan = makePlan(goal, main, svc)
         // Pay/send/book taps already done in this task: never repeated, even if a later step times out or loops.
         val committed = mutableSetOf<String>()
@@ -865,7 +865,7 @@ class PhoneControl(private val context: Context) {
     private val component get() = android.content.ComponentName(context, FridayAgentService::class.java).flattenToString()
     private val resolver get() = context.contentResolver
 
-    /** True once Got ran `adb shell pm grant app.openfriday android.permission.WRITE_SECURE_SETTINGS`: then one tap turns it on. */
+    /** True once the user ran `adb shell pm grant app.openfriday android.permission.WRITE_SECURE_SETTINGS`: then one tap turns it on. */
     fun canSwitchItself() = context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     /** Android blocks Accessibility for apps installed outside a store until "Allow restricted settings" is tapped in App info. */
@@ -911,7 +911,7 @@ class PhoneControl(private val context: Context) {
         true
     }.getOrElse { android.util.Log.w("PhoneAgent", "couldn't switch the service on: ${it.message}"); false }
 
-    /** An update switches the service off, so switch it back on if Got wanted it. */
+    /** An update switches the service off, so switch it back on if the user wanted it. */
     fun restoreAfterUpdate() {
         if (prefs.getBoolean("wanted", false) && canSwitchItself() && !listed()) {
             android.util.Log.i("PhoneAgent", "switching phone control back on after an update")

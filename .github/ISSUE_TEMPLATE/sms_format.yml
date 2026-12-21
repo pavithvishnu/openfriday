@@ -1,0 +1,38 @@
+name: Unread bank or UPI message
+description: A bank SMS, UPI notification or alert email that Openfriday did not read correctly.
+labels: [parser]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Anonymise the message before pasting it.** Keep the wording and punctuation exactly, but replace your name,
+        every account and card digit, UPI ID, reference number, phone number, email and amount with fake values
+        (for example XX1234, abc@ybl, 534912345678, Rs.123.45).
+  - type: input
+    id: sender
+    attributes:
+      label: Sender
+      description: SMS sender ID (e.g. VM-HDFCBK-S), app name or email sender.
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: Anonymised message
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What Openfriday should record
+      description: Debit, credit or ignore; amount; merchant or person; account.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Check
+      options:
+        - label: I replaced every personal detail in the message with fake values.
+          required: true

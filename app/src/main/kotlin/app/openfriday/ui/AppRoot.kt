@@ -254,7 +254,7 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Glossy black pill (Got asked for a black bar; only the Friday button wears suit colours).
+        // Glossy black pill (only the Friday button wears suit colours).
         androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = androidx.compose.ui.graphics.Color.Transparent,

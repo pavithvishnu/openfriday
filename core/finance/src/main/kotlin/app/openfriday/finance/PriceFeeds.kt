@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Free public price sources (chosen by Got, 15 Dec 2026). They are unofficial and can change, so every holding can
+ * Free public price sources (chosen to keep the app free). They are unofficial and can change, so every holding can
  * also take a manual price.
  *  - Stocks and ETFs: Yahoo Finance chart API, NSE symbols end in ".NS", BSE in ".BO".
  *  - Crypto: CoinGecko simple price in INR.

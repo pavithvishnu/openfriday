@@ -53,7 +53,7 @@ data class PortfolioState(
     /** Investments only (the portfolio value). */
     val assetsPaise get() = holdings.sumOf { it.value.valuePaise }
     val liabilitiesPaise get() = liabilities.sumOf { it.outstandingPaise }
-    /** Got chose (2026-12-17) that net worth counts bank balances too: investments + bank and wallets − loans. */
+    /** By design, net worth counts bank balances too: investments + bank and wallets − loans. */
     val netWorthPaise get() = assetsPaise + cashPaise - liabilitiesPaise
     val investedPaise get() = holdings.sumOf { it.value.investedPaise }
     val dayChangePaise get() = holdings.sumOf { it.value.dayChangePaise ?: 0L }

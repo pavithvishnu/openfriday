@@ -6,7 +6,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Sleep tips from the watch's sleep data, and a bedtime that fits Got's usual wake-up time. */
+/** Sleep tips from the watch's sleep data, and a bedtime that fits the user's usual wake-up time. */
 object SleepCoach {
     data class Night(val date: LocalDate, val bedtimeMin: Int?, val wakeMin: Int?, val sleepMin: Int?, val deepMin: Int?, val remMin: Int?, val awakeMin: Int?)
     data class Advice(val suggestedBedtime: LocalTime?, val tips: List<String>, val avgSleepMin: Int?, val consistencyMin: Int?)

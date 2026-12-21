@@ -37,9 +37,9 @@ class RedactorTest {
     }
 
     @Test fun swapsNameAndRestores() {
-        val names = Redactor.namesOf("Pavith Kumar")
-        val c = Redactor.clean("Remind Pavith that pavith kumar's meeting moved", names)
+        val names = Redactor.namesOf("Asha Rao")
+        val c = Redactor.clean("Remind Asha that asha rao's meeting moved", names)
         assertEquals("Remind [name] that [name]'s meeting moved", c)
-        assertEquals("Sure, Pavith Kumar.", Redactor.restore("Sure, [name].", "Pavith Kumar"))
+        assertEquals("Sure, Asha Rao.", Redactor.restore("Sure, [name].", "Asha Rao"))
     }
 }
