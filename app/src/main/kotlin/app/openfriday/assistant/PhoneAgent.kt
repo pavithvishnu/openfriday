@@ -88,7 +88,19 @@ class PhoneAgent @Inject constructor(
 
     fun openSettings() = pc.openSettings()
 
-    fun stop() { job?.cancel(); job = null; running.value = false; FridayAgentService.instance?.overlay(null) }
+    fun stop() { job?.cancel(); job = null; running.value = false; FridayAgentService.instance?.overlay(null); pointerDone(force = true) }
+
+    /** Like Joyride's Joy, the pointer is on screen while Friday works, then leaves unless the person asked for it. */
+    private fun pointerFor(goal: String) {
+        if (PhoneCommand.parseAll(goal)?.all { it is PhoneCommand.Pointer } == true) return
+        FridayAgentService.instance?.let { svc -> scope.launch(Dispatchers.Main) { svc.mouse.show() } }
+    }
+
+    private fun pointerDone(force: Boolean = false) {
+        val svc = FridayAgentService.instance ?: return
+        if (svc.mouse.asked || (mode.value && !force)) return
+        scope.launch(Dispatchers.Main) { svc.mouse.hide() }
+    }
 
     fun start(goal: String) {
         stop()
@@ -97,6 +109,7 @@ class PhoneAgent @Inject constructor(
             val steps = mutableListOf<String>()
             val model = arrayOf("")
             FridayStatus.start()
+            pointerFor(goal)
             Log.i(TAG, "task started (${goal.length} chars)")
             val result = try {
                 runCatching { loop(goal, steps, model) }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) "Stopped." else "I had to stop: ${e.message}" }
@@ -106,6 +119,7 @@ class PhoneAgent @Inject constructor(
             running.value = false
             if (!mode.value || result == "Stopped.") {
                 FridayAgentService.instance?.overlay(null)
+                pointerDone()
                 runCatching { voice.speak(result) }
                 return@launch
             }
@@ -115,6 +129,7 @@ class PhoneAgent @Inject constructor(
             if (next == null) {
                 mode.value = false
                 FridayAgentService.instance?.overlay(null)
+                pointerDone(force = true)
                 runCatching { voice.speak("Phone control off.") }
             } else scope.launch { start(next) }
         }
@@ -421,7 +436,7 @@ class PhoneAgent @Inject constructor(
         is PhoneCommand.Pointer -> pointer(c, svc)
         is PhoneCommand.Scroll -> if (c.moveWords && svc.mouse.showing) {
             // "Move left" while the mouse is on screen moves the mouse, not the page.
-            withContext(Dispatchers.Main) { svc.mouse.move(c.dir, if (c.times > 1) 3 else 2) }
+            withContext(Dispatchers.Main) { svc.mouse.asked = true; svc.mouse.move(c.dir, if (c.times > 1) 3 else 2) }
             Ran(true, "Moved.")
         } else {
             val before = svc.snapshot()?.signature()
@@ -473,12 +488,12 @@ class PhoneAgent @Inject constructor(
         val m = svc.mouse
         return withContext(Dispatchers.Main) {
             when (c.action) {
-                PhoneCommand.Pointer.Act.SHOW -> { m.show(); Ran(m.showing, if (m.showing) "Mouse on. Say \"mouse left\", \"down a little\" or \"click\", or drag it." else "I couldn't show the mouse.") }
+                PhoneCommand.Pointer.Act.SHOW -> { m.show("Hi! Move me by voice."); m.asked = m.showing; Ran(m.showing, if (m.showing) "Mouse on. Say \"mouse left\", \"down a little\", \"click\", or \"mouse off\"." else "I couldn't show the mouse.") }
                 PhoneCommand.Pointer.Act.HIDE -> { m.hide(); Ran(true, "Mouse off.") }
-                PhoneCommand.Pointer.Act.MOVE -> { m.move(c.dir ?: PhoneCommand.Dir.DOWN, c.amount); Ran(true, "Moved.") }
-                PhoneCommand.Pointer.Act.CENTER -> { m.center(); Ran(true, "It's in the middle.") }
+                PhoneCommand.Pointer.Act.MOVE -> { m.asked = true; m.move(c.dir ?: PhoneCommand.Dir.DOWN, c.amount); Ran(true, "Moved.") }
+                PhoneCommand.Pointer.Act.CENTER -> { m.asked = true; m.center(); Ran(true, "It's in the middle.") }
                 PhoneCommand.Pointer.Act.CLICK, PhoneCommand.Pointer.Act.DOUBLE, PhoneCommand.Pointer.Act.LONG -> {
-                    if (!m.showing) { m.show(); return@withContext Ran(false, "The mouse is in the middle of the screen now. Move it where you want, then say click.") }
+                    if (!m.showing) { m.show("Move me, then say click."); m.asked = true; return@withContext Ran(false, "The mouse is on screen now. Move it where you want, then say click.") }
                     // Never click a pay or send button by pointer either without the person's OK.
                     val under = svc.labelAt(m.x, m.y)
                     if (under != null && needsOk(under) && !svc.ask("Click \"${under.take(60)}\"?", "Allow")) return@withContext Ran(false, "Okay, I didn't click it.")
@@ -756,6 +771,11 @@ class FridayAgentService : AccessibilityService() {
 
     /** Clicks the node, or its nearest clickable parent, or taps its centre. */
     suspend fun tap(n: AccessibilityNodeInfo) = withContext(Dispatchers.Main) {
+        if (mouse.showing) {
+            // Show where Friday taps: the pointer glides there and presses.
+            val r = Rect().also { n.getBoundsInScreen(it) }
+            mouse.glideTo(r.exactCenterX(), r.exactCenterY()); mouse.pressMark()
+        }
         var c: AccessibilityNodeInfo? = n
         while (c != null && !c.isClickable) c = c.parent
         if (c?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return@withContext
@@ -767,7 +787,9 @@ class FridayAgentService : AccessibilityService() {
         val m = resources.displayMetrics
         val x = m.widthPixels / 2f
         val (from, to) = if (down) m.heightPixels * 0.7f to m.heightPixels * 0.3f else m.heightPixels * 0.3f to m.heightPixels * 0.7f
+        if (mouse.showing) { mouse.glideTo(x, from, 180); mouse.pressMark() }
         gesture(Path().apply { moveTo(x, from); lineTo(x, to) }, 350)
+        if (mouse.showing) mouse.glideTo(x, to, 200)
     }
 
     suspend fun swipe(left: Boolean) = withContext(Dispatchers.Main) {
