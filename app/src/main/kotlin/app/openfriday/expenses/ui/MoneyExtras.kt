@@ -247,7 +247,7 @@ class MoneyOwed @Inject constructor(private val store: SecureStore, private val 
     fun delete(id: Long) = store.update(KEY, OwedItem.serializer()) { l -> l.filter { it.id != id } }
     fun settle(id: Long, by: Long? = null) = store.update(KEY, OwedItem.serializer()) { l -> l.map { if (it.id == id) it.copy(settledAt = System.currentTimeMillis(), settledBy = by) else it } }
 
-    /** Marks items paid back by a matching credit; tells Got about each. */
+    /** Marks items paid back by a matching credit; tells the user about each. */
     suspend fun matchCredits(): Int {
         val open = all().filter { it.settledAt == null }
         if (open.isEmpty()) return 0

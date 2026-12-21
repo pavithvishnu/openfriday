@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-/** Month and day boundaries in the phone's time zone (IST for Got). */
+/** Month and day boundaries in the phone's time zone (IST in India). */
 object TimeRange {
     val zone: ZoneId get() = ZoneId.systemDefault()
 

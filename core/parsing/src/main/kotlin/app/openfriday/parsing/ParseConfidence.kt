@@ -14,7 +14,7 @@ object ParseConfidence {
         if (p.amountPaise <= 0) add("no amount")
     }
 
-    /** Only automatic captures are checked; things Got typed or imported are trusted. */
+    /** Only automatic captures are checked; things the user typed or imported are trusted. */
     private val captured = setOf(CaptureSource.SMS, CaptureSource.EMAIL, CaptureSource.NOTIFICATION)
 
     fun isClear(p: ParsedTransaction) = doubts(p).isEmpty()

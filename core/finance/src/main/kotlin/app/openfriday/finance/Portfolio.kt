@@ -34,7 +34,7 @@ enum class Valuation {
     DEPOSIT,
     /** Last known balance grown at a rate (EPF, PPF). */
     BALANCE_GROWTH,
-    /** A value Got types in (real estate, NPS, other). */
+    /** A value the user types in (real estate, NPS, other). */
     MANUAL,
 }
 

@@ -263,7 +263,7 @@ private fun greeting(name: String, me: String) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    // "Arc core" (Got's pick): a red disc with a gold rim, a ring of ten cyan segments and a bright core. Our own artwork.
+    // "Arc core": a red disc with a gold rim, a ring of ten cyan segments and a bright core. Our own artwork.
     Surface(
         shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
         modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) })

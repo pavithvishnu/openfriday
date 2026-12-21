@@ -239,7 +239,7 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
-        <!-- Health Connect shows this when Got taps the privacy policy link on the permission screen. -->
+        <!-- Health Connect shows this when the user taps the privacy policy link on the permission screen. -->
         <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
         <!-- Quick assistant over other apps. Digital assistant gesture (swipe from a bottom corner or hold Home). -->
         <receiver android:name=".assistant.PackageReplacedReceiver" android:exported="false">

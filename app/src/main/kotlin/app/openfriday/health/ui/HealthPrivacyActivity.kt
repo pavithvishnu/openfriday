@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.openfriday.ui.theme.OpenfridayTheme
 
-/** Shown by Health Connect when Got asks why Openfriday wants health access. */
+/** Shown by Health Connect when the user asks why Openfriday wants health access. */
 class HealthPrivacyActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

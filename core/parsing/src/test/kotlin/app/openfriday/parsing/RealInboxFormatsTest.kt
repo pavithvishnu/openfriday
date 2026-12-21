@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Wording seen in Got's inbox (Dec 2026), digits changed. */
+/** Real Indian bank SMS wording; names, numbers and digits replaced. */
 class RealInboxFormatsTest {
     @Test fun everyInboxFormatIsReadOrIgnored() {
         val now = 1_765_700_000_000L
@@ -15,7 +15,7 @@ class RealInboxFormatsTest {
             "VM-HDFCBK-S" to "Paid INR 349 On HDFC Bank Card 5678 at RAZ*Swiggy on 15-DEC-26 09:30 PM Bal INR 4500 Not You? Call 18002586161/SMS BLOCK CC 5678 to 7308080808",
             "VM-HDFCBK-S" to "Withdrawn Rs.2000 From HDFC Bank Card x5678 At MG ROAD ATM On 2026-12-15:10:20:30 Bal Rs.120000.50 Not You? Call 18002586161/SMS BLOCK DC 5678 to 7308080808",
             "VM-HDFCBK-S" to "PAYMENT ALERT! INR 1500.00 deducted from HDFC Bank A/C No 4321 towards BAJAJ FINANCE UMRN: HDFC7020000000001234",
-            "VM-HDFCBK-S" to "Update! INR 85,000.00 deposited in HDFC Bank A/c XX4321 on 15-DEC-26 for NEFT Cr-CITI0000001-ACME LTD-GOT-CITIN26123456.Avl bal INR 1,20,000.00. Cheque deposits in A/C are subject to clearing",
+            "VM-HDFCBK-S" to "Update! INR 85,000.00 deposited in HDFC Bank A/c XX4321 on 15-DEC-26 for NEFT Cr-CITI0000001-ACME LTD-USER-CITIN26123456.Avl bal INR 1,20,000.00. Cheque deposits in A/C are subject to clearing",
             "VM-HDFCBK-S" to "HDFC Bank Cardmember, Payment of Rs 4500 was credited to your card ending 5678 on 15/DEC/2026.",
             "VM-HDFCBK-S" to "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 4500.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 5678 ON 5-12-2026.YOUR AVAILABLE LIMIT IS RS. 150000.00",
             "VM-HDFCBK-S" to "E-Mandate! Rs.199.00 will be deducted on 20/12/26, 00:00:00 For Netflix mandate UMN abc@hdfcbank Maintain Balance -HDFC Bank",

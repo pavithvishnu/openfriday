@@ -21,7 +21,7 @@ import java.util.Locale
 
 /**
  * Once a day: finds new recurring bills and subscriptions in the last year of spending, rolls past due dates
- * forward, and reminds Got about bills due in the next few days.
+ * forward, and reminds the user about bills due in the next few days.
  */
 @HiltWorker
 class DailyMaintenanceWorker @AssistedInject constructor(

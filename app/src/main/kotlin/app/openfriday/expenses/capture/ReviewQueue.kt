@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** One unclear payment waiting for Got: the parsed fields only (no message text), Keystore-encrypted. */
+/** One unclear payment waiting for the user: the parsed fields only (no message text), Keystore-encrypted. */
 @Serializable
 data class ReviewItem(
     val id: Long, val amountPaise: Long, val direction: String, val bank: String?, val instrument: String, val last4: String?,

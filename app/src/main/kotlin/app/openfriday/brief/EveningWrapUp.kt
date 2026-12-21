@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Evening wrap-up (daily) and the weekly health summary (Sundays), both at the evening time Got picks. */
+/** Evening wrap-up (daily) and the weekly health summary (Sundays), both at the evening time the user picks. */
 @Singleton
 class EveningScheduler @Inject constructor(@ApplicationContext private val context: Context) {
     data class Config(val wrapUp: Boolean, val weeklyHealth: Boolean, val hour: Int)

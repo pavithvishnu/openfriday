@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Schedules the morning brief for the time Got picks in settings (default 7:30 AM). */
+/** Schedules the morning brief for the time the user picks in settings (default 7:30 AM). */
 @Singleton
 class MorningBriefScheduler @Inject constructor(@ApplicationContext private val context: Context) {
     fun reschedule(settings: AppSettings, replace: Boolean) =
@@ -193,7 +193,7 @@ class MorningBriefWorker @AssistedInject constructor(
             )
         }
         runCatching { smarts.morningNudges() }
-        // Book tomorrow. Using a one-time job each day keeps the time exact to the minute Got chose.
+        // Book tomorrow. Using a one-time job each day keeps the time exact to the minute the user chose.
         // APPEND_OR_REPLACE queues it behind this run instead of cancelling it; starting from a few minutes ahead
         // avoids a second brief today if this run fired a moment early.
         scheduler.reschedule(s, ExistingWorkPolicy.APPEND_OR_REPLACE, java.time.LocalDateTime.now().plusMinutes(5))

@@ -34,7 +34,7 @@ data class CategoryRule(
 data class CategoryDecision(val categoryName: String, val isTransfer: Boolean, val fromRule: CategoryRule?)
 
 /**
- * Picks a category: learned rules from Got's corrections first, then built-in keyword rules.
+ * Picks a category: learned rules from the user's corrections first, then built-in keyword rules.
  */
 class Categorizer(private val learnedRules: List<CategoryRule>) {
 
