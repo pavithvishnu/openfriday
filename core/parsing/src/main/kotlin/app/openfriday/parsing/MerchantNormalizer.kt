@@ -27,7 +27,17 @@ object MerchantNormalizer {
             if (!allCaps && w.length <= 3 && w.all { it.isUpperCase() || it.isDigit() } && w.any { it.isLetter() } && w.length > 1) w
             else w.lowercase().replaceFirstChar { it.titlecase() }
         }.trim()
-        return name.ifEmpty { null }
+        return tidy(name).ifEmpty { null }
+    }
+
+    /**
+     * Drops message words that sometimes trail a payee in mandate SMS ("Spotify P For Retrieval" → "Spotify")
+     * and a cut-off last letter. Also used on names saved before this existed.
+     */
+    fun tidy(name: String): String {
+        var t = name.replace(Regex("(?i)\\s+(?:for|towards)\\s+(?:retrieval|mandate|recurring|subscription|payment|autopay|auto ?debit|debit|execution)\\b.*$"), "").trim()
+        if (t.contains(' ')) t = t.replace(Regex("\\s+\\p{L}$"), "").trim()
+        return t.ifEmpty { name }
     }
 
     /** Lowercase letters and digits only, used to match rules and group spending. */

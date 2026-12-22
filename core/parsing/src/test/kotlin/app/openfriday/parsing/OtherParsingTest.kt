@@ -7,6 +7,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+class MerchantTidyTest {
+    @Test fun tidy() {
+        assertEquals("Spotify", MerchantNormalizer.tidy("Spotify P For Retrieval"))
+        assertEquals("Netflix", MerchantNormalizer.tidy("Netflix"))
+        assertEquals("ICICI Bank card ••7001", MerchantNormalizer.tidy("ICICI Bank card ••7001"))
+        assertEquals("Spotify", MerchantNormalizer.displayName("SPOTIFY P FOR RETRIEVAL"))
+    }
+}
+
 class MoneyTest {
     @Test fun parse() {
         assertEquals(125050L, Money.parseToPaise("1,250.50"))

@@ -231,7 +231,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             val scrim = if (dark) androidx.compose.ui.graphics.Color(0xFF080B12) else androidx.compose.ui.graphics.Color(0xFFF3EFE8)
             val scrimAlpha by androidx.compose.animation.core.animateFloatAsState(if (barShown && !barHeld) 1f else 0.35f, label = "barScrim")
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).graphicsLayer { alpha = scrimAlpha }.background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to scrim.copy(alpha = 0f), 0.25f to scrim.copy(alpha = 0.25f), 0.5f to scrim.copy(alpha = 0.6f), 0.75f to scrim.copy(alpha = 0.88f), 1f to scrim)))
+                0f to scrim.copy(alpha = 0f), 0.25f to scrim.copy(alpha = if (dark) 0.25f else 0.1f), 0.5f to scrim.copy(alpha = if (dark) 0.6f else 0.3f), 0.75f to scrim.copy(alpha = if (dark) 0.88f else 0.6f), 1f to scrim.copy(alpha = if (dark) 1f else 0.85f))))
             Box(Modifier.align(Alignment.BottomCenter)) {
                 FloatingTabBar(current, shown = barShown && !barHeld, onHeld = { barHeld = it }, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
             }
@@ -266,6 +266,8 @@ val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Bool
 private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -> Unit, onAssistant: ((Boolean) -> Unit)?, onSelect: (String) -> Unit) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
     val density = androidx.compose.ui.platform.LocalDensity.current
+    // Light theme: a frosted white pill with dark icons; dark theme keeps the glossy black pill.
+    val light = scheme.let { (it.onSurface.red + it.onSurface.green + it.onSurface.blue) < 1.5f }
     val gone by androidx.compose.animation.core.animateFloatAsState(if (shown) 0f else 1f, androidx.compose.animation.core.spring(0.85f, 400f), label = "barGone")
     // The pill and Friday's round button sit side by side, so nothing floats over the screen's content.
     androidx.compose.foundation.layout.Row(
@@ -276,7 +278,7 @@ private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -
         androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = androidx.compose.ui.graphics.Color.Transparent,
-            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, if (light) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
             shadowElevation = 10.dp,
             modifier = Modifier.weight(1f).height(54.dp)
                 .graphicsLayer {
@@ -289,7 +291,9 @@ private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxSize()
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF1C1C1E), androidx.compose.ui.graphics.Color(0xFF0A0A0B), androidx.compose.ui.graphics.Color(0xFF000000))))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                        if (light) listOf(androidx.compose.ui.graphics.Color(0xF7FFFFFF), androidx.compose.ui.graphics.Color(0xF2F4F6FA), androidx.compose.ui.graphics.Color(0xEDEAEEF5))
+                        else listOf(androidx.compose.ui.graphics.Color(0xFF1C1C1E), androidx.compose.ui.graphics.Color(0xFF0A0A0B), androidx.compose.ui.graphics.Color(0xFF000000))))
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), 0.45f to androidx.compose.ui.graphics.Color.Transparent))
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -297,10 +301,11 @@ private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -
                 tabs.forEach { tab ->
                     val selected = current == tab.route
                     val bg by androidx.compose.animation.animateColorAsState(
-                        if (selected) androidx.compose.ui.graphics.Color(0xFFE9B949).copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
+                        if (selected) androidx.compose.ui.graphics.Color(0xFFE9B949).copy(alpha = if (light) 0.28f else 0.22f) else androidx.compose.ui.graphics.Color.Transparent, label = "tabBg",
                     )
                     val tint by androidx.compose.animation.animateColorAsState(
-                        if (selected) androidx.compose.ui.graphics.Color(0xFFFFD36B) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f), label = "tabTint",
+                        if (selected) (if (light) androidx.compose.ui.graphics.Color(0xFFB86A0C) else androidx.compose.ui.graphics.Color(0xFFFFD36B))
+                        else if (light) androidx.compose.ui.graphics.Color(0xFF1B2333).copy(alpha = 0.62f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f), label = "tabTint",
                     )
                     Box(
                         Modifier.weight(if (selected) 1.5f else 1f).fillMaxSize()

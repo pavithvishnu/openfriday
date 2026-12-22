@@ -555,7 +555,7 @@ private fun BillsWidget(nav: NavController, vm: TodayViewModel, modifier: Modifi
     Tile(modifier, title = "Bills this week", color = TileColors.Orange, art = Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
         bills.take(3).forEach { b ->
             Column(Modifier.padding(vertical = 4.dp)) {
-                Text(b.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(app.openfriday.parsing.MerchantNormalizer.tidy(b.name), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(listOfNotNull(b.amountPaise?.let { money(it) }, b.nextDue.format(dayFormat)).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
             }
