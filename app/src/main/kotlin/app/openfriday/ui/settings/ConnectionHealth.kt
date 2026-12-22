@@ -42,6 +42,7 @@ import app.openfriday.expenses.capture.ReviewQueue
 import app.openfriday.health.data.HealthConnectSource
 import app.openfriday.health.data.HealthPrefs
 import app.openfriday.home.data.HomeRepository
+import app.openfriday.parsing.CaptureCheck
 import app.openfriday.ui.common.Group
 import app.openfriday.ui.common.GroupDivider
 import app.openfriday.ui.common.Page
@@ -75,6 +76,7 @@ class ConnectionHealthViewModel @Inject constructor(
     private val review: ReviewQueue,
     private val bus: app.openfriday.events.EventBus,
     private val chats: app.openfriday.assistant.ChatHistory,
+    private val smallPayments: app.openfriday.expenses.capture.SmallPayments,
 ) : ViewModel() {
     enum class Level { OK, WARN, BAD, OFF }
     data class Row(val name: String, val level: Level, val detail: String, val route: String? = null)
@@ -111,6 +113,14 @@ class ConnectionHealthViewModel @Inject constructor(
         }
         val sms = context.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
         val smsRow = Row("Bank SMS", if (sms) Level.OK else Level.BAD, if (sms) "Reading new bank SMS" else "SMS permission is off, so bank SMS aren't read", "settings?section=sources")
+        val small = smallPayments.check(now)
+        val from = small.bySource.entries.sortedByDescending { it.value }.joinToString { (k, n) -> "$n by " + when (k) { "SMS" -> "SMS"; "EMAIL" -> "bank email"; else -> "UPI app" } }
+        val smallRow = when (small.state) {
+            CaptureCheck.State.QUIET -> Row("Payments up to ₹500", Level.BAD, "None seen for two weeks, though you usually make some", "gmail_alerts")
+            CaptureCheck.State.SMS_ONLY -> Row("Payments up to ₹500", Level.WARN, "$from in two weeks. Many banks are ending SMS for these, so turn on Gmail or UPI app notifications.", "gmail_alerts")
+            CaptureCheck.State.TOO_EARLY -> Row("Payments up to ₹500", Level.OK, "None in the last two weeks")
+            CaptureCheck.State.OK -> Row("Payments up to ₹500", Level.OK, "$from in the last two weeks")
+        }
         val hcRow = when (hc.availability()) {
             HealthConnectSource.Availability.UNAVAILABLE -> Row("Health Connect", Level.OFF, "Not on this phone", "health")
             HealthConnectSource.Availability.NEEDS_UPDATE -> Row("Health Connect", Level.WARN, "Needs an update from the Play Store", "health")
@@ -187,7 +197,7 @@ class ConnectionHealthViewModel @Inject constructor(
         val chatsRow = if (!chats.enabled) Row("Chat memory", Level.OFF, "Off", "settings?section=assistant")
             else Row("Chat memory", Level.OK, "${chats.count()} messages kept on this phone", "settings?section=assistant")
         sections.value = listOf(
-            Section("Money and data", listOf(smsRow, gm, queue, unparsedRow, priceRow)),
+            Section("Money and data", listOf(smsRow, gm, smallRow, queue, unparsedRow, priceRow)),
             Section("Home, health and watch", listOf(st, hcRow, watch)),
             Section("Assistant", listOf(nanoRow) + cloud + listOf(offlineRow, agentRow, wake)),
             Section("Your data", listOf(backup, eventsRow, chatsRow)),

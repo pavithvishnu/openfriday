@@ -93,6 +93,7 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
     val hasToken by vm.hasToken.collectAsState()
     val prefs by vm.prefs.collectAsState()
     val context = LocalContext.current
+    var showAll by remember { mutableStateOf(false) }
     var editHome by remember { mutableStateOf(false) }
     var editToken by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -116,7 +117,9 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
                 }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Open the model page") }
             }
         }
-        vm.local.catalog.forEach { s ->
+        // Three good picks and anything already here; the rest are for people who like trying models.
+        val all = showAll
+        vm.local.catalog.filter { s -> all || s.id in LocalModels.RECOMMENDED || s.id in installed || s.id in progress }.forEach { s ->
             val have = s.id in installed
             val p = progress[s.id]
             val inUse = have && prefs.brain == OnDevice.OFFLINE && prefs.brainModel == s.id
@@ -146,7 +149,8 @@ fun LocalModelSections(onUse: (CloudBrain.Provider) -> Unit, vm: LocalModelsView
                 Row { TextButton(onClick = { vm.use(id) }) { Text("Use") }; TextButton(onClick = { vm.delete(id) }) { Text("Delete") } }
             })
         }
-        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(if (showAll) "Show fewer models" else "Advanced: more models") }
+        if (showAll || hasToken) Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Add a .litertlm file") }
             TextButton(onClick = { editToken = true }) { Text(if (hasToken) "Hugging Face token ✓" else "Hugging Face token") }
         }

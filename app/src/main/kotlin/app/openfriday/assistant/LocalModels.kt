@@ -281,7 +281,10 @@ class LocalModels @Inject constructor(
         }
     }.onFailure { android.util.Log.w("LocalModels", "generate failed for $id on ${if (cpu) "CPU" else "GPU"} (prompt ${prompt.length} chars)", it) }.getOrNull()
 
-    companion object { private const val TOKEN = "hf_token"; const val COMMANDS = "functiongemma-mobile-actions"; const val EMBED = "embeddinggemma-2" }
+    companion object {
+        /** Shown first: a strong one that sees photos, a small one that needs no account, and search by meaning. */
+        val RECOMMENDED = setOf("gemma-4-e2b", "qwen2.5-1.5b", "embeddinggemma-2")
+        private const val TOKEN = "hf_token"; const val COMMANDS = "functiongemma-mobile-actions"; const val EMBED = "embeddinggemma-2" }
 }
 
 /**

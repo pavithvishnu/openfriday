@@ -134,7 +134,8 @@ fun CamerasSection(nav: NavController, addRequest: Int = 0) {
 private fun rememberCamerasSave(cams: Cameras, c: Cameras.Camera) = cams.save(c)
 
 /** Full-screen live view over RTSP on the home Wi-Fi. */
-@OptIn(ExperimentalMaterial3Api::class, androidx.media3.common.util.UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun CameraScreen(nav: NavController, id: Long) {
     val context = LocalContext.current

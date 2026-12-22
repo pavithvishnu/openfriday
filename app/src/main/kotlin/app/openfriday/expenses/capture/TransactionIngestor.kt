@@ -89,8 +89,8 @@ class TransactionIngestor @Inject constructor(
     }
 
     /**
-     * Once after each app update, because only a new parser can read them differently: reads every "Not parsed" message again with the current parser: ones that now parse are added, ones that
-     * aren't banking messages are dropped, and the rest stay for review. Returns (added, removed).
+     * Reads every "Not parsed" message again, once after each app update, because only a new parser can read them
+     * differently. Ones that now parse are added, ones that aren't banking messages are dropped, the rest stay for review.
      */
     suspend fun reparseUnparsedAfterUpdate() {
         val prefs = context.getSharedPreferences("ingest", Context.MODE_PRIVATE)

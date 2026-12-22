@@ -14,12 +14,14 @@ Play Store.
 - **Expenses**: reads debit and credit SMS (HDFC, ICICI, Canara, SBI Card, plus a generic fallback), UPI app
   notifications (Google Pay, Amazon Pay, PhonePe, Samsung Wallet) and bank alert emails. Merges duplicates, learns
   categories from your corrections, and keeps unreadable or low-confidence messages in a review inbox instead of
-  guessing. Budgets, bills and subscriptions, refunds and money owed, split expenses, card due dates, receipt scan,
-  FASTag and fuel log, monthly reports and CSV export.
+  guessing. Warns when small payments stop arriving. Budgets with suggested limits, one page for everything due, one for money
+  owed and splits, receipt scan, spending trend per category, FASTag and fuel log, monthly reports and CSV export.
 - **Portfolio**: stocks, mutual funds (AMFI NAV), FD, gold, crypto, EPF and SIPs from free public price feeds, with
   manual overrides, source and updated-at labels, XIRR, capital gains and tax helpers, net worth history and goals.
 - **Health**: reads Health Connect (Samsung Health, Google Health / Fitbit), sleep coach, weekly summary, medicine and
   water reminders, workouts, mood, habits and lab report trends.
+- **Camera**: point at a bill, warranty or medicine strip to add it with the details filled in, or let it count reps
+  into the workout log. Recognition runs on the phone.
 - **Smart home**: SmartThings devices and scenes through a token you paste in, and Tapo/ONVIF camera live view and
   motion alerts on the local network.
 - **Assistant ("Friday")**: built-in rules for common commands, then Gemini Nano on the phone (ML Kit GenAI) or other
@@ -34,12 +36,20 @@ Play Store.
 
 - Everything is stored on the phone in a SQLCipher database whose key is wrapped by the Android Keystore. Tokens and
   API keys you enter are Keystore-encrypted too.
-- The only thing that leaves the phone by default is the optional backup, encrypted on the phone (Argon2id +
-  AES-256-GCM) with your passphrase before it goes to Google Drive's hidden appDataFolder.
+- Backup is optional. It is encrypted on the phone (Argon2id + AES-256-GCM) with your passphrase before it goes to
+  Google Drive's hidden appDataFolder. It holds the database, your lists (journal, habits, documents and so on),
+  settings, and document and meal photos. It leaves out keys, sign-ins, the voiceprint and downloaded models.
 - Cloud AI is off unless you add a key. When it is on, only the question and recent chat are sent, after a redactor
   strips OTPs, card and account numbers, UPI IDs, Aadhaar, PAN, API keys and your name. Money, health and home data
-  are never sent to a cloud model.
-- Price feeds, weather (Open-Meteo), news (Google News RSS) and model downloads are plain public requests.
+  are not added to those questions, and answers Friday gives from them are left out of the chat a cloud model sees.
+  What you type yourself is sent, so a question that contains an amount carries it.
+- Phone control with a cloud model sends the text on the screen being controlled. Screens from bank, UPI and health
+  apps never go to a cloud model, and chat and mail apps ask first. Screenshots are not sent.
+- **Settings > Privacy > What was sent** lists what went to cloud models.
+- Services you connect get what they need to work: SmartThings gets your device commands, and an MCP server gets the
+  requests you approve.
+- Price feeds, weather (Open-Meteo), news (Google News RSS) and model downloads are public HTTPS requests. The app
+  permits unencrypted HTTP because cameras and AI servers on a home network often have nothing else.
 
 ## Building
 
@@ -48,6 +58,7 @@ Requirements: JDK 17 or newer and the Android SDK (platform 36). No API keys or 
 ```
 ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test \
           :app:testDebugUnitTest                      # unit tests
+./gradlew :app:lintDebug                              # Android lint
 ./gradlew :app:assembleDebug :wear:assembleDebug      # debug APKs
 ./gradlew :app:assembleRelease :wear:assembleRelease  # release APKs (see Signing)
 ```
@@ -73,7 +84,7 @@ it). Never commit a keystore or its passwords.
 
 ### Continuous integration
 
-`.github/workflows/android.yml` runs the tests and builds both APKs on every push and pull request, including pull
+`.github/workflows/android.yml` runs the tests and lint and builds both APKs on every push and pull request, including pull
 requests from forks, with no secrets. On the main repository, if the `OPENFRIDAY_KEYSTORE_BASE64`,
 `OPENFRIDAY_KEYSTORE_PASSWORD`, `OPENFRIDAY_KEY_ALIAS` and `OPENFRIDAY_KEY_PASSWORD` secrets are set, pushes to
 `main` and `v*` tags are signed with that key and tags publish a GitHub release.
@@ -143,7 +154,7 @@ The Home tab talks to the SmartThings REST API with a token you paste in.
 
 1. Open https://account.smartthings.com/tokens, sign in with your Samsung account and create a token with the
    device and scene scopes (Devices: list, see, control; Locations: see; Scenes: see, control).
-2. Paste it on the Home tab. It is stored encrypted with an Android Keystore key and never leaves the phone.
+2. Paste it on the Home tab. It is stored encrypted with an Android Keystore key and is sent only to SmartThings.
 
 Free personal tokens now expire after 24 hours (Samsung changed this in late 2026), so the app warns you
 after 20 hours and asks for a fresh one when SmartThings rejects it. A paid SmartThings developer plan token
@@ -152,7 +163,8 @@ quick settings "Run scene" tile. Unlocking a lock always asks for a confirmation
 
 ## Assistant
 
-Tap the sparkle button to type, or hold it (or use the "Ask Openfriday" quick settings tile) to talk.
+Tap the Friday button to type, drag it up to talk, or drag it sideways for phone control. The "Ask Openfriday" quick
+settings tile also starts listening.
 Common commands ("add 200 auto", "budget left", "spent on food this month", "net worth", "how did I sleep",
 "turn off all lights", "set the AC to 24", "run Home") are understood by built-in rules. Anything else goes to
 Gemini Nano running on the phone through ML Kit (AICore); download the model once from Settings > Assistant.
@@ -162,7 +174,7 @@ On the watch, Ask sends the spoken question to the phone and shows the answer.
 
 ### Wake word and voice
 
-Settings > Assistant > Wake word "Friday" listens offline with a small Vosk speech model (about 36 MB, downloaded
+Settings > Assistant > Advanced: wake word listens offline with a small Vosk speech model (about 36 MB, downloaded
 once from alphacephei.com). Say "Friday", wait for the beep, then ask. The answer is spoken and shown in the
 notification. Android only lets the microphone start while the app is on screen, so after a restart open Openfriday
 once to resume listening. Allow unrestricted battery use so Samsung doesn't stop it.

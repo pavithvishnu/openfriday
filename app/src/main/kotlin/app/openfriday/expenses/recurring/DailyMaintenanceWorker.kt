@@ -37,6 +37,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val nudges: app.openfriday.portfolio.data.PortfolioNudges,
     private val bus: app.openfriday.events.EventBus,
     private val expenses: app.openfriday.expenses.data.ExpenseRepository,
+    private val smallPayments: app.openfriday.expenses.capture.SmallPayments,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -50,6 +51,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         runCatching { goals.checkMilestones() }
         runCatching { epf.scanOnce() }
         runCatching { nudges.run() }
+        runCatching { smallPayments.warnIfNeeded() }
         return Result.success()
     }
 

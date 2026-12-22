@@ -26,6 +26,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var routines: app.openfriday.life.Routines
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
