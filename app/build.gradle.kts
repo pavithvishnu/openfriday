@@ -19,6 +19,7 @@ val keystoreProps = Properties().apply {
 fun signingValue(env: String, prop: String): String? = System.getenv(env) ?: keystoreProps.getProperty(prop)
 
 android {
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "app.openfriday"
     compileSdk = 36
 

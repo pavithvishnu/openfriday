@@ -239,7 +239,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
         var token by remember { mutableStateOf("") }
         var header by remember { mutableStateOf("Authorization") }
         var advanced by remember { mutableStateOf(false) }
-        val ok = name.isNotBlank() && Regex("^https?://[^\\s/]+.*").matches(url.trim())
+        val ok = name.isNotBlank() && Mcp.safeAddress(url.trim())
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("Add MCP server") },

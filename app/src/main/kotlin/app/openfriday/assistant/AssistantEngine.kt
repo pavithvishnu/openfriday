@@ -107,7 +107,9 @@ class AssistantEngine @Inject constructor(
         /** Answered by a cloud model (only then may the turn be sent to one again later). */
         val cloud: Boolean = false,
     )
-    data class PendingAction(val deviceId: String, val command: StCommand, val question: String)
+    /** Waiting for the person's yes: a device command, or tools of connected servers that change something. */
+    data class PendingAction(val deviceId: String, val command: StCommand?, val question: String, val tools: List<PendingTool> = emptyList())
+    data class PendingTool(val ref: McpRepository.ToolRef, val args: kotlinx.serialization.json.JsonObject)
 
     private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     /** Set at the start of each run so amount formatting needn't suspend. */
@@ -115,7 +117,8 @@ class AssistantEngine @Inject constructor(
     private fun rs(paise: Long) = if (hidden) "₹•••" else Money.formatInr(paise, showPaise = false)
 
     /** The conversation so far (person, assistant), so follow-ups like "and tomorrow?" work. */
-    private val history = ArrayDeque<Pair<String, String>>()
+    private val history = Conversation()
+    private fun keep(q: String, a: String, cloud: Boolean = false) = history.keep(q, a, cloud)
     private var lastIntent: Intent? = null
     private var lastAt = 0L
 
@@ -176,11 +179,11 @@ class AssistantEngine @Inject constructor(
         val convo = found.turns.joinToString("\n") { "Person: ${it.q}\n$me: ${it.a.take(700)}" }
         // Every turn was a cloud answer: the cloud model may carry on from it.
         if (found.turns.all { it.cloud }) {
-            val saved = history.toList()
-            history.clear(); found.turns.forEach { history.addLast(it.q to it.a.take(700)) }
+            val saved = history.all()
+            history.set(found.turns.map { Conversation.Turn(it.q, it.a.take(700), cloud = true) })
             val r = cloud(input, force = true)
-            history.clear(); saved.forEach { history.addLast(it) }
-            if (r != null && !r.text.contains("couldn't answer")) { history.addLast(input to r.text); return r }
+            history.set(saved)
+            if (r != null) { keep(input, r.text, r.cloud); return r }
         }
         val answer = onDevice.generate(
             """
@@ -194,7 +197,7 @@ class AssistantEngine @Inject constructor(
         )
         val text = answer?.trim()?.takeIf { it.isNotBlank() }
             ?: "${day(best.at).replaceFirstChar(Char::uppercase)} you asked \"${best.q.take(80)}\", and I said: ${best.a.take(400)}"
-        history.addLast(input to text)
+        keep(input, text)
         return Reply(text, usedModel = answer != null)
     }
 
@@ -227,7 +230,7 @@ class AssistantEngine @Inject constructor(
             val rep = if (hits.isEmpty()) Reply("I didn't find anything about \"$q\" in your journal, documents or what you've told me." +
                 if (!search.smart) " Download EmbeddingGemma in Settings → Connections to search by meaning." else "")
             else Reply(hits.joinToString("\n") { h -> "• ${h.title} (${h.source}): ${h.text.replace(Regex("\\s+"), " ").take(140)}" }, route = hits.first().route.ifBlank { null })
-            history.addLast(input to rep.text)
+            keep(input, rep.text)
             return rep
         }
         var intent = RuleParser.parse(input, name)
@@ -244,13 +247,13 @@ class AssistantEngine @Inject constructor(
         // Something the person asked Friday to remember.
         if (intent is Intent.Open && Regex("""^(?:what|where|when|which|who|how)\b|\?$""").containsMatchIn(input.lowercase().trim())) {
             memory.recall(input)?.let { f ->
-                history.addLast(input to f.text); lastIntent = intent
+                keep(input, f.text); lastIntent = intent
                 return Reply("You told me: ${f.text}.")
             }
         }
         // The small FunctionGemma command model, when downloaded: quick offline phone actions the rules missed.
         if (intent is Intent.Open && local.has(LocalModels.COMMANDS)) commandModel(input)?.let { rep ->
-            history.addLast(input to rep.text); lastIntent = intent
+            keep(input, rep.text); lastIntent = intent
             return rep.copy(usedModel = true)
         }
         if (intent is Intent.Open) {
@@ -270,8 +273,7 @@ class AssistantEngine @Inject constructor(
         hidden = settings.current().hideAmounts
         val reply = runCatching { run(intent, fromWatch) }.getOrElse { Reply("Sorry, that didn't work: ${it.message ?: "unknown error"}") }
         lastIntent = intent
-        history.addLast(input to reply.text)
-        while (history.size > 6) history.removeFirst()
+        keep(input, reply.text, reply.cloud)
         return if (usedModel) reply.copy(usedModel = true) else reply
     }
 
@@ -300,7 +302,7 @@ class AssistantEngine @Inject constructor(
         val replies = intents.map { runCatching { run(it, fromWatch) }.getOrElse { e -> Reply("That step didn't work: ${e.message}") } }
         val r = Reply(replies.joinToString(" ") { it.text }, route = replies.lastOrNull { it.route != null }?.route,
             confirm = replies.firstNotNullOfOrNull { it.confirm }, draft = replies.firstNotNullOfOrNull { it.draft })
-        history.addLast(input to r.text); while (history.size > 6) history.removeFirst()
+        keep(input, r.text)
         lastIntent = intents.last()
         return r
     }
@@ -322,7 +324,14 @@ class AssistantEngine @Inject constructor(
 
     /** Runs a confirmed sensitive action. */
     suspend fun confirm(a: PendingAction): Reply = runCatching {
-        home.command(a.deviceId, a.command)
+        if (a.tools.isNotEmpty()) {
+            val out = a.tools.map { t ->
+                val (text, failed) = runCatching { mcp.call(t.ref, t.args) }.getOrElse { (it.message ?: "it failed") to true }
+                "${t.ref.tool.name}: " + (if (failed) "didn't work. " else "done. ") + text.trim().take(300)
+            }
+            return Reply(out.joinToString("\n"))
+        }
+        a.command?.let { home.command(a.deviceId, it) }
         Reply("Done.")
     }.getOrElse { Reply("Couldn't do that: ${it.message}") }
 
@@ -380,7 +389,7 @@ class AssistantEngine @Inject constructor(
         }
         is Intent.WebSearch -> {
             if (!brain.canSearchWeb()) Reply("To search the web, add your free Gemini API key in Settings → Connections. Only your question is sent.", route = "connections")
-            else runCatching { brain.webSearch(intent.query, voice.prefs.first().brainModel, history.toList()) }
+            else runCatching { brain.webSearch(intent.query, voice.prefs.first().brainModel, history.shareable()) }
                 .map { Reply(it.text, usedModel = true, links = it.sources, cloud = true) }
                 .getOrElse { Reply("Web search failed: ${it.message ?: "unknown error"}") }
         }
@@ -892,16 +901,40 @@ class AssistantEngine @Inject constructor(
         val system = "You are $me, a voice assistant on $owner's Android phone in India. Reply in one to three short sentences " +
             "that read well aloud, without markdown. Use the tools when they help, and search the web for anything current; if a tool fails, say what went wrong in plain words. " +
             "Today is ${java.time.LocalDate.now()}."
+        // Tools that change something don't run here: they wait for the person's yes ([confirm]).
+        val waiting = mutableListOf<PendingTool>()
+        cloudError = null
         return runCatching {
-            val (r, _) = brain.runWithFallback(provider, model, system, history.toList(), text, tools) { ref, args ->
-                FridayStatus.busy {
+            waiting.clear()
+            val (r, _) = brain.runWithFallback(provider, model, system, history.shareable(), text, tools) { ref, args ->
+                if (ref.tool.needsOk) {
+                    PendingTool(ref, args).let { if (it !in waiting) waiting += it }
+                    "Not done yet: the person has to approve this on screen first. Don't call it again; say in one sentence what you'd like to do."
+                } else FridayStatus.busy {
                     runCatching { mcp.call(ref, args).let { (out, err) -> if (err) "Error: $out" else out } }
                         .getOrElse { "Error: ${it.message ?: "the tool failed"}" }
                 }
             }
-            Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources, cloud = true)
-        }.getOrElse { Reply("${provider.label} couldn't answer: ${it.message ?: "unknown error"}") }
+            if (waiting.isEmpty()) Reply(r.text.ifBlank { "Done." }, usedModel = true, links = r.sources, cloud = true)
+            else {
+                val what = waiting.joinToString("\n") { t -> "• ${t.ref.tool.name} (${t.ref.server.name})" + describeArgs(t.args) }
+                Reply(r.text.trim() + "\n\nNeeds your OK:\n" + what, usedModel = true, links = r.sources, cloud = true,
+                    confirm = PendingAction("", null, "Run this?", waiting.toList()))
+            }
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            cloudError = "${provider.label} couldn't answer: ${it.message ?: "unknown error"}"
+            null
+        }
     }
+
+    /** Why the last [cloud] call failed, told to the person only when nothing on the phone can answer either. */
+    @Volatile private var cloudError: String? = null
+
+    private fun describeArgs(args: kotlinx.serialization.json.JsonObject): String =
+        if (args.isEmpty()) "" else ": " + args.entries.take(6).joinToString(", ") { (k, v) ->
+            "$k ${((v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()).take(80)}"
+        }
 
     /** "What's this?", "count my squats", "read my mood from my face": opens the camera vision screen. */
     private fun visionRequest(input: String): Pair<String, String>? {
@@ -972,14 +1005,16 @@ class AssistantEngine @Inject constructor(
             !Regex("\\b(?:my|mine|me|i|i'm|spent|spend|budget|portfolio|net worth|sleep|steps|heart|bill|salary)\\b").containsMatchIn(q)
         val auto = voice.prefs.first().brain == OnDevice.AUTO
         if (general && brain.canSearchWeb() && (!auto || TaskRouter.needsWeb(text) || !onDevice.nanoReady())) {
-            runCatching { brain.webSearch(text, voice.prefs.first().brainModel, history.toList()) }.getOrNull()?.let {
+            runCatching { brain.webSearch(text, voice.prefs.first().brainModel, history.shareable()) }.getOrNull()?.let {
                 return Reply(it.text, usedModel = true, links = it.sources, cloud = true)
             }
         }
+        val failed = cloudError
+        cloudError = null
         val context = contextSummary()
         val owner = settings.current().userName.ifBlank { "the owner" }
         val me = voice.prefs.first().name
-        val convo = history.joinToString("\n") { (q, a) -> "Person: $q\n$me: ${a.take(300)}" }
+        val convo = history.all().joinToString("\n") { t -> "Person: ${t.question}\n$me: ${t.answer.take(300)}" }
         val answer = onDevice.generate(
             """
             You are $me, a private assistant on $owner's phone.
@@ -996,7 +1031,7 @@ class AssistantEngine @Inject constructor(
         // Auto: Gemini Nano couldn't answer, so try a cloud model after all.
         if (answer == null && auto) cloud(text, force = true)?.let { return it }
         return if (answer != null) Reply(answer, usedModel = true)
-        else Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
+        else (cloudError ?: failed)?.let { Reply(it) } ?: Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
     }
 
     /** "Turn on phone control" and, while phone control mode is on, every request: straight to the agent. */

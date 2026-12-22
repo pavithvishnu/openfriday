@@ -71,6 +71,7 @@ class CloudBrain @Inject constructor(
     /** Base address of the home-network server, e.g. http://192.168.0.20:11434 (Ollama) or http://192.168.0.20:1234 (LM Studio). */
     fun localUrl(): String? = secrets.secret("brain_local_url")?.trimEnd('/')
     fun setLocal(url: String?, key: String?) {
+        // Saved even if public; [localBase] refuses to use an unencrypted address outside the home network.
         secrets.saveSecret("brain_local_url", url?.trim()?.trimEnd('/')?.ifBlank { null }?.let { if (it.startsWith("http")) it else "http://$it" })
         secrets.saveSecret(keyName(Provider.LOCAL), key?.trim()?.ifBlank { null })
         modelCache.remove(Provider.LOCAL)
@@ -180,6 +181,7 @@ class CloudBrain @Inject constructor(
 
     private fun localBase(): String {
         val u = localUrl() ?: error("Add your home model's address in Settings → Connections.")
+        check(Mcp.safeAddress(u)) { Mcp.UNSAFE_ADDRESS }
         return if (u.endsWith("/v1")) u else "$u/v1"
     }
 
