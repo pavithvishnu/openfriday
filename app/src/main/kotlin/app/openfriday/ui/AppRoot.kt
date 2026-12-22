@@ -124,7 +124,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
       Box(Modifier.fillMaxSize().nestedScroll(barScroll)) {
        androidx.compose.runtime.CompositionLocalProvider(
            LocalOpenAssistant provides { voice -> assistant = voice },
-           app.openfriday.ui.common.LocalBarInset provides (if (onTab) 78.dp else 0.dp),
+           app.openfriday.ui.common.LocalBarInset provides (if (onTab) 100.dp else 0.dp),
        ) {
         NavHost(
             navController = nav,
@@ -230,8 +230,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             val dark = androidx.compose.material3.MaterialTheme.colorScheme.let { (it.onSurface.red + it.onSurface.green + it.onSurface.blue) > 1.5f }
             val scrim = if (dark) androidx.compose.ui.graphics.Color(0xFF080B12) else androidx.compose.ui.graphics.Color(0xFFF3EFE8)
             val scrimAlpha by androidx.compose.animation.core.animateFloatAsState(if (barShown && !barHeld) 1f else 0.35f, label = "barScrim")
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).graphicsLayer { alpha = scrimAlpha }.background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to scrim.copy(alpha = 0f), 0.25f to scrim.copy(alpha = if (dark) 0.25f else 0.1f), 0.5f to scrim.copy(alpha = if (dark) 0.6f else 0.3f), 0.75f to scrim.copy(alpha = if (dark) 0.88f else 0.6f), 1f to scrim.copy(alpha = if (dark) 1f else 0.85f))))
+            // A short fade behind the bar only, so cards resting just above it keep their colour.
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp).graphicsLayer { alpha = scrimAlpha }.background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to scrim.copy(alpha = 0f), 0.4f to scrim.copy(alpha = if (dark) 0.5f else 0.25f), 0.75f to scrim.copy(alpha = if (dark) 0.9f else 0.6f), 1f to scrim.copy(alpha = if (dark) 1f else 0.85f))))
             Box(Modifier.align(Alignment.BottomCenter)) {
                 FloatingTabBar(current, shown = barShown && !barHeld, onHeld = { barHeld = it }, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
             }

@@ -188,7 +188,8 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
     }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+            // Room below the last card for the "Add bill" button.
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -317,8 +318,8 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BillIcon(icon, tint)
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(app.openfriday.parsing.MerchantNormalizer.tidy(b.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(
                             if (b.kind == "CARD_DUE") "Card bill" else b.cycle.lowercase().replaceFirstChar { it.uppercase() },

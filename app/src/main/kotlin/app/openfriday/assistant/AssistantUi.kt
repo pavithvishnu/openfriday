@@ -285,6 +285,9 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
     val reach = with(density) { 96.dp.toPx() }
     val threshold = with(density) { 40.dp.toPx() }
     val amber = androidx.compose.ui.graphics.Color(0xFFFFB347)
+    val lightTheme = MaterialTheme.colorScheme.onSurface.let { (it.red + it.green + it.blue) < 1.5f }
+    // The pool behind the targets: dark in the dark theme, frosted white in the light theme.
+    val pool = if (lightTheme) androidx.compose.ui.graphics.Color(0xFFF4F6FA) else androidx.compose.ui.graphics.Color(0xFF050B16)
     val deep = androidx.compose.ui.graphics.Color(0xFFE87516)
     val pos = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
     var pressed by remember { mutableStateOf(false) }
@@ -319,7 +322,7 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
                 // A soft dark pool behind the targets, so the cards and tab bar underneath fade away.
                 drawCircle(
                     androidx.compose.ui.graphics.Brush.radialGradient(
-                        0f to androidx.compose.ui.graphics.Color(0xF2050B16), 0.55f to androidx.compose.ui.graphics.Color(0xD9050B16), 1f to androidx.compose.ui.graphics.Color.Transparent,
+                        0f to pool.copy(alpha = 0.95f), 0.55f to pool.copy(alpha = if (lightTheme) 0.8f else 0.85f), 1f to androidx.compose.ui.graphics.Color.Transparent,
                         center = c, radius = 175.dp.toPx(),
                     ),
                     radius = 175.dp.toPx(), center = c, alpha = show,
@@ -392,19 +395,18 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
                         while (true) {
                             val ev = withTimeoutOrNull(60) { awaitPointerEvent() }
                             if (ev == null) {
-                                // Held still: holding opens voice mode, as before.
-                                if (!moved && !longFired && System.currentTimeMillis() - started > 500) {
+                                // Held still: the targets stay up until the finger moves or lifts (no jump into voice).
+                                if (!moved && !longFired && System.currentTimeMillis() - started > 400) {
                                     longFired = true
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    pressed = false
-                                    onOpen(true)
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 }
                                 continue
                             }
                             val c = ev.changes.firstOrNull { it.id == down.id } ?: break
                             if (!c.pressed) {
                                 c.consume()
-                                release = if (longFired) "none" else pick ?: if (!moved) "tap" else null
+                                // A quick tap opens chat; a hold released in place just springs back.
+                                release = pick ?: if (!moved && !longFired) "tap" else null
                                 break
                             }
                             val raw = c.position - down.position

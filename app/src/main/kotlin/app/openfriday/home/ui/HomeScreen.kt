@@ -309,14 +309,15 @@ private fun DeviceTile(d: DeviceEntity, vm: HomeViewModel, modifier: Modifier, o
     val offline = d.online == false
     val on = Capabilities.isOn(s).takeUnless { offline }
     val scheme = MaterialTheme.colorScheme
-    val bg = when { offline -> app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f).copy(alpha = 0.4f); on == true -> app.openfriday.ui.common.TileColors.Sky; else -> app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f) }
+    val bg = when { offline -> app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f); on == true -> app.openfriday.ui.common.TileColors.Sky; else -> app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f) }
     val fg = if (on == true) Color.White else scheme.onSurface
     Card(
         modifier = modifier.height(116.dp).combinedClickable(onClick = onOpen, onLongClick = { vm.toggleFavourite(d) }),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg),
     ) {
-        Column(Modifier.fillMaxSize().padding(14.dp).alpha(if (offline) 0.55f else 1f)) {
+        // Offline tiles are dimmer than online ones but still readable.
+        Column(Modifier.fillMaxSize().padding(14.dp).alpha(if (offline) 0.8f else 1f)) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape)
@@ -332,7 +333,7 @@ private fun DeviceTile(d: DeviceEntity, vm: HomeViewModel, modifier: Modifier, o
             Text(
                 if (offline) "Offline" else Capabilities.summary(kind, s).ifBlank { "–" },
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (offline) scheme.error else fg.copy(alpha = 0.75f),
+                color = if (offline) scheme.onSurfaceVariant else fg.copy(alpha = 0.75f),
             )
         }
     }
