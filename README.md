@@ -47,7 +47,7 @@ Play Store.
   apps never go to a cloud model, and chat and mail apps ask first. Screenshots are not sent.
 - **Settings > Privacy > What was sent** lists what went to cloud models.
 - Services you connect get what they need to work: SmartThings gets your device commands, and an MCP server gets the
-  requests you approve.
+  requests Friday makes to it. Requests that may change something there wait for your OK.
 - Price feeds, weather (Open-Meteo), news (Google News RSS) and model downloads are public HTTPS requests. The app
   permits unencrypted HTTP because cameras and AI servers on a home network often have nothing else.
 
