@@ -88,7 +88,11 @@ class Routines @Inject constructor(
         return id
     }
 
-    suspend fun delete(id: Long) { cancelAlarm(id); dao.deleteRoutine(id); rearm() }
+    suspend fun delete(id: Long) {
+        val old = dao.routines().firstOrNull { it.id == id }
+        cancelAlarm(id); dao.deleteRoutine(id); rearm()
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.name}") { save(old) }
+    }
 
     /** Runs a routine now, in the background. */
     fun runNow(id: Long) = RoutineWorker.enqueue(context, id)

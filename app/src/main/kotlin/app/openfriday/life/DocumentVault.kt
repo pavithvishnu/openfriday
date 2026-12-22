@@ -35,6 +35,9 @@ class DocumentVault @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val dir get() = File(context.noBackupFilesDir, "vault").apply { mkdirs() }
 
+    /** Goes up when a deleted document is brought back, so an open screen can reload. */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     fun all(): List<Doc> = secrets.readable(INDEX) { json.decodeFromString<List<Doc>>(it) } ?: emptyList()
     private fun saveIndex(l: List<Doc>) = secrets.saveSecret(INDEX, json.encodeToString(l))
 
@@ -59,8 +62,11 @@ class DocumentVault @Inject constructor(
     fun rename(d: Doc, title: String) = saveIndex(all().map { if (it.id == d.id) it.copy(title = title) else it })
 
     fun delete(d: Doc) {
-        File(dir, "${d.id}.bin").delete()
+        val f = File(dir, "${d.id}.bin")
+        val bytes = runCatching { f.readBytes() }.getOrNull()
+        f.delete()
         saveIndex(all().filter { it.id != d.id })
+        if (bytes != null) app.openfriday.ui.common.Undo.offer("Deleted ${d.title}") { DatabaseKeyStore.writeSafely(f, bytes); saveIndex(all() + d); changes.value++ }
     }
 
     fun answer(question: String): DocFacts.Answer = DocFacts.answer(question, all().map { DocFacts.Doc(it.title, it.text) })

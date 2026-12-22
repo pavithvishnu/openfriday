@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
 import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,8 +57,9 @@ fun PlacesScreen(nav: NavController) {
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
-    val list = remember(version) { places.places() }
-    val reminders = remember(version) { places.reminders() }
+    val restored by places.changes.collectAsState()
+    val list = remember(version, restored) { places.places() }
+    val reminders = remember(version, restored) { places.reminders() }
     val fine = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { version++ }
 
     Scaffold(topBar = {

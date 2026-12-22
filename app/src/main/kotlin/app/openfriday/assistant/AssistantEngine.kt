@@ -940,12 +940,12 @@ class AssistantEngine @Inject constructor(
             "$k ${((v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()).take(80)}"
         }
 
-    /** "What's this?", "count my squats", "read my mood from my face": opens the camera vision screen. */
+    /** "What's this?", "count my squats", "scan this medicine": opens the camera screen. */
     private fun visionRequest(input: String): Pair<String, String>? {
         val t = input.lowercase().trim().removeSuffix("?")
         if (Regex("""^(?:what(?:'s| is) this|what am i looking at|what do you see|identify this|scan this object|look at this)$""").containsMatchIn(t)) return "OBJECTS" to "Opening the camera. Point it at the thing."
         Regex("""^(?:count|track) (?:my )?(squats?|push-?ups?)""").find(t)?.let { return "REPS" to "Opening the rep counter. Stand side-on so I can see you." }
-        if (Regex("""(?:mood|feeling|expression) from (?:my )?face|read my (?:face|expression)|how do i look""").containsMatchIn(t)) return "MOOD" to "Opening the front camera."
+        if (Regex("""^(?:point and add|(?:scan|read|add) (?:this|my|a) (?:warranty|warranty card|medicine|tablets?|strip|prescription strip))$""").containsMatchIn(t)) return "ADD" to "Opening the camera. Hold it in view and I'll read it."
         return null
     }
 

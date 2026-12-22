@@ -8,6 +8,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,7 +56,7 @@ import android.content.pm.PackageManager
 @SuppressLint("BatteryLife")
 @androidx.compose.material3.ExperimentalMaterial3Api
 @Composable
-fun OnboardingScreen(onDone: () -> Unit, onOpenBackup: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+fun OnboardingScreen(onDone: (route: String?) -> Unit, onOpenBackup: () -> Unit, onOpenGmail: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val s by vm.settings.collectAsState()
     val status by vm.status.collectAsState()
@@ -115,6 +116,9 @@ fun OnboardingScreen(onDone: () -> Unit, onOpenBackup: () -> Unit, vm: SettingsV
         ) {
             if (!listenerOn) Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open") }
         }
+        Step("Bank emails", "Banks have stopped sending SMS for many small payments. Reading their emails in Gmail, on this phone, catches those.", done = false) {
+            OutlinedButton(onClick = onOpenGmail) { Text("Set up") }
+        }
         Step("Alerts", "Budget alerts, bill reminders and the morning brief.", done = notifGranted) {
             if (!notifGranted) Button(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow") }
         }
@@ -130,7 +134,19 @@ fun OnboardingScreen(onDone: () -> Unit, onOpenBackup: () -> Unit, vm: SettingsV
             OutlinedButton(onClick = onOpenBackup) { Text(if (s.backupEnabled) "Manage" else "Set up") }
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { vm.finishOnboarding(); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+        Button(onClick = { vm.finishOnboarding(); onDone(null) }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+        SectionCard("Three things to try first") {
+            listOf(
+                Triple("Ask what you spent this week", "Type it to Friday, or say it", "assistant"),
+                Triple("Point the camera at a bill", "Friday fills in the expense for you to check", "vision?mode=ADD"),
+                Triple("Set a reminder", "\"Remind me to pay rent on the 1st at 9\"", "add_reminder"),
+            ).forEach { (title, hint, route) ->
+                app.openfriday.ui.common.GlassListItem(
+                    modifier = Modifier.clickable { vm.finishOnboarding(); onDone(route) },
+                    headlineContent = { Text(title) }, supportingContent = { Text(hint) },
+                )
+            }
+        }
         Text("You can change all of this later in Settings.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

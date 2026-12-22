@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CenterFocusWeak
@@ -52,11 +53,12 @@ object Tools {
             Tool("scan_receipt", "Scan a bill", "From a photo or PDF", Icons.Outlined.CameraAlt, TileColors.Sky, "receipt photo"),
         ),
         "Money" to listOf(
-            Tool("due_month", "Due", "Bills, SIPs, renewals", Icons.Outlined.CalendarMonth, TileColors.Orange, "bills subscriptions emi sip insurance puc warranty overdue electricity"),
+            Tool("due_month", "Due", "Bills, SIPs, renewals", Icons.Outlined.CalendarMonth, TileColors.Orange, "bills subscriptions emi sip insurance puc warranty overdue"),
             Tool("budgets", "Budgets", "Monthly limits", Icons.Outlined.PieChart, TileColors.Gold, "limit category"),
             Tool("owed", "Owed", "Refunds and splits", Icons.Outlined.Group, TileColors.Green, "lent deposit friends share"),
             Tool("cards", "Credit cards", "Dues and rewards", Icons.Outlined.CreditCard, TileColors.Indigo, "statement"),
             Tool("month_report", "Monthly report", "Where it went", Icons.Outlined.Insights, TileColors.Pink, "summary pdf"),
+            Tool("electricity", "Electricity", "Bill trend", Icons.Outlined.Bolt, TileColors.Gold, "power current eb units"),
             Tool("accounts", "Accounts", "Banks and wallets", Icons.Outlined.AccountBalance, TileColors.Blue, "balance bank"),
             Tool("search", "Search payments", "By shop or amount", Icons.Outlined.CurrencyRupee, TileColors.Teal, "find transaction merchant"),
             Tool("categories", "Categories", "And their rules", Icons.Outlined.Rule, TileColors.Purple, "rules merchant"),

@@ -136,7 +136,13 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
         ) {
             composable("onboarding") {
-                OnboardingScreen(onDone = { nav.navigate("today") { popUpTo("onboarding") { inclusive = true } } }, onOpenBackup = { nav.navigate("backup") })
+                OnboardingScreen(
+                    onDone = { route ->
+                        nav.navigate("today") { popUpTo("onboarding") { inclusive = true } }
+                        if (route == "assistant") assistant = false else if (route != null) nav.open(route)
+                    },
+                    onOpenBackup = { nav.navigate("backup") }, onOpenGmail = { nav.navigate("gmail_alerts") },
+                )
             }
             composable("today") { TodayScreen(nav) }
             composable("money") { MoneyScreen(nav) }
@@ -173,7 +179,11 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("connection_health") { app.openfriday.ui.settings.ConnectionHealthScreen(nav) }
             composable("review_queue") { app.openfriday.expenses.ui.ReviewQueueScreen(nav) }
             composable("warranties") { DueHub(nav, "warranties") }
-            composable("electricity") { app.openfriday.life.ElectricityScreen(nav) }
+            // Electricity is a trend inside its Money category now; the old route still opens it.
+            composable("electricity") { app.openfriday.expenses.ui.CategoryTrendScreen(nav, null) }
+            composable("category_trend/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                app.openfriday.expenses.ui.CategoryTrendScreen(nav, it.arguments?.getLong("id"))
+            }
             composable("health_detail/{metric}") { app.openfriday.health.ui.HealthDetailScreen(nav, it.arguments?.getString("metric")) }
             composable("lab_reports") { app.openfriday.health.ui.LabReportsScreen(nav) }
             composable("inbox?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "todo" })) {

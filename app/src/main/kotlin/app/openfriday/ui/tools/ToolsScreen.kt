@@ -45,7 +45,6 @@ import app.openfriday.life.JournalStore
 import app.openfriday.life.ShoppingStore
 import app.openfriday.parsing.MerchantNormalizer
 import app.openfriday.ui.common.GlassField
-import app.openfriday.ui.common.LocalHideAmounts
 import app.openfriday.ui.common.Note
 import app.openfriday.ui.common.Page
 import app.openfriday.ui.common.PillTextButton
@@ -117,7 +116,6 @@ fun ToolsScreen(nav: NavController, vm: ToolsViewModel = hiltViewModel()) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     var rail by remember { mutableStateOf(Rail.get(context).map { it.route }) }
     val used = remember { UsageCounts.top(context, 4) }
-    val hidden = LocalHideAmounts.current
 
     fun tap(t: Tool) {
         if (!choosing) { nav.open(t.route); return }
@@ -149,7 +147,6 @@ fun ToolsScreen(nav: NavController, vm: ToolsViewModel = hiltViewModel()) {
             if (choosing) item { Note("Tap up to ${Rail.SIZE} tools to keep on Today. ${rail.size} of ${Rail.SIZE} chosen.") }
             else if (used.size >= 3) item(key = "used") { ToolGrid("Used most", used, null, ::tap) }
             Tools.groups.forEach { (name, list) -> item(key = name) { ToolGrid(name, list, rail.takeIf { choosing }, ::tap) } }
-            if (!hidden && !choosing) item { Note("Ask Friday for any of these by name, like \"open budgets\".") }
         }
     }
 }

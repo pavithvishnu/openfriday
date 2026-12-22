@@ -69,10 +69,19 @@ class Places @Inject constructor(
         return p
     }
 
+    /** Goes up when something deleted is brought back, so an open screen can reload. */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     fun deletePlace(name: String) {
+        val old = places().firstOrNull { it.name == name }
+        val lost = reminders().filter { it.place == name }
         secrets.saveSecret(PLACES, json.encodeToString(places().filter { it.name != "home" && it.name != name }))
         saveReminders(reminders().filter { it.place != name })
         CoroutineScope(Dispatchers.Default).launch { rearm() }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted $name") {
+            secrets.saveSecret(PLACES, json.encodeToString(places().filter { it.name != "home" } + old))
+            saveReminders(reminders() + lost); rearm(); changes.value++
+        }
     }
 
     suspend fun addReminder(what: String, place: Place, leaving: Boolean): PlaceReminder {
@@ -83,8 +92,10 @@ class Places @Inject constructor(
     }
 
     fun deleteReminder(id: Long) {
+        val old = reminders().firstOrNull { it.id == id }
         saveReminders(reminders().filter { it.id != id })
         CoroutineScope(Dispatchers.Default).launch { rearm() }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Reminder deleted") { saveReminders(reminders() + old); rearm(); changes.value++ }
     }
 
     private val fenceIntent: PendingIntent

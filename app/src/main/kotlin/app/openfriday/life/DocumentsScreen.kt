@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
 import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,7 +76,8 @@ fun DocumentsScreen(nav: NavController) {
     val context = LocalContext.current
     val vault = remember { EntryPointAccessors.fromApplication(context, VaultEntryPoint::class.java).vault() }
     val scope = rememberCoroutineScope()
-    var docs by remember { mutableStateOf(vault.all()) }
+    val restored by vault.changes.collectAsState()
+    var docs by remember(restored) { mutableStateOf(vault.all()) }
     var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var title by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

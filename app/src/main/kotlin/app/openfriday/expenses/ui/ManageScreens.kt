@@ -123,6 +123,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
     val budgets by vm.budgets.collectAsState()
     val spent by vm.spentByCategory.collectAsState()
     val total by vm.spentTotal.collectAsState()
+    val suggestions by vm.suggestions.collectAsState()
     var editing by remember { mutableStateOf<Pair<Long?, String>?>(null) }
 
     SubScaffold("Budgets", onBack) { padding ->
@@ -138,6 +139,13 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
                 }
                 HorizontalDivider()
             }
+            val open = suggestions.filterKeys { k -> budgets.none { it.categoryId == k } && (k == null || categories.any { it.id == k && it.isSpending }) }
+            if (open.isNotEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Suggested limits come from your last three months.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    app.openfriday.ui.common.GlassButton(onClick = { open.forEach { (k, v) -> vm.set(k, v, 80) } }) { Text(if (open.size == 1) "Use the suggestion" else "Use all ${open.size} suggestions") }
+                }
+            }
             items(categories.filter { it.isSpending }, key = { it.id }) { c ->
                 val b = budgets.firstOrNull { it.categoryId == c.id }
                 val s = spent[c.id] ?: 0L
@@ -145,7 +153,10 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
                     CategoryBadge(c.icon, c.colour, 32)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         if (b != null) BudgetBar(c.name, s, b.limitPaise, c.colour)
-                        else Row { Text(c.name, Modifier.weight(1f)); Text(if (s > 0) money(s) else "No budget", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        else {
+                            Row { Text(c.name, Modifier.weight(1f)); Text(if (s > 0) money(s) else "No budget", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            suggestions[c.id]?.let { Text("Suggested ${money(it)} a month", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                        }
                     }
                     if (b != null) IconButton(onClick = { vm.delete(b.id) }) { Icon(Icons.Outlined.Delete, "Remove budget") }
                 }
@@ -156,7 +167,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
         val existing = budgets.firstOrNull { it.categoryId == catId }
         AmountDialog(
             "$name budget",
-            existing?.limitPaise?.let { (it / 100).toString() } ?: "",
+            (existing?.limitPaise ?: suggestions[catId])?.let { (it / 100).toString() } ?: "",
             onDismiss = { editing = null },
             onSave = { vm.set(catId, it, existing?.alertAtPct ?: 80) },
         )

@@ -96,6 +96,7 @@ class ExpenseRepository @Inject constructor(private val db: AppDatabase, @Applic
     }
 
     suspend fun delete(id: Long) = db.transactions().delete(id)
+    suspend fun restore(tx: app.openfriday.core.db.TransactionEntity) = db.transactions().insert(tx)
 
     suspend fun addCategory(name: String, colour: Long, isSpending: Boolean): Long =
         db.categories().insert(CategoryEntity(name = name.trim(), icon = "label", colour = colour, isSpending = isSpending, sortOrder = 100))

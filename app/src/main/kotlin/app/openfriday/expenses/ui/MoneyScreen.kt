@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Search
@@ -168,7 +169,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                         }
                     }
                     if (byCategory.isNotEmpty()) SectionCard("By category", onClick = { nav.navigate("budgets") }) {
-                        CategoryBreakdown(byCategory)
+                        CategoryBreakdown(byCategory) { id -> nav.navigate("category_trend/$id") }
                     }
                     if (top.isNotEmpty()) SectionCard("Top merchants") {
                         top.forEach {
@@ -200,7 +201,7 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
 }
 
 @Composable
-fun CategoryBreakdown(items: List<CategoryTotal>) {
+fun CategoryBreakdown(items: List<CategoryTotal>, onOpen: ((Long) -> Unit)? = null) {
     val total = items.sumOf { it.totalPaise }.coerceAtLeast(1)
     // Stacked bar
     Canvas(Modifier.fillMaxWidth().height(14.dp)) {
@@ -213,7 +214,8 @@ fun CategoryBreakdown(items: List<CategoryTotal>) {
     }
     Spacer(Modifier.height(8.dp))
     items.forEach {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val id = it.categoryId
+        Row(Modifier.fillMaxWidth().then(if (onOpen != null && id != null) Modifier.clickable { onOpen(id) } else Modifier).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             CategoryBadge(it.icon, it.colour, size = 28)
             Spacer(Modifier.width(10.dp))
             Text(it.name ?: "Uncategorised", Modifier.weight(1f))

@@ -131,7 +131,10 @@ class SubscriptionsViewModel @Inject constructor(
         return usm.queryAndAggregateUsageStats(now - 60L * 86_400_000, now).mapValues { it.value.lastTimeUsed }.filterValues { it > 0 }
     }
 
-    fun cancel(b: RecurringBillEntity) = viewModelScope.launch { bills.update(b.copy(active = false)); load() }
+    fun cancel(b: RecurringBillEntity) = viewModelScope.launch {
+        bills.update(b.copy(active = false)); load()
+        app.openfriday.ui.common.Undo.offer("${b.name} marked cancelled") { bills.update(b); load() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -302,7 +305,11 @@ class OwedViewModel @Inject constructor(val owed: MoneyOwed, private val splits:
         owed.add(OwedItem(System.currentTimeMillis(), kind.name, from, paise, System.currentTimeMillis() - 86_400_000L, note)); load()
     }
     fun settle(id: Long) { owed.settle(id); items.value = owed.all() }
-    fun delete(id: Long) { owed.delete(id); items.value = owed.all() }
+    fun delete(id: Long) {
+        val old = owed.all().firstOrNull { it.id == id }
+        owed.delete(id); items.value = owed.all()
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.from}") { owed.add(old); items.value = owed.all() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

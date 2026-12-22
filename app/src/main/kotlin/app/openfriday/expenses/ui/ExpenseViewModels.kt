@@ -120,7 +120,9 @@ class TransactionEditViewModel @Inject constructor(
     }
 
     fun delete(done: () -> Unit) = viewModelScope.launch {
+        val old = loaded.value?.tx
         repo.delete(id)
+        if (old != null) app.openfriday.ui.common.Undo.offer("Payment deleted") { repo.restore(old) }
         done()
     }
 }
@@ -130,7 +132,7 @@ class BudgetsViewModel @Inject constructor(
     private val repo: ExpenseRepository,
     budgets: BudgetDao,
     categories: CategoryDao,
-    transactions: TransactionDao,
+    private val transactions: TransactionDao,
 ) : ViewModel() {
     private val month = TimeRange.month()
     val categories = categories.observeAll().state(this, emptyList())
@@ -140,7 +142,25 @@ class BudgetsViewModel @Inject constructor(
     val spentTotal = transactions.observeSpent(month.first, month.last).state(this, 0L)
 
     fun set(categoryId: Long?, limitPaise: Long, alertAt: Int) = viewModelScope.launch { repo.setBudget(categoryId, limitPaise, alertAt) }
-    fun delete(id: Long) = viewModelScope.launch { repo.deleteBudget(id) }
+    fun delete(id: Long) = viewModelScope.launch {
+        val old = budgets.value.firstOrNull { it.id == id }
+        repo.deleteBudget(id)
+        if (old != null) app.openfriday.ui.common.Undo.offer("Budget removed") { repo.setBudget(old.categoryId, old.limitPaise, old.alertAtPct) }
+    }
+
+    /** Limits based on the last three full months, by category (null = everything together). */
+    val suggestions = kotlinx.coroutines.flow.MutableStateFlow<Map<Long?, Long>>(emptyMap())
+    init {
+        viewModelScope.launch {
+            val now = java.time.YearMonth.now(TimeRange.zone)
+            val months = (1..3L).map { m -> TimeRange.month(now.minusMonths(m)).let { transactions.byCategory(it.first, it.last) } }
+            val ids = months.flatten().mapNotNull { it.categoryId }.toSet()
+            suggestions.value = buildMap {
+                ids.forEach { id -> app.openfriday.finance.BudgetHints.suggest(months.map { l -> l.filter { it.categoryId == id }.sumOf { it.totalPaise } })?.let { put(id, it) } }
+                app.openfriday.finance.BudgetHints.suggest(months.map { l -> l.sumOf { it.totalPaise } })?.let { put(null, it) }
+            }
+        }
+    }
 }
 
 @HiltViewModel
@@ -182,13 +202,13 @@ class CategoriesViewModel @Inject constructor(
     }.state(this, emptyList())
 
     fun addCategory(name: String, colour: Long, isSpending: Boolean) = viewModelScope.launch { repo.addCategory(name, colour, isSpending) }
-    fun deleteRule(r: CategoryRuleEntity) = viewModelScope.launch { rulesDao.delete(r) }
+    fun deleteRule(r: CategoryRuleEntity) = viewModelScope.launch { rulesDao.delete(r); app.openfriday.ui.common.Undo.offer("Rule for ${r.pattern} deleted") { rulesDao.upsert(r) } }
 }
 
 @HiltViewModel
 class UnparsedViewModel @Inject constructor(private val dao: UnparsedDao) : ViewModel() {
     val messages = dao.observeAll().state(this, emptyList())
-    fun delete(m: UnparsedMessageEntity) = viewModelScope.launch { dao.delete(m.id) }
+    fun delete(m: UnparsedMessageEntity) = viewModelScope.launch { dao.delete(m.id); app.openfriday.ui.common.Undo.offer("Message removed") { dao.insert(m) } }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

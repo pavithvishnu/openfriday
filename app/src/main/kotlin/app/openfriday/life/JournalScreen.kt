@@ -90,7 +90,11 @@ class JournalStore @Inject constructor(private val store: SecureStore) {
         return e
     }
 
-    fun delete(e: Entry) { _entries.value = store.update(KEY, Entry.serializer()) { l -> l.filter { it.id != e.id } }.sortedByDescending { it.at } }
+    fun delete(e: Entry) {
+        change { l -> l.filter { it.id != e.id } }
+        app.openfriday.ui.common.Undo.offer("Entry deleted") { change { it + e } }
+    }
+    private fun change(f: (List<Entry>) -> List<Entry>) { _entries.value = store.update(KEY, Entry.serializer(), f).sortedByDescending { it.at } }
 
     /** Monday to today. */
     fun thisWeek(today: LocalDate = LocalDate.now()): Journal.Week? {

@@ -55,7 +55,11 @@ import java.util.Locale
 @Composable
 fun RemindersScreen(nav: NavController, vm: RemindersViewModel = hiltViewModel()) {
     val reminders by vm.reminders.collectAsState()
-    var editing by remember { mutableStateOf<ReminderEntity?>(null) }
+    // A medicine read by the camera opens as a filled-in reminder to check.
+    var editing by remember {
+        mutableStateOf(app.openfriday.vision.ScanHandoff.take(app.openfriday.parsing.ScanSorter.Kind.MEDICINE)
+            ?.let { ReminderEntity(title = it.scan.name.orEmpty(), kind = "MEDICINE", hour = 21, minute = 0) })
+    }
 
     Scaffold(
         topBar = {
