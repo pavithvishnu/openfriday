@@ -138,6 +138,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -157,22 +159,31 @@ class TodayViewModel @Inject constructor(
     portfolio: app.openfriday.portfolio.data.PortfolioRepository,
     health: app.openfriday.core.db.HealthDao,
     private val home: HomeRepository,
+    healthGoals: app.openfriday.health.data.HealthPrefs,
+    private val healthRepo: app.openfriday.health.data.HealthRepository,
+    private val prices: app.openfriday.portfolio.prices.PriceRefresher,
     life: app.openfriday.core.db.LifeDao,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
-    private val month = TimeRange.month()
-    private val today = TimeRange.day()
+    /** Follows the date, so a screen left open overnight doesn't keep yesterday's totals. */
+    private val day = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val now = java.time.ZonedDateTime.now(TimeRange.zone)
+            emit(now.toLocalDate())
+            kotlinx.coroutines.delay(java.time.Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(TimeRange.zone)).toMillis().coerceIn(1_000, 15 * 60_000) + 500)
+        }
+    }.distinctUntilChanged()
     private fun <T> kotlinx.coroutines.flow.Flow<T>.st(init: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), init)
 
     val appSettings = settings.settings.st(null)
-    val monthSpent = transactions.observeSpent(month.first, month.last).st(0L)
-    val todaySpent = transactions.observeSpent(today.first, today.last).st(0L)
+    val monthSpent = day.flatMapLatest { d -> TimeRange.month(java.time.YearMonth.from(d)).let { transactions.observeSpent(it.first, it.last) } }.st(0L)
+    val todaySpent = day.flatMapLatest { d -> TimeRange.day(d).let { transactions.observeSpent(it.first, it.last) } }.st(0L)
     val budget = budgets.observeAll().map { b -> b.firstOrNull { it.categoryId == null }?.limitPaise }.st(null)
     val recent = transactions.observeRecent(5).st(emptyList())
     val billsDue = bills.observeActive().map { list ->
         val limit = System.currentTimeMillis() + 7 * 86_400_000L
-        // Card dues stay put until the next statement SMS, so hide ones more than 3 days past.
-        list.filter { it.nextDue <= limit && it.nextDue >= System.currentTimeMillis() - 3 * 86_400_000L }
+        // Overdue ones stay until they're paid (card dues for two weeks: their payment isn't always recognised).
+        list.filter { it.nextDue <= limit && (it.kind != "CARD_DUE" || it.nextDue >= System.currentTimeMillis() - 14 * 86_400_000L) }
     }.st(emptyList())
     /** Open reminders in the next 7 days and renewals due within 45 days. */
     val upcoming = combine(life.observeOpenReminders(), life.observeRenewals()) { rem, ren ->
@@ -203,7 +214,8 @@ class TodayViewModel @Inject constructor(
         }
     }
     val netWorth = portfolio.observeState().map { it.takeIf { s -> s.holdings.isNotEmpty() || s.liabilities.isNotEmpty() || s.cashPaise > 0 } }.st(null)
-    val health = health.observeDailySince(LocalDate.now().toString()).map { it.lastOrNull() }.st(null)
+    val stepGoal = healthGoals.goals.map { it.steps }.st(8000L)
+    val health = day.flatMapLatest { health.observeDailySince(it.toString()) }.map { it.lastOrNull() }.st(null)
     val brief = combine(settings.settings, monthSpent) { s, _ -> s }.mapLatest { briefBuilder.build(it) }.st(null)
     val devices = home.devices.map { all -> all.filter { it.favourite }.take(8) }.st(emptyList())
     val scenes = home.scenes.map { all -> all.sortedByDescending { it.favourite }.take(4) }.st(emptyList())
@@ -228,7 +240,8 @@ class TodayViewModel @Inject constructor(
     fun refreshAll() = viewModelScope.launch {
         refreshing.value = true
         if (homeConnected) runCatching { home.refreshStatus(devices.value.map { it.id }) }
-        kotlinx.coroutines.delay(500)
+        runCatching { healthRepo.sync() }
+        runCatching { prices.refresh() }
         refreshing.value = false
     }
 
@@ -304,7 +317,7 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
             val visible = widgets.filter { w ->
                 when (w) { TodayWidget.BILLS -> bills.isNotEmpty(); TodayWidget.NET_WORTH -> netWorth != null; else -> true }
             }
-            if (visible.isEmpty()) EmptyState("All cards are hidden. Tap the sliders icon to add some back.")
+            if (visible.isEmpty()) EmptyState("All cards are hidden. Open ⋮ at the top, then Customise this page.")
             val half = setOf(TodayWidget.BILLS, TodayWidget.UPCOMING, TodayWidget.NET_WORTH)
             val rows = buildList {
                 var i = 0
@@ -548,15 +561,17 @@ private fun SpendingWidget(nav: NavController, vm: TodayViewModel) {
     }
 }
 
+private fun startOfToday() = TimeRange.day(LocalDate.now(TimeRange.zone)).first
+
 @Composable
 private fun BillsWidget(nav: NavController, vm: TodayViewModel, modifier: Modifier) {
     val bills by vm.billsDue.collectAsState()
     if (bills.isEmpty()) return
-    Tile(modifier, title = "Bills this week", color = TileColors.Orange, art = Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
+    Tile(modifier, title = if (bills.any { it.nextDue < startOfToday() }) "Bills to pay" else "Bills this week", color = TileColors.Orange, art = Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
         bills.take(3).forEach { b ->
             Column(Modifier.padding(vertical = 4.dp)) {
                 Text(app.openfriday.parsing.MerchantNormalizer.tidy(b.name), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(listOfNotNull(b.amountPaise?.let { money(it) }, b.nextDue.format(dayFormat)).joinToString(" · "),
+                Text(listOfNotNull(b.amountPaise?.let { money(it) }, if (b.nextDue < startOfToday()) "overdue" else b.nextDue.format(dayFormat)).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
             }
         }
@@ -640,10 +655,11 @@ private fun HealthWidget(nav: NavController, vm: TodayViewModel) {
     TileRow {
         Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = TileColors.Green, art = Icons.Outlined.DirectionsWalk, onClick = { nav.navigate("health_detail/steps") }) {
             val steps = h.steps ?: 0
+            val goal by vm.stepGoal.collectAsState()
             Text("%,d".format(steps), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text("/ 8,000", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+            Text("/ %,d".format(goal), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             Spacer(Modifier.height(12.dp))
-            TileBar(steps / 8000f, Color.White)
+            TileBar(steps / goal.coerceAtLeast(1).toFloat(), Color.White)
             h.restingHr?.let {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

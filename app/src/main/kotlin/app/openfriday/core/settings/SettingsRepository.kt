@@ -60,6 +60,8 @@ data class AppSettings(
     val lockTimeoutSeconds: Int = 60,
     val hideAmounts: Boolean = false,
     val blockScreenshots: Boolean = true,
+    /** Ask for the app lock in the quick assistant too (off: only when a screen is opened from it). */
+    val lockAssistant: Boolean = false,
     val briefEnabled: Boolean = true,
     val briefHour: Int = 7,
     val briefMinute: Int = 30,
@@ -81,6 +83,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val lockTimeout = intPreferencesKey("lock_timeout_s")
         val hideAmounts = booleanPreferencesKey("hide_amounts")
         val blockScreenshots = booleanPreferencesKey("block_screenshots")
+        val lockAssistant = booleanPreferencesKey("lock_assistant")
         val briefEnabled = booleanPreferencesKey("brief_enabled")
         val briefHour = intPreferencesKey("brief_hour")
         val briefMinute = intPreferencesKey("brief_minute")
@@ -113,6 +116,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         lockTimeoutSeconds = this[K.lockTimeout] ?: 60,
         hideAmounts = this[K.hideAmounts] ?: false,
         blockScreenshots = this[K.blockScreenshots] ?: true,
+        lockAssistant = this[K.lockAssistant] ?: false,
         briefEnabled = this[K.briefEnabled] ?: true,
         briefHour = this[K.briefHour] ?: 7,
         briefMinute = this[K.briefMinute] ?: 30,
@@ -131,6 +135,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setAppLock(v: Boolean) = context.dataStore.edit { it[K.appLock] = v }
     suspend fun setLockTimeout(seconds: Int) = context.dataStore.edit { it[K.lockTimeout] = seconds }
     suspend fun setHideAmounts(v: Boolean) = context.dataStore.edit { it[K.hideAmounts] = v }
+    suspend fun setLockAssistant(v: Boolean) = context.dataStore.edit { it[K.lockAssistant] = v }
     suspend fun setBlockScreenshots(v: Boolean) = context.dataStore.edit { it[K.blockScreenshots] = v }
     suspend fun setBriefEnabled(v: Boolean) = context.dataStore.edit { it[K.briefEnabled] = v }
     suspend fun setBriefTime(hour: Int, minute: Int) = context.dataStore.edit {

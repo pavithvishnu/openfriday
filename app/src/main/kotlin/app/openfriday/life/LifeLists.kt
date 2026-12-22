@@ -315,14 +315,34 @@ class WarrantyViewModel @Inject constructor(
 
     fun save(w: Warranty) = viewModelScope.launch {
         val saved = w.copy(id = if (w.id == 0L) System.currentTimeMillis() else w.id)
-        items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != saved.id } + saved }.sortedBy { it.ends }
         saved.billDoc?.let { t -> vault.find(t)?.let { vault.rename(it, "Bill: ${saved.product}") } }
         // Warns 30 days ahead through Renewals' reminders.
-        renewals.save(RenewalEntity(title = "${saved.product} warranty", kind = "OTHER", dueDate = saved.ends.toString(), source = "WARRANTY", remindDaysBefore = 30))
+        val old = items.value.firstOrNull { it.id == saved.id }
+        linkRenewal(old, saved)
+        items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != saved.id } + saved }.sortedBy { it.ends }
         prefill.value = null
     }
 
-    fun delete(w: Warranty) { items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != w.id } }.sortedBy { it.ends } }
+    fun delete(w: Warranty) = viewModelScope.launch {
+        items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != w.id } }.sortedBy { it.ends }
+        linkRenewal(w, null)
+        app.openfriday.ui.common.Undo.offer("Deleted ${w.product}") {
+            items.value = store.update(KEY, Warranty.serializer()) { l -> l + w }.sortedBy { it.ends }
+            linkRenewal(null, w)
+        }
+    }
+
+    /** Keeps one reminder per warranty: the old one is changed or removed, extra copies from earlier edits too. */
+    private suspend fun linkRenewal(old: Warranty?, new: Warranty?) {
+        val titles = listOfNotNull(old, new).map { "${it.product.trim()} warranty" }
+        val linked = renewals.fromWarranty().filter { r -> titles.any { it.equals(r.title, true) } }
+        linked.drop(if (new == null) 0 else 1).forEach { renewals.delete(it.id) }
+        if (new == null) return
+        val r = linked.firstOrNull() ?: RenewalEntity(title = "", kind = "OTHER", dueDate = "", source = "WARRANTY", remindDaysBefore = 30)
+        val due = new.ends.toString()
+        renewals.save(r.copy(title = "${new.product.trim()} warranty", dueDate = due,
+            done = r.done && r.dueDate == due, lastNotifiedDate = if (r.dueDate == due) r.lastNotifiedDate else null))
+    }
 
     private companion object { const val KEY = "warranties" }
 }

@@ -100,7 +100,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             when {
                 pendingRoute.startsWith("assistant") -> assistant = pendingRoute.contains("voice=1")
                 pendingRoute in tabs.map { it.route } -> nav.switchTab(pendingRoute)
-                else -> nav.navigate(pendingRoute) { launchSingleTop = true }
+                else -> nav.open(pendingRoute)
             }
             onRouteHandled()
         }
@@ -164,6 +164,7 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("habits") { app.openfriday.life.HabitsScreen(nav) }
             composable("life_review") { app.openfriday.life.LifeReviewScreen(nav) }
             composable("shopping") { app.openfriday.life.ShoppingScreen(nav) }
+            composable("sent_log") { app.openfriday.assistant.SentLogScreen(nav) }
             composable("agent_log") { app.openfriday.assistant.AgentLogScreen(nav) }
             composable("connection_health") { app.openfriday.ui.settings.ConnectionHealthScreen(nav) }
             composable("review_queue") { app.openfriday.expenses.ui.ReviewQueueScreen(nav) }
@@ -237,6 +238,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
                 FloatingTabBar(current, shown = barShown && !barHeld, onHeld = { barHeld = it }, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
             }
         }
+        androidx.compose.runtime.CompositionLocalProvider(app.openfriday.ui.common.LocalBarInset provides (if (onTab) 78.dp else 0.dp)) {
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { app.openfriday.ui.common.UndoHost() }
+        }
       }
     }
 
@@ -245,11 +249,16 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             startVoice = voice,
             onNavigate = { route ->
                 assistant = null
-                if (route in tabs.map { it.route }) nav.switchTab(route) else nav.navigate(route) { launchSingleTop = true }
+                if (route in tabs.map { it.route }) nav.switchTab(route) else nav.open(route)
             },
             onDismiss = { assistant = null },
         )
     }
+}
+
+/** Opens a page by name; an unknown one (from an old notification or a model's guess) is ignored instead of crashing. */
+fun androidx.navigation.NavController.open(route: String) {
+    runCatching { navigate(route) { launchSingleTop = true } }.onFailure { android.util.Log.w("AppRoot", "No page called ${route.substringBefore('?')}") }
 }
 
 fun androidx.navigation.NavController.switchTab(route: String) = navigate(route) {

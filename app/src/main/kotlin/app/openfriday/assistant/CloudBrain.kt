@@ -43,6 +43,7 @@ import javax.inject.Singleton
 class CloudBrain @Inject constructor(
     private val secrets: DatabaseKeyStore,
     private val settings: app.openfriday.core.settings.SettingsRepository,
+    private val sent: SentLog,
 ) {
     enum class Provider(val id: String, val label: String) {
         GEMINI("gemini", "Gemini (free tier)"),
@@ -94,6 +95,7 @@ class CloudBrain @Inject constructor(
     ): Result {
         if (provider == Provider.LOCAL) return raw(provider, model, system, history, input, tools, call)
         val (clean, restore) = privacy()
+        sent.add(Sent(System.currentTimeMillis(), provider.label, "Question", clean(input), history.size))
         val r = raw(provider, model, clean(system) + NAME_NOTE, history.map { clean(it.first) to clean(it.second) }, clean(input), tools) { ref, args ->
             clean(call(ref, restoreArgs(args, restore)))
         }
@@ -385,7 +387,7 @@ class CloudBrain @Inject constructor(
     private fun fallbackModels(p: Provider) = when (p) {
         Provider.GEMINI -> listOf(DEFAULT_GEMINI).map { ModelOption(p, it, it) }
         Provider.CLAUDE -> listOf(
-            "claude-opus-5-5" to "Claude Opus 5.5", "claude-sonnet-5-5" to "Claude Sonnet 5.5",
+            "claude-opus-5-6" to "Claude Opus 5.6", "claude-sonnet-5-6" to "Claude Sonnet 5.6",
             "claude-haiku-5-5" to "Claude Haiku 5.5", "claude-fable-5-2" to "Claude Fable 5.2",
         ).map { (id, l) -> ModelOption(p, id, l) }
         Provider.LOCAL -> emptyList()
@@ -431,7 +433,12 @@ class CloudBrain @Inject constructor(
     /** A short answer with no tools and no web search: used to translate and draft text the person already chose to send. */
     suspend fun complete(provider: Provider, model: String?, system: String, input: String): String = try {
         (if (provider == Provider.LOCAL) rawComplete(provider, model, system, input)
-        else { val (clean, restore) = privacy(); restore(rawComplete(provider, model, clean(system) + NAME_NOTE, clean(input))) })
+        else {
+            val (clean, restore) = privacy()
+            val text = clean(input)
+            sent.add(Sent(System.currentTimeMillis(), provider.label, if ("Screen (app " in text) "Phone control" else "Short task", text))
+            restore(rawComplete(provider, model, clean(system) + NAME_NOTE, text))
+        })
             .also { if (it.isNotBlank()) { lastGood = provider; coolUntil.remove(provider) } }
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { noteFailure(provider, e); throw e }
 
@@ -459,6 +466,7 @@ class CloudBrain @Inject constructor(
     /** One Google-grounded answer from Gemini, with the pages it used. Only [question] is sent. */
     suspend fun webSearch(question: String, model: String? = null, history: List<Pair<String, String>> = emptyList()): Result {
         val (clean, restore) = privacy()
+        sent.add(Sent(System.currentTimeMillis(), "Gemini and Google Search", "Web search", clean(question), history.size.coerceAtMost(4)))
         val r = rawWebSearch(clean(question), model, history.map { clean(it.first) to clean(it.second) })
         return r.copy(text = restore(r.text))
     }
@@ -592,7 +600,7 @@ class CloudBrain @Inject constructor(
 
     companion object {
         const val DEFAULT_GEMINI = "gemini-3.8-flash"
-        const val DEFAULT_CLAUDE = "claude-opus-5-5"
+        const val DEFAULT_CLAUDE = "claude-opus-5-6"
         const val DEFAULT_NVIDIA = "nvidia/nemotron-3.5-lightning-30b-a3b"
         const val DEFAULT_OPENROUTER = "nvidia/nemotron-3.5-lightning:free"
         /** Added to the system prompt whenever the owner's name is masked. */

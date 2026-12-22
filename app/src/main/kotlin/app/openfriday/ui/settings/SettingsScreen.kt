@@ -114,6 +114,7 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                     headlineContent = { Text("Lock again after") },
                     supportingContent = { Text(timeoutLabel(s.lockTimeoutSeconds)) },
                 )
+                if (s.appLockEnabled) SwitchRow("Lock the quick assistant too", "Friday asks for your fingerprint before answering from another app", s.lockAssistant, vm::setLockAssistant)
                 SwitchRow("Hide amounts", "Show ₹••• everywhere, for use in public", s.hideAmounts, vm::setHideAmounts)
                 SwitchRow("Block screenshots", "Also hides the app in the recent apps view", s.blockScreenshots, vm::setBlockScreenshots)
             }

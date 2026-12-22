@@ -139,7 +139,7 @@ class BackupExtras @Inject constructor(
             "routine_home_location", "cameras",
         )
         private val PREF_FILES = listOf(
-            "cards", "chat_history", "epf", "evening", "fire", "gmail_alerts", "goals", "journal", "month_report",
+            "bill_days", "cards", "chat_history", "epf", "evening", "fire", "gmail_alerts", "goals", "journal", "month_report",
             "notification_sounds", "nudges", "portfolio_nudges", "renewals", "sleep_coach", "smart_inbox", "splits",
             "symptoms", "tax_plan", "today_cards", "water_reminders", "cameras",
         )

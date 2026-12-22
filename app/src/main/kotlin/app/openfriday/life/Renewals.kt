@@ -85,6 +85,8 @@ class Renewals @Inject constructor(
 
     suspend fun save(r: RenewalEntity) { dao.upsertRenewal(r.copy(title = r.title.trim())) }
     suspend fun delete(id: Long) = dao.deleteRenewal(id)
+    /** The reminders made for warranties. */
+    suspend fun fromWarranty(): List<RenewalEntity> = dao.renewals().filter { it.source == "WARRANTY" }
 
     /** Marks it renewed until [next], or done for good when [next] is null. */
     suspend fun renewed(r: RenewalEntity, next: LocalDate?) {

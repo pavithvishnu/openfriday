@@ -18,13 +18,14 @@ import javax.inject.Inject
 
 /**
  * The quick assistant: opened by the phone's digital assistant gesture, the voice command button or the Ask tile.
- * It shows only the Friday sheet over whatever is on screen, so it doesn't ask for the app lock. Opening any
+ * It shows only the Friday sheet over whatever is on screen, so it doesn't ask for the app lock unless that's switched on in Settings. Opening any
  * screen from an answer goes through MainActivity, which still asks. On the lock screen the phone must be
  * unlocked first.
  */
 @AndroidEntryPoint
 class AssistActivity : FragmentActivity() {
     @Inject lateinit var settingsRepo: SettingsRepository
+    @Inject lateinit var lock: app.openfriday.core.security.AppLockManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -34,9 +35,16 @@ class AssistActivity : FragmentActivity() {
         setContent {
             val s by settingsRepo.settings.collectAsState(initial = null)
             val settings = s ?: return@setContent
+            // Like the app itself: hidden from screenshots, screen sharing and the recent apps view.
+            androidx.compose.runtime.LaunchedEffect(settings.blockScreenshots) {
+                if (settings.blockScreenshots) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            val locked by lock.locked.collectAsState()
             OpenfridayTheme(mode = settings.themeMode, dynamic = settings.dynamicColour) {
                 CompositionLocalProvider(LocalHideAmounts provides settings.hideAmounts) {
-                    AssistantSheet(
+                    if (settings.appLockEnabled && settings.lockAssistant && locked) app.openfriday.ui.LockScreen(onUnlocked = lock::unlock)
+                    else AssistantSheet(
                         startVoice = !intent.getBooleanExtra(EXTRA_SHARED, false),
                         onNavigate = { route ->
                             startActivity(

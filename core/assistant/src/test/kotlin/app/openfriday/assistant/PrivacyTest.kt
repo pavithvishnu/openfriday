@@ -38,6 +38,24 @@ class PrivacyTest {
         assertTrue(tool("list_all", ""","annotations":{"destructiveHint":true}""").needsOk)
     }
 
+    @Test fun hidesAmountsInModelAnswers() {
+        assertEquals("You spent ₹••• and saved ₹•••, up 12% over 3 days.", Redactor.hideAmounts("You spent ₹1,23,456.50 and saved 2.5 lakh, up 12% over 3 days."))
+        assertEquals("Net worth is ₹•••.", Redactor.hideAmounts("Net worth is Rs. 45,00,000."))
+    }
+
+    @Test fun soundGateRestsInAQuietRoom() {
+        val g = SoundGate(holdBuffers = 5)
+        fun buf(level: Int) = ShortArray(1600) { (if (it % 2 == 0) level else -level).toShort() }
+        repeat(20) { g.hear(buf(30), 1600) }
+        assertFalse(g.open)
+        assertTrue(g.hear(buf(900), 1600))
+        repeat(4) { assertTrue(g.hear(buf(30), 1600)) }
+        assertFalse(g.hear(buf(30), 1600))
+        // A steady fan stops counting as speech after a while.
+        repeat(400) { g.hear(buf(300), 1600) }
+        assertFalse(g.open)
+    }
+
     @Test fun unencryptedAddressesOnlyAtHome() {
         listOf("https://mcp.example.com/mcp", "http://192.168.0.5:3000/mcp", "http://10.1.2.3", "http://172.20.0.1", "http://localhost:8080",
             "http://server.local/mcp", "http://nas:11434", "http://100.100.1.1").forEach { assertTrue(it, Mcp.safeAddress(it)) }

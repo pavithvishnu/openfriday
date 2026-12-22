@@ -381,11 +381,15 @@ class AssistantEngine @Inject constructor(
         }
         is Intent.BillsDue -> {
             val now = System.currentTimeMillis()
-            val due = bills.dueBetween(now - 86_400_000L, now + 14 * 86_400_000L).sortedBy { it.nextDue }
-            if (due.isEmpty()) Reply("No bills due in the next two weeks.")
-            else Reply("Due soon: " + due.joinToString("; ") { b ->
-                b.name + (b.amountPaise?.let { " ${Money.formatInr(it, false)}" } ?: "") + " on " + java.time.Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).format(dayFmt)
-            } + ".", route = "bills")
+            val today = TimeRange.day(LocalDate.now(TimeRange.zone)).first
+            fun line(b: app.openfriday.core.db.RecurringBillEntity) =
+                b.name + (b.amountPaise?.let { " ${rs(it)}" } ?: "") + " on " + java.time.Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).format(dayFmt)
+            val (late, soon) = bills.dueBetween(now - 60 * 86_400_000L, now + 14 * 86_400_000L).sortedBy { it.nextDue }.partition { it.nextDue < today }
+            val parts = listOfNotNull(
+                late.takeIf { it.isNotEmpty() }?.let { l -> "Overdue: " + l.joinToString("; ") { line(it) } + "." },
+                soon.takeIf { it.isNotEmpty() }?.let { l -> "Due soon: " + l.joinToString("; ") { line(it) } + "." },
+            )
+            if (parts.isEmpty()) Reply("No bills due in the next two weeks.") else Reply(parts.joinToString(" "), route = "bills")
         }
         is Intent.WebSearch -> {
             if (!brain.canSearchWeb()) Reply("To search the web, add your free Gemini API key in Settings → Connections. Only your question is sent.", route = "connections")
@@ -425,13 +429,13 @@ class AssistantEngine @Inject constructor(
         is Intent.Split -> {
             val share = splits.splitEqually(intent.amountPaise, intent.people, intent.what, null)
             val names = intent.people.joinToString(" and ") { it.replaceFirstChar(Char::uppercase) }
-            Reply("Done. $names owe${if (intent.people.size == 1) "s" else ""} you ${Money.formatInr(share, false)}" +
+            Reply("Done. $names owe${if (intent.people.size == 1) "s" else ""} you ${rs(share)}" +
                 (if (intent.people.size > 1) " each" else "") + ". Open Split expenses to send a UPI request.", route = "splits")
         }
         is Intent.WhoOwes -> {
             val b = splits.balances()
             if (b.isEmpty()) Reply("You're all settled up.", route = "splits")
-            else Reply(b.take(5).joinToString("; ") { if (it.paise > 0) "${it.person} owes you ${Money.formatInr(it.paise, false)}" else "you owe ${it.person} ${Money.formatInr(-it.paise, false)}" } + ".", route = "splits")
+            else Reply(b.take(5).joinToString("; ") { if (it.paise > 0) "${it.person} owes you ${rs(it.paise)}" else "you owe ${it.person} ${rs(-it.paise)}" } + ".", route = "splits")
         }
         is Intent.MonthReport -> {
             val m = java.time.YearMonth.now(TimeRange.zone).let { if (intent.lastMonth) it.minusMonths(1) else it }
@@ -795,7 +799,7 @@ class AssistantEngine @Inject constructor(
         } ?: what?.let { w -> keywordCategory(w)?.let { n -> cats.firstOrNull { it.name.equals(n, true) } } }
         expenses.addManual(i.amountPaise, "DEBIT", what?.takeIf { decided == null || decided.name.lowercase() != it.lowercase() }, decided?.id,
             System.currentTimeMillis(), what ?: "Added by voice", null, null)
-        return Reply("Added ${Money.formatInr(i.amountPaise, false)}" + (decided?.let { " under ${it.name}" } ?: "") + (what?.let { " for $it" } ?: "") + ".", route = "money")
+        return Reply("Added ${rs(i.amountPaise)}" + (decided?.let { " under ${it.name}" } ?: "") + (what?.let { " for $it" } ?: "") + ".", route = "money")
     }
 
     /** Everyday words the bank-SMS categoriser doesn't know. */
@@ -1030,7 +1034,7 @@ class AssistantEngine @Inject constructor(
         )
         // Auto: Gemini Nano couldn't answer, so try a cloud model after all.
         if (answer == null && auto) cloud(text, force = true)?.let { return it }
-        return if (answer != null) Reply(answer, usedModel = true)
+        return if (answer != null) Reply(if (settings.current().hideAmounts) Redactor.hideAmounts(answer) else answer, usedModel = true)
         else (cloudError ?: failed)?.let { Reply(it) } ?: Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
     }
 

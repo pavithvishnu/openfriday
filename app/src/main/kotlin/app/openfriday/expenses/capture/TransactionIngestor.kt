@@ -138,7 +138,8 @@ class TransactionIngestor @Inject constructor(
             }
 
         val account = accountFor(p)
-        if (account != null && p.balancePaise != null) {
+        // An older message (a late email, an inbox scan) must not replace a newer balance.
+        if (account != null && p.balancePaise != null && p.occurredAt >= (account.balanceAt ?: 0L)) {
             db.accounts().update(account.copy(balancePaise = p.balancePaise, balanceAt = p.occurredAt, updatedAt = System.currentTimeMillis()))
         }
 

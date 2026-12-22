@@ -173,9 +173,10 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
     val scheme = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
     val day = 86_400_000L
+    val today0 = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val active = bills.filter { it.active }
-    val overdue = active.filter { it.nextDue < now - day / 2 }
-    val soon = active.filter { it.nextDue >= now - day / 2 && it.nextDue <= now + 7 * day }
+    val overdue = active.filter { it.nextDue < today0 }
+    val soon = active.filter { it.nextDue >= today0 && it.nextDue <= now + 7 * day }
     val later = active.filter { it.nextDue > now + 7 * day }.sortedBy { it.nextDue }
     val paused = bills.filter { !it.active }
     val due30 = active.filter { it.nextDue <= now + 30 * day }
@@ -243,7 +244,7 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
             section("Paused", paused)
             item {
                 Text(
-                    "Friday finds repeating payments by itself and reads credit card due dates from SMS, then reminds you before each one. Mark a bill paid to move it to its next due date.",
+                    "Friday finds repeating payments by itself and reads credit card due dates from SMS, then reminds you before each one. A bill moves to its next date when its payment comes in or you mark it paid; until then it stays here as overdue.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(4.dp, 8.dp),
                 )
             }
@@ -335,10 +336,12 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         androidx.compose.material3.DropdownMenuItem(text = { Text(if (b.active) "Pause reminders" else "Resume") }, onClick = { menu = false; vm.setActive(b, !b.active) })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", color = scheme.error) }, onClick = { menu = false; vm.delete(b.id) })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", color = scheme.error) }, onClick = { menu = false; vm.delete(b) })
                     }
                 }
             }
+            if (b.active && days < 0) Text("Did you pay this? I haven't seen a matching payment.",
+                Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             if (b.active) {
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(50), color = dueColor.copy(alpha = 0.14f)) {
@@ -348,7 +351,7 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
                     app.openfriday.ui.common.GlassButton(onClick = { vm.markPaid(b) }) {
                         Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
                         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp))
-                        Text("Mark paid")
+                        Text(if (days < 0) "Yes, paid" else "Mark paid")
                     }
                 }
             }

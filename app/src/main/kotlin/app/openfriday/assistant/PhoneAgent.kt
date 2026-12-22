@@ -137,6 +137,7 @@ class PhoneAgent @Inject constructor(
             mode.collect { on ->
                 if (on && endsAt.value == 0L) { endsAt.value = System.currentTimeMillis() + SESSION_MS; armTimer() }
                 if (!on) { endsAt.value = 0L; timer?.cancel(); micMuted.value = false }
+                if (on || !running.value) FridayAgentService.instance?.listen(on)
                 PhoneControlSurfaces.refresh(context, on)
             }
         }
@@ -182,11 +183,12 @@ class PhoneAgent @Inject constructor(
             val steps = mutableListOf<String>()
             val model = arrayOf("")
             FridayStatus.start()
+            FridayAgentService.instance?.listen(true)
             pointerFor(goal)
             Log.i(TAG, "task started (${goal.length} chars)")
             val result = try {
                 runCatching { loop(goal, steps, model) }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) "Stopped." else "I had to stop: ${e.message}" }
-            } finally { FridayStatus.stop() }
+            } finally { FridayStatus.stop(); if (!mode.value) FridayAgentService.instance?.listen(false) }
             Log.i(TAG, "task ended after ${steps.size} steps with ${model[0].ifBlank { "no model" }}: ${result.take(80)}")
             runCatching { log.add(AgentRun(System.currentTimeMillis(), goal, model[0].ifBlank { "no model" }, steps.toList(), result)) }
             running.value = false
@@ -349,11 +351,6 @@ class PhoneAgent @Inject constructor(
 
     private suspend fun loop(goal: String, done: MutableList<String>, model: Array<String>): String {
         val svc = FridayAgentService.instance ?: return "Turn on Openfriday under Accessibility → Installed apps first."
-        val (main, privateDriver) = drivers()
-        // Google only lets Gemini Nano run while Openfriday itself is on screen, so it can't drive other apps.
-        if (main == null) return "I need a model that can use apps: add a free Gemini, NVIDIA or OpenRouter key in Settings → Connections " +
-            "(Gemini Nano only works inside Openfriday). Then ask again."
-        model[0] = main?.label.orEmpty()
         svc.overlay(Overlay("Working on: $goal", null))
         // Plain commands ("scroll down", "tap the first result", "go back") run straight away, with no AI.
         PhoneCommand.parseAll(goal)?.let { cmds ->
@@ -362,6 +359,11 @@ class PhoneAgent @Inject constructor(
             quietOk = lastCommandsOk && cmds.none { it is PhoneCommand.ReadScreen }
             return said
         }
+        val (main, privateDriver) = drivers()
+        // Google only lets Gemini Nano run while Openfriday itself is on screen, so it can't drive other apps.
+        if (main == null) return "I need a model that can use apps: add a free Gemini, NVIDIA or OpenRouter key in Settings → Connections " +
+            "(Gemini Nano only works inside Openfriday). Then ask again."
+        model[0] = main.label
         var ownScreens = 0
         // "Open Chrome and search…": open the app straight away rather than asking a model to find it.
         Regex("""(?i)^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s+(?:and|then|to)\b.*|,.*)?$""").find(goal.trim())?.groupValues?.get(1)?.let { app ->
@@ -399,7 +401,15 @@ class PhoneAgent @Inject constructor(
             } else stuck = 0
             lastSig = sig
             val sensitiveApp = isSensitive(screen.pkg) || screen.hasPin
-            val driver = if (sensitiveApp) privateDriver else main
+            var driver = if (sensitiveApp) privateDriver else main
+            // Chats and mail: the first time in each app, say plainly that its screen goes to a cloud model.
+            if (!sensitiveApp && driver != null && !driver.private && isPersonal(screen.pkg) && !cloudOk.getBoolean(screen.pkg, false)) {
+                val name = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(screen.pkg, 0)) } }.getOrDefault("this app")
+                if (svc.ask("To work in $name I'd send the text on its screen to ${driver.label}, messages included. Allow for $name from now on?", "Allow"))
+                    cloudOk.edit().putBoolean(screen.pkg, true).apply()
+                else if (privateDriver != null) driver = privateDriver
+                else return "Okay, I didn't read $name."
+            }
             driver?.let { model[0] = it.label }
             if (driver == null) {
                 Log.i(TAG, "step ${step + 1}: protected app ${screen.pkg}, no private model")
@@ -465,13 +475,15 @@ class PhoneAgent @Inject constructor(
                     } else {
                         if (needsOk(label) || needsOk(say)) {
                             // Never a second pay/send: after a timeout or a loop it could go through twice.
-                            if (committed.isNotEmpty()) {
-                                Log.w(TAG, "step ${step + 1}: refused a second pay/send tap")
-                                return "I already tapped \"${committed.first()}\" once, so I won't tap another pay or send button. Please check in the app whether it went through."
+                            // Other buttons ("Proceed", then "Pay") are fine: each one waits for an OK of its own.
+                            val same = screen.pkg + "|" + norm(label)
+                            if (same in committed) {
+                                Log.w(TAG, "step ${step + 1}: refused to repeat a pay/send tap")
+                                return "I already tapped \"${label.take(40)}\" once, so I won't tap it again. Please check in the app whether it went through."
                             }
                             val ok = svc.ask("Tap \"${label.take(60)}\"? ${say.take(120)}", "Allow")
                             if (!ok) return "Okay, I stopped before \"${label.take(40)}\"."
-                            committed += label.take(40)
+                            committed += same
                         }
                         svc.overlay(Overlay("Tapping ${label.take(40)}", null))
                         svc.tap(el)
@@ -559,7 +571,8 @@ class PhoneAgent @Inject constructor(
         PhoneCommand.Screenshot -> Ran(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT), "Screenshot taken.")
         PhoneCommand.Enter -> {
             val f = svc.focusedInput()
-            Ran(f?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true, if (f != null) "Done." else "There's no text box selected.")
+            if (f != null && sendsOnEnter(f) && !svc.ask("Press Enter here? It may send your message.", "Allow")) Ran(false, "Okay, I didn't press it.")
+            else Ran(f?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true, if (f != null) "Done." else "There's no text box selected.")
         }
         PhoneCommand.ReadScreen -> {
             val screen = svc.snapshot()
@@ -609,6 +622,13 @@ class PhoneAgent @Inject constructor(
         }
     }
 
+    /** A text box in a chat, mail or social app that isn't clearly a search box. */
+    private fun sendsOnEnter(n: AccessibilityNodeInfo): Boolean = isPersonal(n.packageName?.toString().orEmpty()) &&
+        !Regex("(?i)search|find").containsMatchIn(listOfNotNull(n.hintText, n.viewIdResourceName, n.contentDescription).joinToString(" "))
+
+    /** Apps the person allowed a cloud model to read ("Allow for WhatsApp from now on"). */
+    private val cloudOk get() = context.getSharedPreferences("phone_control_cloud", Context.MODE_PRIVATE)
+
     private fun setText(n: AccessibilityNodeInfo, text: String): Boolean {
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
@@ -628,6 +648,8 @@ class PhoneAgent @Inject constructor(
         }
         if (!setText(box, q)) return Ran(false, "I couldn't type in the search box.")
         delay(200)
+        // In a chat app the only text box may be the message box: Enter there could send the words to someone.
+        if (sendsOnEnter(box)) return Ran(true, "I typed $q but didn't press Enter, because this looks like a message box.")
         box.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         return Ran(true, "Searching for $q.")
     }
@@ -765,6 +787,10 @@ class PhoneAgent @Inject constructor(
 
         fun isSensitive(pkg: String) = pkg in sensitivePkgs || Regex("(?i)bank|upi|wallet|pay\\b|health|insurance|loan|mutualfund|demat").containsMatchIn(pkg)
 
+        /** Chat, mail and social apps: other people's words are on screen, and Enter may send. */
+        fun isPersonal(pkg: String) = Regex("(?i)whatsapp|telegram|messag|\\bmms\\b|android\\.gm\\b|outlook|mail|signal|securesms|instagram|facebook|orca|slack|teams|discord|snapchat|linkedin|twitter|dialer|contacts|calendar")
+            .containsMatchIn(pkg)
+
         private val PLAN_SYSTEM = """
             You plan how to do a task on an Android phone by tapping and typing in apps. Reply with ONLY JSON:
             {"steps": ["<short step>", ...]} with 2 to 6 steps, each under 8 words, like "Open Uber", "Set destination to Home", "Pick the cheapest ride".
@@ -804,11 +830,14 @@ class FridayAgentService : AccessibilityService() {
         applicationContext.getSharedPreferences("phone_control", Context.MODE_PRIVATE).edit().putBoolean("wanted", true).apply()
         // Listen for scrolls and content changes too (set here, not in the XML, so updates never switch the service off).
         // Without them Android keeps serving an old copy of the screen, so a scroll looked like "nothing moved".
-        runCatching {
-            serviceInfo = serviceInfo.apply {
-                eventTypes = eventTypes or AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-            }
-        }
+        // Only while Friday is working, though: every scroll in every app would otherwise wake this app.
+        listen(false)
+    }
+
+    /** Scroll and content events on or off; on for the length of a task or phone-control session. */
+    fun listen(on: Boolean) {
+        val busy = AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        runCatching { serviceInfo = serviceInfo.apply { eventTypes = if (on) eventTypes or busy else eventTypes and busy.inv() } }
     }
 
     /** The virtual mouse pointer (shown on request). */

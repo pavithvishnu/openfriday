@@ -227,7 +227,7 @@ interface RecurringBillDao {
     @Update suspend fun update(b: RecurringBillEntity)
     @Query("DELETE FROM recurring_bill WHERE id = :id") suspend fun delete(id: Long)
     @Query("SELECT * FROM recurring_bill WHERE active = 1 ORDER BY nextDue") fun observeActive(): Flow<List<RecurringBillEntity>>
-    @Query("SELECT * FROM recurring_bill ORDER BY active DESC, nextDue") fun observeAll(): Flow<List<RecurringBillEntity>>
+    @Query("SELECT * FROM recurring_bill WHERE origin != 'REMOVED' ORDER BY active DESC, nextDue") fun observeAll(): Flow<List<RecurringBillEntity>>
     @Query("SELECT * FROM recurring_bill") suspend fun all(): List<RecurringBillEntity>
     @Query("SELECT * FROM recurring_bill WHERE merchantId = :merchantId LIMIT 1") suspend fun byMerchant(merchantId: Long): RecurringBillEntity?
     @Query("SELECT * FROM recurring_bill WHERE kind = 'CARD_DUE' AND cardLast4 = :last4 LIMIT 1") suspend fun cardDue(last4: String): RecurringBillEntity?

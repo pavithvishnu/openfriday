@@ -1,5 +1,6 @@
 package app.openfriday.expenses.data
 
+import android.content.Context
 import androidx.room.withTransaction
 import app.openfriday.core.db.AccountEntity
 import app.openfriday.core.db.AppDatabase
@@ -9,14 +10,18 @@ import app.openfriday.core.db.CategoryRuleEntity
 import app.openfriday.core.db.MerchantEntity
 import app.openfriday.core.db.RecurringBillEntity
 import app.openfriday.core.db.TransactionEntity
+import app.openfriday.finance.BillDates
 import app.openfriday.parsing.CategoryRule
 import app.openfriday.parsing.MerchantNormalizer
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Writes that touch more than one table: merchants, learned rules, manual entries. */
 @Singleton
-class ExpenseRepository @Inject constructor(private val db: AppDatabase) {
+class ExpenseRepository @Inject constructor(private val db: AppDatabase, @ApplicationContext private val context: Context) {
 
     suspend fun merchantFor(name: String?, upiId: String? = null): MerchantEntity? {
         val display = MerchantNormalizer.displayName(name, upiId) ?: return null
@@ -109,8 +114,53 @@ class ExpenseRepository @Inject constructor(private val db: AppDatabase) {
         db.bills().insert(RecurringBillEntity(name = name, amountPaise = amountPaise, cycle = cycle, nextDue = nextDue, origin = "MANUAL"))
 
     suspend fun updateBill(b: RecurringBillEntity) = db.bills().update(b.copy(updatedAt = System.currentTimeMillis()))
-    suspend fun deleteBill(id: Long) = db.bills().delete(id)
+
+    /** A bill Friday found itself is only hidden, so the next check doesn't find and add it again. */
+    suspend fun deleteBill(b: RecurringBillEntity) {
+        if (b.merchantId != null) db.bills().update(b.copy(active = false, origin = "REMOVED", updatedAt = System.currentTimeMillis()))
+        else db.bills().delete(b.id)
+    }
+
+    /** Puts back a bill deleted a moment ago. */
+    suspend fun undoDeleteBill(b: RecurringBillEntity) {
+        if (db.bills().all().any { it.id == b.id }) db.bills().update(b) else db.bills().insert(b)
+    }
+
+    /** The real day of the month of bills due on the 29th to 31st, so short months don't move them for good. */
+    private val billDays get() = context.getSharedPreferences("bill_days", Context.MODE_PRIVATE)
+
+    /** Moves a paid (or skipped) bill to its next due date. */
+    suspend fun advanceBill(b: RecurringBillEntity) {
+        val zone = ZoneId.systemDefault()
+        val due = Instant.ofEpochMilli(b.nextDue).atZone(zone)
+        val saved = billDays.getInt("day_${b.id}", 0)
+        // The saved day counts only while the date still fits it (the person may have changed the date).
+        val day = if (saved > due.dayOfMonth && due.dayOfMonth == due.toLocalDate().lengthOfMonth()) saved else due.dayOfMonth
+        BillDates.anchor(due.toLocalDate())?.let { if (it >= saved) billDays.edit().putInt("day_${b.id}", it).apply() }
+        val next = BillDates.next(due.toLocalDate(), b.cycle, day).atTime(due.toLocalTime()).atZone(zone)
+        updateBill(b.copy(nextDue = next.toInstant().toEpochMilli(), remindedForDue = null))
+    }
+
+    /**
+     * Moves bills on once a matching payment has come in. Nothing is moved just because its date passed: such a bill
+     * stays overdue until it's paid, skipped or deleted. Returns the names of the bills found paid.
+     */
+    suspend fun settlePaidBills(): List<String> {
+        val zone = ZoneId.systemDefault()
+        val now = System.currentTimeMillis()
+        val open = db.bills().all().filter { it.active && it.kind != "CARD_DUE" && it.nextDue < now + DAY }
+        if (open.isEmpty()) return emptyList()
+        val names = db.merchants().all().associate { it.id to it.displayName }
+        val payments = db.transactions().debitsSince(open.minOf { it.nextDue } - 11 * DAY).map { t ->
+            BillDates.Payment(Instant.ofEpochMilli(t.occurredAt).atZone(zone).toLocalDate(), t.merchantId?.let { names[it] } ?: t.note, t.merchantId, t.amountPaise)
+        }
+        return open.filter { b ->
+            BillDates.paidBy(b.name, b.merchantId, b.amountPaise, Instant.ofEpochMilli(b.nextDue).atZone(zone).toLocalDate(), b.cycle, payments) != null
+        }.onEach { advanceBill(it) }.map { it.name }
+    }
 
     suspend fun renameAccount(a: AccountEntity, name: String) =
         db.accounts().update(a.copy(name = name, updatedAt = System.currentTimeMillis()))
+
+    private companion object { const val DAY = 86_400_000L }
 }
