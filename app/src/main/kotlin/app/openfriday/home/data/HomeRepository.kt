@@ -50,7 +50,7 @@ class HomeRepository @Inject constructor(
     private val secrets: DatabaseKeyStore,
     private val bus: app.openfriday.events.EventBus,
 ) {
-    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true }
     private val statusSer = MapSerializer(String.serializer(), String.serializer())
     private val tokenSetKey = longPreferencesKey("token_set_at")

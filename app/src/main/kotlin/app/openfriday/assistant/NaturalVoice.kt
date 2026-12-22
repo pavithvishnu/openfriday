@@ -58,7 +58,7 @@ class NaturalVoice @Inject constructor(@ApplicationContext private val context: 
         runCatching {
             root.mkdirs()
             val tmp = File(root, "model.tar.bz2")
-            val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+            val http = app.openfriday.core.Http.builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
             http.newCall(Request.Builder().url(URL).build()).execute().use { r ->
                 check(r.isSuccessful) { "HTTP ${r.code}" }
                 val body = r.body ?: error("empty")

@@ -29,7 +29,7 @@ class PriceRefresher @Inject constructor(
     private val repo: PortfolioRepository,
     private val notifier: Notifier,
 ) {
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val mutex = Mutex()
 
     data class Report(val updated: Int, val failed: List<String>)

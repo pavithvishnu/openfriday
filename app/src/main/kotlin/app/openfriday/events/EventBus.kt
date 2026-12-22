@@ -89,7 +89,7 @@ class EventBus @Inject constructor(
     fun publish(e: FridayEvent) {
         scope.launch {
             val fresh = lock.withLock {
-                val all = store.list(KEY, Stored.serializer())
+                val all = load()
                 if (all.any { it.event.id == e.id }) false
                 else { save(all + Stored(e)); true }
             }
@@ -103,7 +103,7 @@ class EventBus @Inject constructor(
     fun replay() {
         scope.launch {
             val now = System.currentTimeMillis()
-            val pending = lock.withLock { store.list(KEY, Stored.serializer()) }
+            val pending = lock.withLock { load() }
                 .filter { now - it.event.at < REPLAY_MS }
                 .filter { s -> handlers.get().any { h -> h.wants(s.event) && h.name !in s.done } }
             pending.forEach { dispatch(it.event, it.done) }
@@ -124,15 +124,21 @@ class EventBus @Inject constructor(
             if (h.name in done || !h.wants(e)) continue
             val ok = runCatching { h.handle(e) }.onFailure { Log.w(TAG, "${h.name} failed on ${e.id.substringBefore(':')}: ${it.message?.take(80)}") }.isSuccess
             if (ok) lock.withLock {
-                save(store.list(KEY, Stored.serializer()).map { s -> if (s.event.id == e.id) s.copy(done = s.done + h.name) else s })
+                save(load().map { s -> if (s.event.id == e.id) s.copy(done = s.done + h.name) else s })
             }
         }
     }
 
+    /** The saved events, read from storage once (only used while holding [lock]). */
+    private var cache: List<Stored>? = null
+    private fun load(): List<Stored> = cache ?: store.list(KEY, Stored.serializer()).also { cache = it }
+
     private fun save(all: List<Stored>) {
         val now = System.currentTimeMillis()
         // Keep two weeks of events (ids stop repeats), at most 400.
-        store.save(KEY, Stored.serializer(), all.filter { now - it.event.at < KEEP_MS }.takeLast(400))
+        val kept = all.filter { now - it.event.at < KEEP_MS }.takeLast(400)
+        cache = kept
+        store.save(KEY, Stored.serializer(), kept)
     }
 
     private companion object {

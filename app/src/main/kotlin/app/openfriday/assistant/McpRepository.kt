@@ -87,7 +87,7 @@ class McpRepository @Inject constructor(
 
     private val key = stringPreferencesKey("servers")
     private val json = Json { ignoreUnknownKeys = true }
-    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val sessions = mutableMapOf<String, Pair<String?, String>>() // server id -> (session id, protocol version)
     private val toolCache = mutableMapOf<String, Pair<Long, List<Mcp.Tool>>>()
     private val lock = Mutex()

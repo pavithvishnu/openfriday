@@ -75,7 +75,7 @@ class WakeModel @Inject constructor(@ApplicationContext private val context: Con
         if (isReady()) { _state.value = State.Ready; return@withContext true }
         _state.value = State.Downloading(0)
         runCatching {
-            val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+            val http = app.openfriday.core.Http.builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
             val tmp = File(root, "model.zip").also { root.mkdirs() }
             http.newCall(Request.Builder().url(URL).build()).execute().use { r ->
                 check(r.isSuccessful) { "HTTP ${r.code}" }

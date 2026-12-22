@@ -18,7 +18,7 @@ import javax.inject.Singleton
 /** Minimal Google Drive v3 REST client for the hidden appDataFolder. */
 @Singleton
 class DriveClient @Inject constructor() {
-    private val http = OkHttpClient.Builder()
+    private val http = app.openfriday.core.Http.builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)

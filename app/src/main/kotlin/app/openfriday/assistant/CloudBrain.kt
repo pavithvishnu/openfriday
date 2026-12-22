@@ -65,7 +65,7 @@ class CloudBrain @Inject constructor(
     data class Result(val text: String, val toolsUsed: List<String>, val sources: List<Pair<String, String>> = emptyList())
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
 
     fun hasKey(p: Provider) = if (p == Provider.LOCAL) !localUrl().isNullOrBlank() else !secrets.secret(keyName(p)).isNullOrBlank()
 
@@ -277,7 +277,7 @@ class CloudBrain @Inject constructor(
     }
 
     /** LAN servers can be slow on big models; give them longer. */
-    private val localHttp = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(300, TimeUnit.SECONDS).build()
+    private val localHttp = app.openfriday.core.Http.builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(300, TimeUnit.SECONDS).build()
 
     // ---- Gemini (REST generateContent with function calling) ----
 
