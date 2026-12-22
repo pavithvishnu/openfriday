@@ -73,7 +73,8 @@ sealed interface PhoneCommand {
             if (t.isBlank()) return null
             // The virtual mouse.
             if (Regex("""^(?:show|turn on|switch on|start|enable|open|bring up|give me)\s+(?:the\s+|a\s+)?$MOUSE$|^$MOUSE\s+(?:on|mode)$""").matches(t)) return Pointer(Pointer.Act.SHOW)
-            if (Regex("""^(?:hide|turn off|switch off|stop|disable|close|remove)\s+(?:the\s+)?$MOUSE$|^$MOUSE\s+off$""").matches(t)) return Pointer(Pointer.Act.HIDE)
+            // "Mouse of" (a common slip), "no mouse", "get rid of the cursor" all hide it.
+            if (Regex("""^(?:hide|turn off|turn of|switch off|switch of|stop|disable|close|remove|exit|no|get rid of|dismiss)\s+(?:the\s+|my\s+)?$MOUSE(?:\s+mode)?$|^$MOUSE(?:\s+mode)?\s+(?:off|of|of+|away|hide|close|gone|stop)$""").matches(t)) return Pointer(Pointer.Act.HIDE)
             Regex("""^(?:move\s+)?(?:the\s+)?$MOUSE\s+(?:to\s+the\s+|towards?\s+(?:the\s+)?)?(up|down|left|right)\s*(.*)$""").find(t)?.let { m ->
                 amount(m.groupValues[2])?.let { a -> return Pointer(Pointer.Act.MOVE, Dir.valueOf(m.groupValues[1].uppercase()), a) }
             }

@@ -3,3 +3,8 @@ Copyright 2026 The Openfriday authors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 Third-party libraries and models it uses or downloads are distributed under their own licenses.
+
+The virtual mouse pointer image (app/src/main/res/drawable-nodpi/joy_cursor.png) and the
+pointer's motion are adapted from Joyride (https://github.com/fundotinc/joyride),
+Copyright (c) 2026 Thomas Dimson and contributors, under the MIT License; the full text is in
+app/src/main/assets/licenses/joyride.txt.
