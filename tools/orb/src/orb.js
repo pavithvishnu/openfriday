@@ -194,13 +194,14 @@ export function createOrb(canvas, opts = {}) {
         float ang = atan(vUv.y, vUv.x);
         float sw = uClock * 0.6 + uTime * 0.8;
         float plasma = 0.5 + 0.5 * n2(vec2(ang * 3.0 + sw, d * 14.0 - uClock * 3.0)) * n2(vec2(ang * 5.0 - sw * 1.3, d * 9.0 + uTime));
-        float e = 0.55 + uEnergy * 0.9;
+        float e = 0.55 + min(uEnergy, 0.9) * 0.6;
         float radius = 0.28 * e;
         float body = smoothstep(radius, 0.0, d);
         float halo = exp(-d * (5.5 - uEnergy * 2.0)) * 0.7;
         float rays = pow(max(0.0, sin(ang * 12.0 + sw * 2.0)), 18.0) * exp(-d * 4.0) * (0.25 + uEnergy * 0.8);
         float k = clamp(body * (0.75 + 0.35 * plasma) + halo * 0.55 + rays, 0.0, 1.0);
-        vec3 col = palette(k) * (body * (1.2 + plasma) + halo * (0.6 + 0.4 * plasma) + rays);
+        // Kept below white-out: the core reads as warm gold even while Friday listens or speaks.
+        vec3 col = palette(k * 0.85) * (body * (0.85 + 0.5 * plasma) + halo * (0.55 + 0.3 * plasma) + rays * 0.7);
         col *= (1.0 - smoothstep(0.85, 1.0, d));
         gl_FragColor = vec4(degrade(col) * uGlow, 1.0);
       }`);
@@ -315,7 +316,7 @@ export function createOrb(canvas, opts = {}) {
   const dust = (g, r) => {
     const pts = [];
     for (let i = 0; i < 700; i++) { const a = rnd() * Math.PI * 2, j = (rnd() - 0.5) * 0.09; pts.push(new THREE.Vector3(Math.cos(a) * (r + j), Math.sin(a) * (r + j), (rnd() - 0.5) * 0.05)); }
-    g.add(points(pts, pointMaterial({ tone: 0.75, size: 2.2, alpha: 0.8 })));
+    g.add(points(pts, pointMaterial({ tone: 0.65, size: 2.0, alpha: 0.45 })));
   };
   const comet = (g, r) => {
     const N = 240, pos = new Float32Array(N * 6), t = new Float32Array(N * 2), s = new Float32Array(N * 2);
@@ -436,7 +437,7 @@ export function createOrb(canvas, opts = {}) {
   // ---------- post: bloom ----------
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.3, 0.28);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.3, 0.4);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   // Background goes in last so it never blooms
@@ -451,10 +452,10 @@ export function createOrb(canvas, opts = {}) {
   // ---------- state ----------
   const TARGETS = {
     idle: { speed: 0.35, glow: 0.6, energy: 0.22, density: 0.5, attract: 0, swirl: 0, err: 0, bloom: 0.6, arcs: 0.35, spin: 0 },
-    listening: { speed: 0.6, glow: 0.72, energy: 0.38, density: 0.85, attract: 1, swirl: 0.08, err: 0, bloom: 0.68, arcs: 0.9, spin: 0 },
-    thinking: { speed: 1.7, glow: 0.8, energy: 0.75, density: 1, attract: 0, swirl: 1, err: 0, bloom: 0.8, arcs: 4, spin: 0 },
-    working: { speed: 1.1, glow: 0.78, energy: 0.55, density: 0.9, attract: 0, swirl: 0.45, err: 0, bloom: 0.75, arcs: 2.2, spin: 1 },
-    speaking: { speed: 0.75, glow: 0.72, energy: 0.4, density: 0.85, attract: 0, swirl: 0.15, err: 0, bloom: 0.72, arcs: 1.2, spin: 0 },
+    listening: { speed: 0.6, glow: 0.63, energy: 0.32, density: 0.85, attract: 1, swirl: 0.08, err: 0, bloom: 0.48, arcs: 0.9, spin: 0 },
+    thinking: { speed: 1.7, glow: 0.66, energy: 0.6, density: 1, attract: 0, swirl: 1, err: 0, bloom: 0.58, arcs: 4, spin: 0 },
+    working: { speed: 1.1, glow: 0.64, energy: 0.48, density: 0.9, attract: 0, swirl: 0.45, err: 0, bloom: 0.55, arcs: 2.2, spin: 1 },
+    speaking: { speed: 0.75, glow: 0.63, energy: 0.34, density: 0.85, attract: 0, swirl: 0.15, err: 0, bloom: 0.5, arcs: 1.2, spin: 0 },
     error: { speed: 0.12, glow: 0.34, energy: 0.08, density: 0.3, attract: 0, swirl: 0, err: 1, bloom: 0.45, arcs: 0.08, spin: 0 },
   };
   const cur = { ...TARGETS.idle };
@@ -492,11 +493,11 @@ export function createOrb(canvas, opts = {}) {
     const breath = 0.5 + 0.5 * Math.sin(clock * 1.4);
     clock += dt; time += dt * cur.speed; flow += dt * cur.attract * (0.35 + mic * 1.8);
     U.uTime.value = time; U.uClock.value = clock; U.uFlow.value = flow;
-    U.uGlow.value = cur.glow * (1 + 0.12 * mic + 0.18 * out) * (1 - cur.err * 0.15 * (Math.random() < 0.08 ? 1 : 0));
-    U.uEnergy.value = cur.energy + 0.1 * breath * (1 - cur.err) + mic * 0.55 * (state === 'listening' ? 1 : 0) + out * 0.75;
+    U.uGlow.value = cur.glow * (1 + 0.05 * mic + 0.07 * out) * (1 - cur.err * 0.15 * (Math.random() < 0.08 ? 1 : 0));
+    U.uEnergy.value = cur.energy + 0.1 * breath * (1 - cur.err) + mic * 0.3 * (state === 'listening' ? 1 : 0) + out * 0.4;
     U.uMic.value = mic; U.uOut.value = out; U.uErr.value = cur.err; U.uAttract.value = cur.attract;
     U.uSwirl.value = cur.swirl; U.uDensity.value = Math.min(cur.density, quality.density);
-    bloom.strength = cur.bloom * (0.85 + 0.25 * U.uEnergy.value);
+    bloom.strength = cur.bloom * (0.8 + 0.15 * Math.min(U.uEnergy.value, 1));
 
     // independent rotations
     midGroup.rotation.y = time * 0.32; midGroup.rotation.x = Math.sin(time * 0.11) * 0.35 + 0.25;
