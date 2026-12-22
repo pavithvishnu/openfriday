@@ -16,7 +16,10 @@ object KeyWrapper {
     private const val ALIAS = "openfriday_wrap_v1"
     private const val TRANSFORM = "AES/GCM/NoPadding"
 
-    private fun key(): SecretKey {
+    /** Replaced in unit tests, where there is no Android Keystore. */
+    internal var keySource: () -> SecretKey = ::keystoreKey
+
+    private fun keystoreKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -31,15 +34,20 @@ object KeyWrapper {
     }
 
     /** Returns iv (12 bytes) followed by ciphertext. */
-    fun wrap(plain: ByteArray): ByteArray {
+    fun wrap(plain: ByteArray): ByteArray = encrypt(keySource(), plain)
+
+    fun unwrap(blob: ByteArray): ByteArray = decrypt(keySource(), blob)
+
+    /** AES-GCM with any key: iv (12 bytes) followed by ciphertext. */
+    fun encrypt(key: SecretKey, plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         return cipher.iv + cipher.doFinal(plain)
     }
 
-    fun unwrap(blob: ByteArray): ByteArray {
+    fun decrypt(key: SecretKey, blob: ByteArray, offset: Int = 0): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, blob, 0, 12))
-        return cipher.doFinal(blob, 12, blob.size - 12)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, offset, 12))
+        return cipher.doFinal(blob, offset + 12, blob.size - offset - 12)
     }
 }

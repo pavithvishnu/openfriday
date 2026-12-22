@@ -20,7 +20,7 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.healthStore by preferencesDataStore(name = "health")
+internal val Context.healthStore by preferencesDataStore(name = "health")
 
 data class HealthGoals(val steps: Long = 8000, val sleepMin: Int = 450, val waterMl: Int = 2500)
 

@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.mcpStore by preferencesDataStore("mcp_servers")
+internal val Context.mcpStore by preferencesDataStore("mcp_servers")
 
 /**
  * MCP servers the person has connected (Settings → Connections). Each server's key or token is kept

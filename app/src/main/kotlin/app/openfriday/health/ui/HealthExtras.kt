@@ -82,7 +82,7 @@ import app.openfriday.R
 import app.openfriday.core.db.HealthDailyEntity
 import app.openfriday.core.db.HealthDao
 import app.openfriday.core.notify.Notifier
-import app.openfriday.core.security.KeyWrapper
+import app.openfriday.core.security.DatabaseKeyStore
 import app.openfriday.core.security.SecureStore
 import app.openfriday.health.LabReport
 import app.openfriday.health.SleepCoach
@@ -198,6 +198,7 @@ class FitnessViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: HealthDao,
     private val store: SecureStore,
+    private val keys: DatabaseKeyStore,
 ) : ViewModel() {
     data class Workout(val name: String, val start: Long, val minutes: Long, val kcal: Double?)
     val streak = MutableStateFlow(Streaks.Streak(0, 0, 0))
@@ -229,7 +230,7 @@ class FitnessViewModel @Inject constructor(
         val m = Meal(System.currentTimeMillis(), System.currentTimeMillis(), label.ifBlank { "Meal" }, kcal, photo != null)
         photo?.let { uri -> decodeScaled(context, uri, 1280)?.let { bmp ->
             val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-            File(dir, "${m.id}.bin").writeBytes(KeyWrapper.wrap(bytes))
+            DatabaseKeyStore.writeSafely(File(dir, "${m.id}.bin"), keys.encrypt(bytes))
         } }
         store.update(MEALS, Meal.serializer()) { it + m }
         load()
@@ -242,7 +243,7 @@ class FitnessViewModel @Inject constructor(
     }
 
     fun photo(m: Meal): Bitmap? = if (!m.photo) null else runCatching {
-        val b = KeyWrapper.unwrap(File(dir, "${m.id}.bin").readBytes()); BitmapFactory.decodeByteArray(b, 0, b.size)
+        val b = keys.decrypt(File(dir, "${m.id}.bin").readBytes()); BitmapFactory.decodeByteArray(b, 0, b.size)
     }.getOrNull()
 
     private companion object { const val MEALS = "meal_log" }

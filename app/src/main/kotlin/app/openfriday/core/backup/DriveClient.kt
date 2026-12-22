@@ -29,15 +29,23 @@ class DriveClient @Inject constructor() {
         val createdAtMillis: Long get() = createdTime?.let { Instant.parse(it).toEpochMilli() } ?: 0L
     }
 
-    @Serializable private data class FileList(val files: List<DriveFile> = emptyList())
+    @Serializable private data class FileList(val files: List<DriveFile> = emptyList(), val nextPageToken: String? = null)
 
     class DriveAuthException : IOException("Google Drive access was revoked or expired")
 
     suspend fun list(token: String): List<DriveFile> = withContext(Dispatchers.IO) {
-        val url = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder" +
-            "&fields=files(id,name,createdTime,size)&orderBy=createdTime%20desc&pageSize=200"
-        val body = execute(Request.Builder().url(url).header("Authorization", "Bearer $token").build())
-        json.decodeFromString(FileList.serializer(), body.decodeToString()).files
+        val out = mutableListOf<DriveFile>()
+        var page: String? = null
+        do {
+            val url = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder" +
+                "&fields=nextPageToken,files(id,name,createdTime,size)&orderBy=createdTime%20desc&pageSize=1000" +
+                (page?.let { "&pageToken=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+            val body = execute(Request.Builder().url(url).header("Authorization", "Bearer $token").build())
+            val list = json.decodeFromString(FileList.serializer(), body.decodeToString())
+            out += list.files
+            page = list.nextPageToken
+        } while (page != null)
+        out
     }
 
     suspend fun upload(token: String, name: String, data: ByteArray): DriveFile = withContext(Dispatchers.IO) {

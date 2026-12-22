@@ -41,7 +41,7 @@ class Cameras @Inject constructor(
     data class Camera(val id: Long, val name: String, val ip: String, val user: String, val pass: String, val motion: Boolean = true)
 
     private val json = Json { ignoreUnknownKeys = true }
-    fun all(): List<Camera> = secrets.secret(KEY)?.let { runCatching { json.decodeFromString<List<Camera>>(it) }.getOrNull() } ?: emptyList()
+    fun all(): List<Camera> = secrets.readable(KEY) { json.decodeFromString<List<Camera>>(it) } ?: emptyList()
     fun get(id: Long) = all().firstOrNull { it.id == id }
     fun save(c: Camera) { secrets.saveSecret(KEY, json.encodeToString(all().filter { it.id != c.id } + c)); syncService() }
     fun delete(id: Long) { secrets.saveSecret(KEY, json.encodeToString(all().filter { it.id != id })); syncService() }

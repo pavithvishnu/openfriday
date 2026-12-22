@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.investStore by preferencesDataStore(name = "invest")
+internal val Context.investStore by preferencesDataStore(name = "invest")
 
 /** Target asset mix, stored as "EQUITY=60;DEBT=25;..." */
 @Singleton

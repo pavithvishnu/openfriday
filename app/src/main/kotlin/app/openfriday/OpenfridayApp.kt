@@ -52,6 +52,9 @@ class OpenfridayApp : Application(), Configuration.Provider {
             runCatching { ingestor.reparseUnparsed() }
             runCatching { tasks.rescheduleAll() }
             runCatching { routines.rearm() }
+            // First start after a restore: the same set-up as after a reboot, from the restored data.
+            if (app.openfriday.core.backup.BackupManager.takeRearm(this@OpenfridayApp))
+                sendBroadcast(android.content.Intent(this@OpenfridayApp, app.openfriday.core.BootReceiver::class.java))
         }
     }
 }

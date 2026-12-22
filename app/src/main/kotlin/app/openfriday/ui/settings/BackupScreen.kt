@@ -115,12 +115,28 @@ class BackupViewModel @Inject constructor(
         busy.value = false
     }
 
+    /** Opens the newest backup from Drive with the saved passphrase, without changing anything. */
+    fun check() = viewModelScope.launch {
+        val t = token.value ?: return@launch
+        val newest = files.value.firstOrNull() ?: return@launch
+        busy.value = true
+        message.value = "Checking the newest backup…"
+        message.value = runCatching { backups.check(t, newest.id) }
+            .fold({ "The newest backup opens fine. Inside: $it." }, { "The newest backup couldn't be opened: ${it.message}" })
+        busy.value = false
+    }
+
     fun restore(fileId: String, passphrase: String) = viewModelScope.launch {
         val t = token.value ?: return@launch
         busy.value = true
         message.value = "Restoring… this takes a few seconds."
         runCatching { backups.restore(t, fileId, passphrase.toCharArray()) }
-            .onSuccess { message.value = "Restored. Your data is back."; hasPassphrase.value = true }
+            .onSuccess { missing ->
+                hasPassphrase.value = true
+                message.value = "Restored" + (if (missing > 0) ", but $missing photos couldn't be brought back" else "") + ". Openfriday is starting again…"
+                kotlinx.coroutines.delay(2500)
+                backups.restartApp()
+            }
             .onFailure {
                 message.value = if (it is BackupCrypto.WrongPassphraseException) "Wrong passphrase." else "Restore failed: ${it.message}"
             }
@@ -157,6 +173,12 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
                     "Google cannot read them. They run every night on Wi-Fi while charging; the last 7 daily and 4 weekly copies are kept.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                "Included: money, investments, health, habits, journal, shopping, warranties, vehicles, documents and their photos, places, " +
+                    "Friday's memory and chats, camera addresses, SmartThings favourites and your settings. Not included: keys and sign-ins " +
+                    "(SmartThings, AI, connected servers), your voiceprint and downloaded models. Add those again on a new phone.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            )
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
@@ -170,6 +192,7 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
             } else {
                 Text(s?.lastBackupAt?.let { "Last backup: ${it.format(dateTimeFormat)}" } ?: "No backup yet")
                 Button(onClick = vm::backUpNow, enabled = !busy) { Text("Back up now") }
+                if (files.isNotEmpty()) TextButton(onClick = { vm.check() }, enabled = !busy) { Text("Check the newest backup") }
             }
 
             Text("Backups in Drive", style = MaterialTheme.typography.titleMedium)

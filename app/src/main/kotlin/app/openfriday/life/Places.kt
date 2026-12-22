@@ -40,7 +40,7 @@ class Places @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     fun places(): List<Place> {
-        val saved = secrets.secret(PLACES)?.let { runCatching { json.decodeFromString<List<Place>>(it) }.getOrNull() } ?: emptyList()
+        val saved = secrets.readable(PLACES) { json.decodeFromString<List<Place>>(it) } ?: emptyList()
         val home = routines.home()?.let { Place("home", it.first, it.second) }
         return listOfNotNull(home) + saved.filter { it.name != "home" }
     }
@@ -50,7 +50,7 @@ class Places @Inject constructor(
         return places().firstOrNull { it.name == n } ?: places().firstOrNull { n.contains(it.name) || it.name.contains(n) }
     }
 
-    fun reminders(): List<PlaceReminder> = secrets.secret(REMINDERS)?.let { runCatching { json.decodeFromString<List<PlaceReminder>>(it) }.getOrNull() } ?: emptyList()
+    fun reminders(): List<PlaceReminder> = secrets.readable(REMINDERS) { json.decodeFromString<List<PlaceReminder>>(it) } ?: emptyList()
     private fun saveReminders(l: List<PlaceReminder>) = secrets.saveSecret(REMINDERS, json.encodeToString(l))
 
     fun hasFine() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
