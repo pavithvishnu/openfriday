@@ -1,5 +1,13 @@
 package app.openfriday.assistant
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import kotlinx.coroutines.withTimeoutOrNull
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -259,16 +267,95 @@ class AssistantViewModel @Inject constructor(
 private fun greeting(name: String, me: String) =
     "Hi${if (name.isBlank()) "" else " $name"}, I'm $me. Ask about spending, investments, health, your devices, the weather or the news, or tell me to do something."
 
-/** The assistant button: tap to type, hold to talk. */
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * The assistant button. Tap: type to Friday. Drag up (or hold): voice mode. Drag right: phone control
+ * (Skydive mode). While dragging, a small label above it says which one a release will open.
+ */
 @Composable
 fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    // "Arc core": a red disc with a gold rim, a ring of ten cyan segments and a bright core. Our own artwork.
-    Surface(
-        shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
-        modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) })
-            .semantics { contentDescription = "Assistant (hold to talk)" },
-    ) { ArcCore(Modifier.fillMaxSize()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val threshold = with(density) { 36.dp.toPx() }
+    var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var pick by remember { mutableStateOf<String?>(null) }
+    fun choose(d: androidx.compose.ui.geometry.Offset): String? = when {
+        d.x > threshold && d.x > -d.y -> "skydive"
+        -d.y > threshold && -d.y >= d.x -> "voice"
+        else -> null
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        pick?.let { p ->
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                color = androidx.compose.ui.graphics.Color(0xE6161522),
+                modifier = Modifier.align(Alignment.TopEnd).offset { androidx.compose.ui.unit.IntOffset(0, with(density) { -44.dp.roundToPx() }) },
+            ) {
+                Text(
+                    if (p == "skydive") "Phone control →" else "↑ Voice",
+                    color = androidx.compose.ui.graphics.Color(0xFFFFD18A),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    maxLines = 1,
+                )
+            }
+        }
+        Surface(
+            shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
+            modifier = Modifier.size(52.dp)
+                .offset { androidx.compose.ui.unit.IntOffset((drag.x.coerceIn(-threshold, threshold) * 0.4f).toInt(), (drag.y.coerceIn(-threshold * 1.5f, threshold) * 0.4f).toInt()) }
+                .clip(CircleShape)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        drag = androidx.compose.ui.geometry.Offset.Zero; pick = null
+                        val started = System.currentTimeMillis()
+                        var moved = false
+                        var longFired = false
+                        while (true) {
+                            val ev = withTimeoutOrNull(60) { awaitPointerEvent() }
+                            if (ev == null) {
+                                // Held still: like before, holding opens voice mode.
+                                if (!moved && !longFired && System.currentTimeMillis() - started > 500) {
+                                    longFired = true
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    onOpen(true)
+                                }
+                                continue
+                            }
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) {
+                                c.consume()
+                                val p = pick
+                                drag = androidx.compose.ui.geometry.Offset.Zero; pick = null
+                                if (longFired) break
+                                when {
+                                    p == "skydive" -> context.startActivity(PhoneControlSurfaces.startIntent(context))
+                                    p == "voice" -> onOpen(true)
+                                    !moved -> onOpen(false)
+                                }
+                                break
+                            }
+                            drag = c.position - down.position
+                            if (drag.getDistance() > viewConfiguration.touchSlop) moved = true
+                            val now = choose(drag)
+                            if (now != pick && now != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            pick = now
+                            c.consume()
+                        }
+                        drag = androidx.compose.ui.geometry.Offset.Zero; pick = null
+                    }
+                }
+                .semantics {
+                    contentDescription = "Assistant. Tap to type, drag up to talk, drag right for phone control"
+                    customActions = listOf(
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Voice mode") { onOpen(true); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Phone control") { context.startActivity(PhoneControlSurfaces.startIntent(context)); true },
+                    )
+                    onClick { onOpen(false); true }
+                },
+        ) { ArcCore(Modifier.fillMaxSize()) }
+    }
 }
 
 @Composable

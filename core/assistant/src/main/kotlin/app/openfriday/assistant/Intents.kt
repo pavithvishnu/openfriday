@@ -495,6 +495,12 @@ object RuleParser {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /** Largest expense a model's reading may add without the person saying "add …" themselves. */
+    const val MODEL_EXPENSE_MAX_RUPEES = 50_000.0
+
+    /** True when the words themselves say money went out: "add", "spent", "paid", "bought", "expense". */
+    fun saysSpent(input: String) = Regex("""(?i)\b(?:add|log|record|spent|spend|paid|pay|bought|buy|expense|cost)\b""").containsMatchIn(input)
+
     /** Reads the model's JSON (it may wrap it in text or code fences); falls back to [Intent.Open]. */
     fun fromLlm(output: String, input: String): Intent = runCatching {
         val start = output.indexOf('{')
@@ -508,7 +514,10 @@ object RuleParser {
                 s("category"),
             )
             "budget" -> Intent.BudgetLeft
-            "add_expense" -> d("amount")?.takeIf { it > 0 }?.let { Intent.AddExpense(Math.round(it * 100), s("what")) } ?: Intent.Open(input)
+            // A model's guess only adds spending when the person clearly said they spent or paid something, and
+            // never a huge sum (a promo or a question once became a ₹19.8 lakh "expense").
+            "add_expense" -> d("amount")?.takeIf { it > 0 && it <= MODEL_EXPENSE_MAX_RUPEES && saysSpent(input) }
+                ?.let { Intent.AddExpense(Math.round(it * 100), s("what")) } ?: Intent.Open(input)
             "net_worth" -> Intent.NetWorth
             "bills" -> Intent.BillsDue
             "sleep" -> Intent.Sleep

@@ -46,7 +46,12 @@ class RuleParserTest {
     @Test fun openAndLlm() {
         assertEquals(Intent.Open("Did I sleep worse on days I ordered food late?"), RuleParser.parse("Did I sleep worse on days I ordered food late?").let { if (it is Intent.Sleep) Intent.Open("Did I sleep worse on days I ordered food late?") else it })
         assertEquals(Intent.Device("ac", DeviceAction.TEMPERATURE, 23.0), RuleParser.fromLlm("```json\n{\"intent\":\"device\",\"target\":\"ac\",\"action\":\"temperature\",\"value\":23}\n```", "x"))
-        assertEquals(Intent.AddExpense(99_00, "coffee"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":99,\"what\":\"coffee\"}", "x"))
+        assertEquals(Intent.AddExpense(99_00, "coffee"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":99,\"what\":\"coffee\"}", "I paid 99 for coffee"))
+        // A model's guess never adds spending the person didn't say, or a huge sum.
+        assertEquals(Intent.Open("x"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":99,\"what\":\"coffee\"}", "x"))
+        val promo = "make year end nights special, win up to 19,80,000"
+        assertEquals(Intent.Open(promo), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":1980000,\"what\":\"Make Year End Nights\"}", promo))
+        assertEquals(Intent.Open("paid 1980000"), RuleParser.fromLlm("{\"intent\":\"add_expense\",\"amount\":1980000}", "paid 1980000"))
         assertEquals(Intent.Open("x"), RuleParser.fromLlm("sorry", "x"))
     }
 

@@ -30,6 +30,11 @@ object NotificationParser {
             "initiated|otp|due|pay now|will be|expir|cancel+ed|order|shipped|delivered|deal|sale)\\b",
         opt,
     )
+    private val promo = Regex(
+        "\\b(offer|pre-?approved|eligible|apply|avail|up ?to|win|chance|exclusive|limited|loan of|get a loan|personal loan|" +
+            "cashback|reward|celebrate|festive|year end|new year|sale|deal|invest now|insurance|upgrade|explore|discover)\\b",
+        opt,
+    )
     private val amountRegex = Regex("(?:₹|Rs\\.?|INR)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", opt)
     private val sentYou = Regex("^(.+?)\\s+(?:sent|paid)\\s+you\\b", opt)
     private val creditWords = Regex("\\b(received|credited|sent you|paid you|refund(ed)?|added to)\\b", opt)
@@ -44,6 +49,8 @@ object NotificationParser {
         if (joined.isEmpty()) return null
 
         bankApps[pkg]?.let { bank ->
+            // Bank apps also post offers ("pre-approved loan up to ₹19,80,000"): those are never payments.
+            if (promo.containsMatchIn(joined)) return null
             val result = SmsParser.parse(bank.name, joined, postedAt)
             return (result as? SmsParseResult.Transaction)?.tx?.copy(
                 source = CaptureSource.NOTIFICATION,
