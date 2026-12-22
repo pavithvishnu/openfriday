@@ -212,13 +212,9 @@ class Smarts @Inject constructor(
         }
     }
 
-    suspend fun weeklyReviewNotification() {
-        if (!nudgePrefs.get().review) return
-        val l = weekReview()
-        if (l.isEmpty()) return
-        notifier.post(Notifier.Channel.BRIEF, 3104, "Your week in review", l.take(2).joinToString(" · ") { "${it.label} ${it.value}" },
-            route = "life_review", bigText = l.joinToString("\n") { "${it.label}: ${it.value}" + (it.note?.let { n -> " ($n)" } ?: "") })
-    }
+    /** The week in review as lines for Sunday's evening message; empty when that is switched off. */
+    suspend fun weeklyReviewLines(): List<String> =
+        if (!nudgePrefs.get().review) emptyList() else weekReview().map { "${it.label}: ${it.value}" + (it.note?.let { n -> " ($n)" } ?: "") }
 }
 
 /** On/off switches for the proactive nudges, and a once-per-period guard. */

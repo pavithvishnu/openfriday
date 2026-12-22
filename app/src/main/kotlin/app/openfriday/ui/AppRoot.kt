@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -106,6 +107,9 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(entry?.id) { current?.let { app.openfriday.ui.tools.UsageCounts.opened(context, it.substringBefore('?')) } }
+
     app.openfriday.ui.common.Backdrop()
     val onTab = tabs.any { it.route == current }
     // The tab bar slides away while scrolling down and comes back on scrolling up (the Friday button stays).
@@ -146,21 +150,21 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
                 ),
             ) { AddAssetScreen(nav) }
             composable("import") { ImportScreen(nav) }
-            composable("goals") { GoalsScreen(nav) }
-            composable("tax") { TaxScreen(nav) }
+            composable("goals") { PlanHub(nav, "goals") }
+            composable("tax") { TaxHub(nav, "tax") }
             composable("alerts") { AlertsScreen(nav) }
             composable("loans") { LoansScreen(nav) }
             composable("home") { HomeScreen(nav) }
             composable("health") { HealthScreen(nav) }
-            composable("reminders") { RemindersScreen(nav) }
+            composable("reminders") { ToDoHub(nav, "reminders") }
             composable("fitness") { app.openfriday.health.ui.FitnessScreen(nav) }
-            composable("tax_planner") { app.openfriday.portfolio.ui.TaxPlannerScreen(nav) }
-            composable("portfolio_checks") { app.openfriday.portfolio.ui.PortfolioChecksScreen(nav) }
-            composable("fire") { app.openfriday.portfolio.ui.FireScreen(nav) }
+            composable("tax_planner") { TaxHub(nav, "tax_planner") }
+            composable("portfolio_checks") { PlanHub(nav, "portfolio_checks") }
+            composable("fire") { PlanHub(nav, "fire") }
             composable("vehicles") { app.openfriday.life.VehiclesScreen(nav) }
-            composable("mood") { app.openfriday.health.ui.MoodScreen(nav) }
-            composable("screen_sleep") { app.openfriday.health.ui.ScreenSleepScreen(nav) }
-            composable("symptoms") { app.openfriday.health.ui.SymptomsScreen(nav) }
+            composable("mood") { CheckInHub(nav, "mood") }
+            composable("screen_sleep") { CheckInHub(nav, "screen_sleep") }
+            composable("symptoms") { CheckInHub(nav, "symptoms") }
             composable("habits") { app.openfriday.life.HabitsScreen(nav) }
             composable("life_review") { app.openfriday.life.LifeReviewScreen(nav) }
             composable("shopping") { app.openfriday.life.ShoppingScreen(nav) }
@@ -168,16 +172,17 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("agent_log") { app.openfriday.assistant.AgentLogScreen(nav) }
             composable("connection_health") { app.openfriday.ui.settings.ConnectionHealthScreen(nav) }
             composable("review_queue") { app.openfriday.expenses.ui.ReviewQueueScreen(nav) }
-            composable("warranties") { app.openfriday.life.WarrantyScreen(nav) }
+            composable("warranties") { DueHub(nav, "warranties") }
             composable("electricity") { app.openfriday.life.ElectricityScreen(nav) }
             composable("health_detail/{metric}") { app.openfriday.health.ui.HealthDetailScreen(nav, it.arguments?.getString("metric")) }
             composable("lab_reports") { app.openfriday.health.ui.LabReportsScreen(nav) }
             composable("inbox?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "todo" })) {
-                app.openfriday.life.InboxScreen(nav, it.arguments?.getString("tab") ?: "todo")
+                val tab = it.arguments?.getString("tab") ?: "todo"
+                if (tab == "todo") ToDoHub(nav, "inbox") else app.openfriday.life.InboxScreen(nav, tab)
             }
             composable("journal") { app.openfriday.life.JournalScreen(nav) }
-            composable("my_reminders") { app.openfriday.life.RemindersListScreen(nav) }
-            composable("add_reminder") { app.openfriday.life.RemindersListScreen(nav, startAdding = true) }
+            composable("my_reminders") { ToDoHub(nav, "my_reminders") }
+            composable("add_reminder") { ToDoHub(nav, "my_reminders", adding = true) }
             composable("routines") { app.openfriday.life.RoutinesScreen(nav) }
             composable("settings?section={section}", arguments = listOf(navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                 SettingsScreen(nav, it.arguments?.getString("section"))
@@ -193,13 +198,13 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("vision?mode={mode}", arguments = listOf(androidx.navigation.navArgument("mode") { nullable = true; defaultValue = null })) { e ->
                 app.openfriday.vision.VisionScreen(nav, e.arguments?.getString("mode"))
             }
-            composable("places") { app.openfriday.life.PlacesScreen(nav) }
+            composable("places") { ToDoHub(nav, "places") }
             composable("camera/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 app.openfriday.home.camera.CameraScreen(nav, it.arguments?.getLong("id") ?: 0L)
             }
-            composable("subscriptions") { app.openfriday.expenses.ui.SubscriptionsScreen(nav) }
-            composable("due_month") { app.openfriday.expenses.ui.DueThisMonthScreen(nav) }
-            composable("owed") { app.openfriday.expenses.ui.OwedScreen(nav) }
+            composable("subscriptions") { DueHub(nav, "subscriptions") }
+            composable("due_month") { DueHub(nav, "due_month") }
+            composable("owed") { OwedHub(nav, "owed") }
             composable("backup") { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(
                 "add?amount={amount}&note={note}&at={at}&unparsedId={unparsedId}&merchant={merchant}",
@@ -215,14 +220,15 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
                 TransactionEditScreen(id = it.arguments?.getLong("id") ?: 0L, onDone = { nav.popBackStack() })
             }
             composable("budgets") { BudgetsScreen(onBack = { nav.popBackStack() }) }
-            composable("bills") { BillsScreen(onBack = { nav.popBackStack() }, onRenewals = { nav.navigate("renewals") }) }
-            composable("splits") { app.openfriday.life.SplitsScreen(nav) }
+            composable("bills") { DueHub(nav, "bills") }
+            composable("splits") { OwedHub(nav, "splits") }
             composable("month_report") { app.openfriday.report.MonthlyReportScreen(nav) }
-            composable("renewals") { app.openfriday.life.RenewalsScreen(nav) }
+            composable("renewals") { DueHub(nav, "renewals") }
             composable("accounts") { AccountsScreen(onBack = { nav.popBackStack() }) }
             composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable("unparsed") { UnparsedScreen(nav) }
             composable("search") { SearchScreen(nav) }
+            composable("tools") { app.openfriday.ui.tools.ToolsScreen(nav) }
         }
        }
         // The tab bar floats over the screen; content scrolls underneath it (screens add LocalBarInset at their end).
@@ -271,7 +277,7 @@ fun androidx.navigation.NavController.switchTab(route: String) = navigate(route)
 val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 
-/** Floating pill tab bar: icons only, a soft pill slides behind the selected tab. */
+/** Floating pill tab bar: icons, with a soft pill and the name on the selected tab. */
 @Composable
 private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -> Unit, onAssistant: ((Boolean) -> Unit)?, onSelect: (String) -> Unit) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
@@ -325,7 +331,11 @@ private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -
                             .animateContentSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(if (selected) 24.dp else 22.dp))
+                        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(if (selected) 20.dp else 22.dp))
+                            if (selected) androidx.compose.material3.Text(tab.label, color = tint, maxLines = 1,
+                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp))
+                        }
                     }
                 }
             }

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.VolumeUp
 import app.openfriday.ui.common.GlassChip as AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -718,6 +719,20 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                     }
                 }
             } else Spacer(Modifier.height(10.dp))
+
+            // The button's drag gestures are easy to miss, so both live here too, with a hint until it's dismissed.
+            val hints = androidx.compose.runtime.remember { context.getSharedPreferences("hints", android.content.Context.MODE_PRIVATE) }
+            var gestureHint by androidx.compose.runtime.remember { mutableStateOf(!hints.getBoolean("friday_gestures", false)) }
+            if (gestureHint) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Text("Tip: drag the Friday button up to talk, or sideways to let Friday use the phone.", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                app.openfriday.ui.common.PillTextButton(onClick = { hints.edit().putBoolean("friday_gestures", true).apply(); gestureHint = false }) { Text("Got it") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                app.openfriday.ui.common.GlassChip(onClick = { startListening() }, label = { Text("Voice") }, leadingIcon = { Icon(Icons.Filled.Mic, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
+                app.openfriday.ui.common.GlassChip(onClick = { onDismiss(); context.startActivity(PhoneControlSurfaces.startIntent(context)) },
+                    label = { Text("Control phone") }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.TouchApp, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
+            }
 
             // Input pill
             Row(

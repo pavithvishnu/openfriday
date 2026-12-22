@@ -41,7 +41,7 @@ import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -167,7 +167,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewModel = hiltViewModel()) {
+fun BillsScreen(onBack: () -> Unit, vm: BillsViewModel = hiltViewModel()) {
     val bills by vm.bills.collectAsState()
     var adding by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -214,19 +214,6 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
                                 (if (monthlySubs > 0) " · subscriptions about ${money(monthlySubs)} a month" else ""),
                             style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer,
                         )
-                    }
-                }
-            }
-            item {
-                androidx.compose.material3.Surface(onClick = onRenewals, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BillIcon(Icons.Outlined.Shield, scheme.tertiary)
-                        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Renewals", style = MaterialTheme.typography.titleMedium)
-                            Text("Insurance, PUC, licence and service dates", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
                     }
                 }
             }

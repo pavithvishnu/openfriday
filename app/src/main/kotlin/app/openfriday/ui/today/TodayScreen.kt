@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Bedtime
@@ -128,6 +129,8 @@ import app.openfriday.core.settings.TodayWidget
 import app.openfriday.home.Capabilities
 import app.openfriday.home.data.HomeRepository
 import app.openfriday.ui.LocalOpenAssistant
+import app.openfriday.ui.open
+import app.openfriday.ui.switchTab
 import app.openfriday.ui.common.EmptyState
 import app.openfriday.ui.common.TransactionItem
 import app.openfriday.ui.common.dayFormat
@@ -220,6 +223,7 @@ class TodayViewModel @Inject constructor(
     val devices = home.devices.map { all -> all.filter { it.favourite }.take(8) }.st(emptyList())
     val scenes = home.scenes.map { all -> all.sortedByDescending { it.favourite }.take(4) }.st(emptyList())
     val homeConnected = home.hasToken()
+    val homeError = home.lastError.map { it.takeIf { homeConnected } }.st(null)
     val homeMessage = MutableStateFlow<String?>(null)
 
     fun isOn(d: DeviceEntity) = Capabilities.isOn(home.status(d))
@@ -286,32 +290,17 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                     }
                 }
             }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val rail = remember { app.openfriday.ui.tools.Rail.get(context) }
             app.openfriday.ui.common.ShortcutRail(
-                listOf(
-                    app.openfriday.ui.common.Shortcut("Today", Icons.Outlined.Dashboard, TileColors.Blue, selected = true) {},
-                    app.openfriday.ui.common.Shortcut("Expense", Icons.Outlined.Add, TileColors.Blue) { nav.navigate("add") },
-                    app.openfriday.ui.common.Shortcut("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") },
-                    app.openfriday.ui.common.Shortcut("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") },
-                    app.openfriday.ui.common.Shortcut("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") },
-                    app.openfriday.ui.common.Shortcut("Docs", Icons.Outlined.Description, TileColors.Indigo) { nav.navigate("documents") },
-                    app.openfriday.ui.common.Shortcut("Places", Icons.Outlined.Place, TileColors.Teal) { nav.navigate("places") },
-                    app.openfriday.ui.common.Shortcut("Inbox", Icons.Outlined.Inbox, TileColors.Blue) { nav.navigate("inbox") },
-                    app.openfriday.ui.common.Shortcut("Journal", Icons.Outlined.AutoStories, TileColors.Pink) { nav.navigate("journal") },
-                    app.openfriday.ui.common.Shortcut("Reminders", Icons.Outlined.EventNote, TileColors.Purple) { nav.navigate("my_reminders") },
-                    app.openfriday.ui.common.Shortcut("Renewals", Icons.Outlined.Shield, TileColors.Gold) { nav.navigate("renewals") },
-                    app.openfriday.ui.common.Shortcut("Workouts", Icons.Outlined.FitnessCenter, TileColors.Orange) { nav.navigate("fitness") },
-                    app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
-                    app.openfriday.ui.common.Shortcut("Camera vision", Icons.Outlined.CenterFocusWeak, TileColors.Teal) { nav.navigate("vision") },
-                    app.openfriday.ui.common.Shortcut("Splits", Icons.Outlined.Group, TileColors.Sky) { nav.navigate("splits") },
-                    app.openfriday.ui.common.Shortcut("Habits", Icons.Outlined.LocalFireDepartment, TileColors.Orange) { nav.navigate("habits") },
-                    app.openfriday.ui.common.Shortcut("Week", Icons.Outlined.Insights, TileColors.Indigo) { nav.navigate("life_review") },
-                    app.openfriday.ui.common.Shortcut("Shopping", Icons.Outlined.ShoppingCart, TileColors.Green) { nav.navigate("shopping") },
-                    app.openfriday.ui.common.Shortcut("Warranties", Icons.Outlined.VerifiedUser, TileColors.Indigo) { nav.navigate("warranties") },
-                    app.openfriday.ui.common.Shortcut("Vehicles", Icons.Outlined.DirectionsCar, TileColors.Teal) { nav.navigate("vehicles") },
-                    app.openfriday.ui.common.Shortcut("Electricity", Icons.Outlined.Bolt, TileColors.Gold) { nav.navigate("electricity") },
-                    app.openfriday.ui.common.Shortcut("Mood", Icons.Outlined.Mood, TileColors.Purple) { nav.navigate("mood") },
-                ),
+                rail.map { t -> app.openfriday.ui.common.Shortcut(t.label, t.icon, t.color) { nav.open(t.route) } } +
+                    app.openfriday.ui.common.Shortcut("All tools", Icons.Outlined.Apps, TileColors.Blue) { nav.navigate("tools") },
             )
+            // An expired SmartThings token is easy to miss: say so here, where the home tiles go stale.
+            val homeError by vm.homeError.collectAsState()
+            if (homeError != null) Tile(Modifier.fillMaxWidth(), title = "SmartThings needs a new token", color = TileColors.Red, art = Icons.Outlined.Home, onClick = { nav.switchTab("home") }) {
+                Text("The old one has expired, so lights and AC can't be controlled. Tap to add a new one.", style = MaterialTheme.typography.bodyMedium)
+            }
             val bills by vm.billsDue.collectAsState()
             val netWorth by vm.netWorth.collectAsState()
             val visible = widgets.filter { w ->

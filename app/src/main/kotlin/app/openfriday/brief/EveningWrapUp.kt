@@ -27,13 +27,14 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Evening wrap-up (daily) and the weekly health summary (Sundays), both at the evening time the user picks. */
+/** One evening message at the time the user picks: the day, a journal nudge if wanted, and on Sundays the whole week. */
 @Singleton
 class EveningScheduler @Inject constructor(@ApplicationContext private val context: Context) {
-    data class Config(val wrapUp: Boolean, val weeklyHealth: Boolean, val hour: Int)
+    data class Config(val wrapUp: Boolean, val weeklyHealth: Boolean, val hour: Int, val journal: Boolean = false)
 
     private val prefs get() = context.getSharedPreferences("evening", Context.MODE_PRIVATE)
-    fun config() = Config(prefs.getBoolean("wrap", true), prefs.getBoolean("weekly", true), prefs.getInt("hour", 21))
+    fun config() = Config(prefs.getBoolean("wrap", true), prefs.getBoolean("weekly", true), prefs.getInt("hour", 21),
+        app.openfriday.life.JournalPrompt.enabled(context))
     fun save(c: Config) {
         prefs.edit().putBoolean("wrap", c.wrapUp).putBoolean("weekly", c.weeklyHealth).putInt("hour", c.hour).apply()
         reschedule(ExistingWorkPolicy.REPLACE, LocalDateTime.now())
@@ -42,7 +43,7 @@ class EveningScheduler @Inject constructor(@ApplicationContext private val conte
     fun reschedule(policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, from: LocalDateTime = LocalDateTime.now()) {
         val c = config()
         val wm = WorkManager.getInstance(context)
-        if (!c.wrapUp && !c.weeklyHealth) { wm.cancelUniqueWork(WORK); return }
+        if (!c.wrapUp && !c.weeklyHealth && !c.journal) { wm.cancelUniqueWork(WORK); return }
         val delay = BackgroundJobs.delayUntil(LocalTime.of(c.hour, 0), from)
             .plus(java.time.Duration.between(LocalDateTime.now(), from).coerceAtLeast(java.time.Duration.ZERO))
         wm.enqueueUniqueWork(WORK, policy, OneTimeWorkRequestBuilder<EveningWorker>().setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS).build())
@@ -112,22 +113,31 @@ class EveningWorker @AssistedInject constructor(
     private val builder: EveningBuilder,
     private val notifier: Notifier,
     private val smarts: app.openfriday.assistant.Smarts,
+    private val journal: app.openfriday.life.JournalStore,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val c = scheduler.config()
-        if (c.wrapUp) {
-            val lines = builder.wrapUp()
-            notifier.post(Notifier.Channel.BRIEF, 3002, "Your day, wrapped up", lines.first(), route = "today", bigText = lines.joinToString("\n"))
-        }
-        if (c.weeklyHealth && LocalDate.now(TimeRange.zone).dayOfWeek == DayOfWeek.SUNDAY) {
-            val l = builder.weeklyHealth()
-            if (l.isNotEmpty()) notifier.post(
-                Notifier.Channel.BRIEF, 3003, "Your week in health", "${l.first().label}: ${l.first().value}", route = "health",
-                bigText = l.joinToString("\n") { "${it.label}: ${it.value}" + (it.change?.let { ch -> " ($ch)" } ?: "") },
-            )
-        }
-        if (LocalDate.now(TimeRange.zone).dayOfWeek == DayOfWeek.SUNDAY) runCatching { smarts.weeklyReviewNotification() }
+        val sunday = LocalDate.now(TimeRange.zone).dayOfWeek == DayOfWeek.SUNDAY
+        val day = if (c.wrapUp) builder.wrapUp() else emptyList()
+        val week = if (sunday) weekLines(c.weeklyHealth) else emptyList()
+        val written = journal.wroteToday()
+        val nudge = if (c.journal && !written) "How was today? Say \"Friday, journal …\" or tap to write." else null
+        val lines = day + (if (week.isNotEmpty()) listOf("This week") + week else emptyList()) + listOfNotNull(nudge)
+        if (lines.isNotEmpty()) notifier.post(
+            Notifier.Channel.BRIEF, 3002, if (week.isNotEmpty()) "Your day and your week" else if (day.isNotEmpty()) "Your day, wrapped up" else "How was today?",
+            if (day.isEmpty() && week.isNotEmpty()) week.first() else lines.first(),
+            route = if (week.isNotEmpty()) "life_review" else if (nudge != null) "journal" else "today", bigText = lines.joinToString("\n"),
+        )
         scheduler.reschedule(ExistingWorkPolicy.APPEND_OR_REPLACE, LocalDateTime.now().plusMinutes(5))
         return Result.success()
+    }
+
+    /** The week in review, the heart-rate trend it doesn't have, and what the journal said. */
+    private suspend fun weekLines(health: Boolean): List<String> {
+        val review = runCatching { smarts.weeklyReviewLines() }.getOrDefault(emptyList())
+        val body = if (health) builder.weeklyHealth().filter { h -> review.none { it.startsWith(h.label, true) } }
+            .map { "${it.label}: ${it.value}" + (it.change?.let { ch -> " ($ch)" } ?: "") } else emptyList()
+        val notes = journal.thisWeek()?.let { listOf(app.openfriday.assistant.Journal.spoken(it)) }.orEmpty()
+        return review + body + notes
     }
 }

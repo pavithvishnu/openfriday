@@ -36,7 +36,6 @@ class BootReceiver : BroadcastReceiver() {
                 tasks.rescheduleAll()
                 water.schedule()
                 app.openfriday.health.ui.BedtimeNudge.schedule(context)
-                app.openfriday.life.JournalPrompt.schedule(context)
                 places.rearm()
                 runCatching { cameras.syncService() }
                 runCatching { routines.rearm() }

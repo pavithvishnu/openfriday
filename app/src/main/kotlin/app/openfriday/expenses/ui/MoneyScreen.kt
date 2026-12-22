@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -110,13 +111,11 @@ fun MoneyScreen(nav: NavController, vm: MoneyViewModel = hiltViewModel()) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        listOf(
-                            "Search" to "search",
-                            "Monthly report" to "month_report", "Budgets" to "budgets", "Bills and subscriptions" to "bills", "Renewals" to "renewals", "Split expenses" to "splits", "Subscriptions" to "subscriptions", "This month's payments" to "due_month", "Money owed to you" to "owed", "Credit cards" to "cards", "Scan a bill" to "scan_receipt", "Accounts" to "accounts",
-                            "Categories and rules" to "categories",
-                            (if (toCheck > 0) "Payments to check ($toCheck)" else "Payments to check") to "review_queue",
-                            (if (unparsed > 0) "Not parsed ($unparsed)" else "Not parsed") to "unparsed",
-                            "Settings" to "settings",
+                        listOfNotNull(
+                            "Search payments" to "search", "Monthly report" to "month_report", "Accounts" to "accounts", "Categories and rules" to "categories",
+                            if (toCheck > 0) "Payments to check ($toCheck)" to "review_queue" else null,
+                            if (unparsed > 0) "Not parsed ($unparsed)" to "unparsed" else null,
+                            "All tools" to "tools",
                         ).forEach { (label, route) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; nav.navigate(route) })
                         }
@@ -252,12 +251,12 @@ fun DailyBars(month: YearMonth, days: List<DayTotal>, color: Color = MaterialThe
 @Composable
 private fun MoneyShortcuts(nav: NavController) {
     val items = listOf(
-        Triple("Bills", Icons.Outlined.Receipt, app.openfriday.ui.common.TileColors.Orange) to "bills",
+        Triple("Due", Icons.Outlined.CalendarMonth, app.openfriday.ui.common.TileColors.Orange) to "due_month",
         Triple("Budgets", Icons.Outlined.PieChart, app.openfriday.ui.common.TileColors.Gold) to "budgets",
         Triple("Cards", Icons.Outlined.CreditCard, app.openfriday.ui.common.TileColors.Indigo) to "cards",
-        Triple("Subs", Icons.Outlined.Autorenew, app.openfriday.ui.common.TileColors.Pink) to "subscriptions",
         Triple("Owed", Icons.Outlined.Group, app.openfriday.ui.common.TileColors.Green) to "owed",
-        Triple("Due", Icons.Outlined.CalendarMonth, app.openfriday.ui.common.TileColors.Teal) to "due_month",
+        Triple("Scan", Icons.Outlined.CenterFocusWeak, app.openfriday.ui.common.TileColors.Teal) to "vision?mode=ADD",
+        Triple("Report", Icons.Outlined.Insights, app.openfriday.ui.common.TileColors.Pink) to "month_report",
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { items.chunked(3).forEach { rowItems ->
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
