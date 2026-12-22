@@ -277,20 +277,22 @@ private fun greeting(name: String, me: String) =
  * button springs back. Our own artwork, in Openfriday's amber.
  */
 @Composable
-fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier, onHeld: (Boolean) -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val reach = with(density) { 76.dp.toPx() }
+    val reach = with(density) { 96.dp.toPx() }
     val threshold = with(density) { 40.dp.toPx() }
     val amber = androidx.compose.ui.graphics.Color(0xFFFFB347)
     val deep = androidx.compose.ui.graphics.Color(0xFFE87516)
     val pos = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
     var pressed by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<String?>(null) }
+    // The tab bar steps aside while the button is held, so the targets have room.
+    LaunchedEffect(pressed) { onHeld(pressed) }
     val show by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.tween(180), label = "targets")
-    val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1.08f else 1f, androidx.compose.animation.core.spring(0.55f, 600f), label = "press")
+    val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1.14f else 1f, androidx.compose.animation.core.spring(0.55f, 600f), label = "press")
     val upOn by androidx.compose.animation.core.animateFloatAsState(if (pick == "voice") 1f else 0f, androidx.compose.animation.core.spring(0.5f, 700f), label = "up")
     val sideOn by androidx.compose.animation.core.animateFloatAsState(if (pick == "skydive") 1f else 0f, androidx.compose.animation.core.spring(0.5f, 700f), label = "side")
     // How far along each track the button is, 0..1 (fills the track).
@@ -312,10 +314,23 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
     Box(modifier.size(52.dp), contentAlignment = Alignment.Center) {
         // Tracks and targets, drawn outside the button's own box.
         if (show > 0.01f) {
-            androidx.compose.foundation.Canvas(Modifier.size(52.dp).wrapContentSize(unbounded = true).size(220.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.size(52.dp).wrapContentSize(unbounded = true).size(380.dp)) {
                 val c = center
-                val stroke = 3.dp.toPx()
-                val faint = amber.copy(alpha = 0.18f * show)
+                // A soft dark pool behind the targets, so the cards and tab bar underneath fade away.
+                drawCircle(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        0f to androidx.compose.ui.graphics.Color(0xF2050B16), 0.55f to androidx.compose.ui.graphics.Color(0xD9050B16), 1f to androidx.compose.ui.graphics.Color.Transparent,
+                        center = c, radius = 175.dp.toPx(),
+                    ),
+                    radius = 175.dp.toPx(), center = c, alpha = show,
+                )
+                // The button's own glow while it's held.
+                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(amber.copy(alpha = 0.45f * show), androidx.compose.ui.graphics.Color.Transparent), center = c, radius = 46.dp.toPx()), radius = 46.dp.toPx(), center = c)
+                val stroke = 5.dp.toPx()
+                // Glow under the filled part of each track.
+                drawLine(amber.copy(alpha = 0.25f * upFill * show), c, c.copy(y = c.y - reach * upFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(amber.copy(alpha = 0.25f * sideFill * show), c, c.copy(x = c.x - reach * sideFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
+                val faint = amber.copy(alpha = 0.3f * show)
                 // up track
                 drawLine(faint, c, c.copy(y = c.y - reach), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
                 drawLine(amber.copy(alpha = (0.35f + 0.65f * upFill) * show), c, c.copy(y = c.y - reach * upFill), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
@@ -329,34 +344,36 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
             }
             @Composable
             fun Target(icon: androidx.compose.ui.graphics.vector.ImageVector?, label: String, on: Float, dx: Float, dy: Float, fill: Float) {
-                val size = 40.dp + 8.dp * on
+                val size = 54.dp + 8.dp * on
                 Box(
                     Modifier.size(52.dp).wrapContentSize(unbounded = true)
                         .offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), dy.toInt()) }
-                        .graphicsLayer { alpha = show * (0.55f + 0.45f * maxOf(fill, on)); scaleX = 0.7f + 0.3f * show; scaleY = scaleX },
+                        .graphicsLayer { alpha = show; scaleX = (0.7f + 0.3f * show) * (1f + 0.08f * fill); scaleY = scaleX },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         Modifier.size(size).clip(CircleShape)
-                            .background(if (on > 0.5f) deep else androidx.compose.ui.graphics.Color(0xE6161522))
-                            .border(1.5.dp, amber.copy(alpha = 0.5f + 0.5f * on), CircleShape),
+                            // Solid, so nothing behind (the tab bar) shows through.
+                            .background(if (on > 0.5f) deep else androidx.compose.ui.graphics.Color(0xFF161522))
+                            .border(2.dp, amber.copy(alpha = 0.6f + 0.4f * maxOf(on, fill)), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (icon != null) Icon(icon, contentDescription = null, tint = if (on > 0.5f) androidx.compose.ui.graphics.Color.White else amber, modifier = Modifier.size(20.dp + 4.dp * on))
-                        else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.joy_cursor), contentDescription = null, modifier = Modifier.size(20.dp + 4.dp * on).offset(x = 2.dp, y = 2.dp))
+                        if (icon != null) Icon(icon, contentDescription = null, tint = if (on > 0.5f) androidx.compose.ui.graphics.Color.White else amber, modifier = Modifier.size(26.dp + 4.dp * on))
+                        else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.joy_cursor), contentDescription = null, modifier = Modifier.size(26.dp + 4.dp * on).offset(x = 3.dp, y = 3.dp))
                     }
-                    if (on > 0.05f) Text(
-                        label, color = amber, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    // The label shows from the start (so you know where to drag) and brightens on arrival.
+                    Text(
+                        label, color = if (on > 0.5f) androidx.compose.ui.graphics.Color.White else amber, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                         modifier = Modifier.wrapContentSize(unbounded = true)
-                            .offset { androidx.compose.ui.unit.IntOffset(0, with(density) { (-34).dp.roundToPx() }) }
-                            .graphicsLayer { alpha = on.coerceIn(0f, 1f); translationY = (1f - on) * 12f }
-                            .background(androidx.compose.ui.graphics.Color(0xE6161522), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                            .offset { androidx.compose.ui.unit.IntOffset(0, with(density) { (-44).dp.roundToPx() }) }
+                            .graphicsLayer { alpha = 0.75f + 0.25f * on.coerceIn(0f, 1f); scaleX = 1f + 0.1f * on; scaleY = scaleX }
+                            .background(if (on > 0.5f) deep else androidx.compose.ui.graphics.Color(0xFF161522), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
             }
             Target(Icons.Default.Mic, "Voice", upOn, 0f, -reach, upFill)
-            Target(null, "Phone control", sideOn, -reach, 0f, sideFill)
+            Target(null, "Control", sideOn, -reach, 0f, sideFill)
         }
         Surface(
             shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,

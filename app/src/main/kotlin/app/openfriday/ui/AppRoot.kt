@@ -1,5 +1,7 @@
 package app.openfriday.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,8 +108,20 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
 
     app.openfriday.ui.common.Backdrop()
     val onTab = tabs.any { it.route == current }
+    // The tab bar slides away while scrolling down and comes back on scrolling up (the Friday button stays).
+    var barShown by remember { mutableStateOf(true) }
+    var barHeld by remember { mutableStateOf(false) }
+    LaunchedEffect(current) { barShown = true }
+    val barScroll = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y < -6f) barShown = false else if (available.y > 6f) barShown = true
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
     Scaffold { padding ->
-      Box(Modifier.fillMaxSize()) {
+      Box(Modifier.fillMaxSize().nestedScroll(barScroll)) {
        androidx.compose.runtime.CompositionLocalProvider(
            LocalOpenAssistant provides { voice -> assistant = voice },
            app.openfriday.ui.common.LocalBarInset provides (if (onTab) 78.dp else 0.dp),
@@ -214,10 +229,11 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             // A soft fade of the backdrop behind the bar, so content scrolling under it doesn't clash with it.
             val dark = androidx.compose.material3.MaterialTheme.colorScheme.let { (it.onSurface.red + it.onSurface.green + it.onSurface.blue) > 1.5f }
             val scrim = if (dark) androidx.compose.ui.graphics.Color(0xFF080B12) else androidx.compose.ui.graphics.Color(0xFFF3EFE8)
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            val scrimAlpha by androidx.compose.animation.core.animateFloatAsState(if (barShown && !barHeld) 1f else 0.35f, label = "barScrim")
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).graphicsLayer { alpha = scrimAlpha }.background(androidx.compose.ui.graphics.Brush.verticalGradient(
                 0f to scrim.copy(alpha = 0f), 0.25f to scrim.copy(alpha = 0.25f), 0.5f to scrim.copy(alpha = 0.6f), 0.75f to scrim.copy(alpha = 0.88f), 1f to scrim)))
             Box(Modifier.align(Alignment.BottomCenter)) {
-                FloatingTabBar(current, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
+                FloatingTabBar(current, shown = barShown && !barHeld, onHeld = { barHeld = it }, onAssistant = if (settings.onboardingDone) { voice -> assistant = voice } else null) { nav.switchTab(it) }
             }
         }
       }
@@ -247,8 +263,10 @@ val LocalOpenAssistant = androidx.compose.runtime.staticCompositionLocalOf<(Bool
 
 /** Floating pill tab bar: icons only, a soft pill slides behind the selected tab. */
 @Composable
-private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, onSelect: (String) -> Unit) {
+private fun FloatingTabBar(current: String?, shown: Boolean, onHeld: (Boolean) -> Unit, onAssistant: ((Boolean) -> Unit)?, onSelect: (String) -> Unit) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val gone by androidx.compose.animation.core.animateFloatAsState(if (shown) 0f else 1f, androidx.compose.animation.core.spring(0.85f, 400f), label = "barGone")
     // The pill and Friday's round button sit side by side, so nothing floats over the screen's content.
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -260,7 +278,14 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
             color = androidx.compose.ui.graphics.Color.Transparent,
             border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
             shadowElevation = 10.dp,
-            modifier = Modifier.weight(1f).height(54.dp),
+            modifier = Modifier.weight(1f).height(54.dp)
+                .graphicsLayer {
+                    // Slides down and shrinks toward the Friday button as it goes.
+                    translationY = gone * with(density) { 90.dp.toPx() }
+                    alpha = 1f - gone
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                    scaleX = 1f - 0.25f * gone
+                },
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxSize()
@@ -281,7 +306,7 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
                         Modifier.weight(if (selected) 1.5f else 1f).fillMaxSize()
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
                             .background(bg)
-                            .clickable(onClickLabel = tab.label) { onSelect(tab.route) }
+                            .clickable(enabled = shown, onClickLabel = tab.label) { onSelect(tab.route) }
                             .animateContentSize(),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -292,7 +317,7 @@ private fun FloatingTabBar(current: String?, onAssistant: ((Boolean) -> Unit)?, 
         }
         if (onAssistant != null) {
             androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
-            AssistantButton(onOpen = onAssistant)
+            AssistantButton(onOpen = onAssistant, onHeld = onHeld)
         }
     }
 }
