@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -96,10 +97,11 @@ fun iconFor(name: String?): ImageVector = when (name) {
 fun CategoryBadge(icon: String?, colour: Long?, size: Int = 40) {
     val c = Color(colour ?: 0xFFBDBDBD)
     Box(
-        Modifier.size(size.dp).clip(CircleShape).background(c.copy(alpha = 0.22f)),
+        // Solid enough to see on the light theme too.
+        Modifier.size(size.dp).clip(CircleShape).background(lerp(c, Color.Black, 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(iconFor(icon), contentDescription = null, tint = c, modifier = Modifier.size((size * 0.55).dp))
+        Icon(iconFor(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size((size * 0.55).dp))
     }
 }
 

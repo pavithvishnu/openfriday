@@ -12,6 +12,8 @@ object ParseConfidence {
         if (p.counterparty.isNullOrBlank() && p.refNo == null && p.upiId == null && p.last4 == null) add("no payee, reference or account")
         if (p.bank == null && p.amountPaise >= 5_000_000) add("large amount from a sender that isn't a known bank")
         if (p.amountPaise <= 0) add("no amount")
+        // App notifications carry offers with big numbers; a large one needs an account or card number to count.
+        if (p.source == CaptureSource.NOTIFICATION && p.amountPaise >= 5_000_000 && p.last4 == null) add("large amount from an app notification with no account named")
     }
 
     /** Only automatic captures are checked; things the user typed or imported are trusted. */

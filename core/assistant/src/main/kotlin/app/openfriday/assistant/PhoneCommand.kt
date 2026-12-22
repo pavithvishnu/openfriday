@@ -29,6 +29,14 @@ sealed interface PhoneCommand {
     /** Taps the element named [target]; or, with [nth] (1-based, -1 last), the nth item of the list on screen. */
     data class Tap(val target: String?, val nth: Int? = null) : PhoneCommand
     data class Type(val text: String) : PhoneCommand
+    /** Holds a finger on the element named [target], or on the nth item of the list (1-based, -1 last). */
+    data class LongPress(val target: String?, val nth: Int? = null) : PhoneCommand
+    /** Drags from the element named [from] to the element named [to]. */
+    data class Drag(val from: String, val to: String) : PhoneCommand
+    /** Text editing in the box on screen; [all] selects everything first ("copy all"). */
+    data class Edit(val op: Op, val all: Boolean = false) : PhoneCommand {
+        enum class Op { SELECT_ALL, COPY, CUT, PASTE, CLEAR }
+    }
 
     companion object {
         private val ordinals = mapOf(
@@ -36,12 +44,13 @@ sealed interface PhoneCommand {
             "fifth" to 5, "5th" to 5, "sixth" to 6, "6th" to 6, "last" to -1, "top" to 1,
         )
         private val counts = mapOf("once" to 1, "twice" to 2, "two times" to 2, "three times" to 3, "a bit" to 1, "a lot" to 3)
-        private const val ITEM = """(?:result|video|item|link|option|song|one|entry|post|story|card|row|match|product|thing)s?"""
+        private const val ITEM = """(?:result|video|item|link|option|song|one|entry|post|story|card|row|match|product|thing|message|chat|email|mail|photo|picture|image|file|contact|notification)s?"""
         private const val SEARCH_APPS = "youtube|chrome|google|play store|maps|google maps|spotify"
 
         /** Commands that act on the app on screen (safe to send to phone control even when its mode is off). */
         fun onScreen(c: PhoneCommand) = c is Scroll || c is Back || c is Tap || c is Type || c is Enter || c is ReadScreen ||
-            c is Recents || c is Notifications || c is QuickSettings || c is Screenshot || c is Home || c is Pointer
+            c is Recents || c is Notifications || c is QuickSettings || c is Screenshot || c is Home || c is Pointer ||
+            c is LongPress || c is Drag || c is Edit
 
         private const val MOUSE = """(?:virtual\s+)?(?:mouse|cursor|pointer)"""
 
@@ -82,6 +91,24 @@ sealed interface PhoneCommand {
             if (Regex("""^(?:click|tap|press|left click)(?:\s+(?:it|here|there|now|that))?$|^$MOUSE\s+click$""").matches(t)) return Pointer(Pointer.Act.CLICK)
             if (Regex("""^double[ -]?(?:click|tap)(?:\s+(?:it|here|there|that))?$""").matches(t)) return Pointer(Pointer.Act.DOUBLE)
             if (Regex("""^(?:long[ -]?press|press and hold|hold|right click)(?:\s+(?:it|here|there|that))?$""").matches(t)) return Pointer(Pointer.Act.LONG)
+            // Long press on something by name or position: "long press the photo", "hold the second message".
+            Regex("""^(?:long[ -]?press|press and hold|hold down|hold)\s+(?:on\s+)?(?:the\s+)?(.+?)(?:\s+(?:button|icon))?$""").find(t)?.let { m ->
+                val target = m.groupValues[1].trim()
+                Regex("""^(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|last|top)\s*(?:$ITEM)?$""").find(target)?.let { return LongPress(null, ordinals[it.groupValues[1]]) }
+                if (target.split(' ').size <= 5) return LongPress(target)
+            }
+            // Dragging one thing onto another: "drag the song to the top", "swipe from photos to trash".
+            Regex("""^(?:drag|slide|move|swipe from|drag from)\s+(?:from\s+)?(?:the\s+)?(.+?)\s+(?:to|onto|into|over to)\s+(?:the\s+)?(.+)$""").find(t)?.let { m ->
+                val from = m.groupValues[1].trim(); val to = m.groupValues[2].trim()
+                if (from.split(' ').size <= 5 && to.split(' ').size <= 5 && !Regex("""^(?:up|down|left|right)$""").matches(from)) return Drag(from, to)
+            }
+            // Text editing in the box on screen.
+            if (Regex("""^select all(?: (?:the )?text)?$""").matches(t)) return Edit(Edit.Op.SELECT_ALL)
+            Regex("""^(copy|cut)(?: (it|this|that|the text|all|everything|all the text))?$""").find(t)?.let { m ->
+                return Edit(if (m.groupValues[1] == "cut") Edit.Op.CUT else Edit.Op.COPY, all = m.groupValues[2].startsWith("all") || m.groupValues[2] == "everything")
+            }
+            if (Regex("""^paste(?: (?:it|this|that|here|the text))?$""").matches(t)) return Edit(Edit.Op.PASTE)
+            if (Regex("""^(?:clear|erase|empty)(?: (?:the |this )?(?:text|box|field|search box|search))?$""").matches(t)) return Edit(Edit.Op.CLEAR)
             // "A little left", "left a bit": nudges (the mouse when it's on screen, otherwise a scroll).
             Regex("""^(?:(a little|a bit|slightly|a lot)\s+)?(left|right)(?:\s+(a little|a bit|slightly|a lot|more))?$""").find(t)?.let { m ->
                 val a = amount(m.groupValues[1].ifEmpty { m.groupValues[3] }) ?: 2
@@ -123,7 +150,8 @@ sealed interface PhoneCommand {
             // Tapping by name: "tap subscribe", "click on sign in", "press the play button".
             Regex("""^(?:tap|click|press|hit|select|choose)\s+(?:on\s+)?(?:the\s+)?(.+?)(?:\s+(?:button|link|tab|icon|option))?$""").find(t)?.let { m ->
                 val target = m.groupValues[1].trim()
-                if (target.split(' ').size <= 5) return Tap(target)
+                // "Select all and copy" is two commands, not a tap on "all and copy".
+                if (target.split(' ').size <= 5 && !Regex("""\b(?:and|then)\b""").containsMatchIn(target)) return Tap(target)
             }
             return null
         }

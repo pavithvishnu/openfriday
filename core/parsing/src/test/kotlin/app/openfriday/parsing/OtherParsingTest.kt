@@ -7,6 +7,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+class MerchantTidyTest {
+    @Test fun tidy() {
+        assertEquals("Spotify", MerchantNormalizer.tidy("Spotify P For Retrieval"))
+        assertEquals("Airtel Bank", MerchantNormalizer.tidy("Airtel Bank Limi"))
+        assertEquals("Acme Foods", MerchantNormalizer.tidy("Acme Foods Pvt Ltd"))
+        assertEquals("Netflix", MerchantNormalizer.tidy("Netflix"))
+        assertEquals("ICICI Bank card ••7001", MerchantNormalizer.tidy("ICICI Bank card ••7001"))
+        assertEquals("Spotify", MerchantNormalizer.displayName("SPOTIFY P FOR RETRIEVAL"))
+    }
+}
+
 class MoneyTest {
     @Test fun parse() {
         assertEquals(125050L, Money.parseToPaise("1,250.50"))
@@ -25,6 +36,15 @@ class MoneyTest {
 
 class NotificationParserTest {
     private val t = 1_765_700_000_000L
+
+    @Test fun bankAppOffersAreNotPayments() {
+        assertEquals(null, NotificationParser.parse("com.csam.icici.bank.imobile", "Make Year End Nights special", "Get a pre-approved personal loan up to Rs 19,80,000. Apply now", t))
+    }
+
+    @Test fun largeNotificationWithoutAccountIsHeld() {
+        val p = ParsedTransaction(1_98_00_000_00L, Direction.DEBIT, null, InstrumentType.UPI_APP, null, "Someone", null, null, null, t, CaptureSource.NOTIFICATION, NotificationParser.GPAY)
+        assert(ParseConfidence.doubts(p).isNotEmpty())
+    }
 
     @Test fun gpayPaid() {
         val tx = NotificationParser.parse(NotificationParser.GPAY, "₹250 paid to Swiggy", "Paid via HDFC Bank ••1234", t)

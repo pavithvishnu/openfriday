@@ -1,5 +1,15 @@
 package app.openfriday.assistant
 
+import androidx.compose.runtime.remember
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import kotlinx.coroutines.withTimeoutOrNull
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -259,16 +269,184 @@ class AssistantViewModel @Inject constructor(
 private fun greeting(name: String, me: String) =
     "Hi${if (name.isBlank()) "" else " $name"}, I'm $me. Ask about spending, investments, health, your devices, the weather or the news, or tell me to do something."
 
-/** The assistant button: tap to type, hold to talk. */
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * The assistant button. Tap: type to Friday. Drag up (or hold): voice mode. Drag sideways: phone control.
+ * On press two targets fade in, a mic above and a pointer to the left, joined to the button by faint tracks.
+ * The button follows the finger with some resistance, the track it heads along fills, and its target grows,
+ * turns amber and pulses once it's reached (with a buzz). Letting go there opens it; anywhere else the
+ * button springs back. Our own artwork, in Openfriday's amber.
+ */
 @Composable
-fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    // "Arc core": a red disc with a gold rim, a ring of ten cyan segments and a bright core. Our own artwork.
-    Surface(
-        shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
-        modifier = modifier.size(52.dp).clip(CircleShape).combinedClickable(onClick = { onOpen(false) }, onLongClick = { onOpen(true) })
-            .semantics { contentDescription = "Assistant (hold to talk)" },
-    ) { ArcCore(Modifier.fillMaxSize()) }
+fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modifier, onHeld: (Boolean) -> Unit = {}) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val reach = with(density) { 96.dp.toPx() }
+    val threshold = with(density) { 40.dp.toPx() }
+    val amber = androidx.compose.ui.graphics.Color(0xFFFFB347)
+    val lightTheme = MaterialTheme.colorScheme.onSurface.let { (it.red + it.green + it.blue) < 1.5f }
+    // The pool behind the targets: dark in the dark theme, frosted white in the light theme.
+    val pool = if (lightTheme) androidx.compose.ui.graphics.Color(0xFFF4F6FA) else androidx.compose.ui.graphics.Color(0xFF050B16)
+    val deep = androidx.compose.ui.graphics.Color(0xFFE87516)
+    val pos = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
+    var pressed by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf<String?>(null) }
+    // The tab bar steps aside while the button is held, so the targets have room.
+    LaunchedEffect(pressed) { onHeld(pressed) }
+    val show by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.tween(180), label = "targets")
+    val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1.14f else 1f, androidx.compose.animation.core.spring(0.55f, 600f), label = "press")
+    val upOn by androidx.compose.animation.core.animateFloatAsState(if (pick == "voice") 1f else 0f, androidx.compose.animation.core.spring(0.5f, 700f), label = "up")
+    val sideOn by androidx.compose.animation.core.animateFloatAsState(if (pick == "skydive") 1f else 0f, androidx.compose.animation.core.spring(0.5f, 700f), label = "side")
+    // How far along each track the button is, 0..1 (fills the track).
+    val upFill = (-pos.value.y / threshold).coerceIn(0f, 1f)
+    val sideFill = (kotlin.math.abs(pos.value.x) / threshold).coerceIn(0f, 1f)
+
+    fun choose(d: androidx.compose.ui.geometry.Offset): String? = when {
+        kotlin.math.abs(d.x) > threshold && kotlin.math.abs(d.x) > -d.y -> "skydive"
+        -d.y > threshold && -d.y >= kotlin.math.abs(d.x) -> "voice"
+        else -> null
+    }
+    // Rubber band: free near the button, slower further out, and kept on the nearer track.
+    fun band(raw: androidx.compose.ui.geometry.Offset): androidx.compose.ui.geometry.Offset {
+        fun r(v: Float) = kotlin.math.sign(v) * reach * (1f - kotlin.math.exp(-kotlin.math.abs(v) / reach))
+        val up = (-raw.y).coerceAtLeast(0f); val side = kotlin.math.abs(raw.x)
+        return if (up >= side) androidx.compose.ui.geometry.Offset(r(raw.x) * 0.25f, -r(up)) else androidx.compose.ui.geometry.Offset(r(raw.x), -r(up) * 0.25f)
+    }
+
+    Box(modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        // Tracks and targets, drawn outside the button's own box.
+        if (show > 0.01f) {
+            androidx.compose.foundation.Canvas(Modifier.size(52.dp).wrapContentSize(unbounded = true).size(380.dp)) {
+                val c = center
+                // A soft dark pool behind the targets, so the cards and tab bar underneath fade away.
+                drawCircle(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        0f to pool.copy(alpha = 0.95f), 0.55f to pool.copy(alpha = if (lightTheme) 0.8f else 0.85f), 1f to androidx.compose.ui.graphics.Color.Transparent,
+                        center = c, radius = 175.dp.toPx(),
+                    ),
+                    radius = 175.dp.toPx(), center = c, alpha = show,
+                )
+                // The button's own glow while it's held.
+                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(amber.copy(alpha = 0.45f * show), androidx.compose.ui.graphics.Color.Transparent), center = c, radius = 46.dp.toPx()), radius = 46.dp.toPx(), center = c)
+                val stroke = 5.dp.toPx()
+                // Glow under the filled part of each track.
+                drawLine(amber.copy(alpha = 0.25f * upFill * show), c, c.copy(y = c.y - reach * upFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(amber.copy(alpha = 0.25f * sideFill * show), c, c.copy(x = c.x - reach * sideFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
+                val faint = amber.copy(alpha = 0.3f * show)
+                // up track
+                drawLine(faint, c, c.copy(y = c.y - reach), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(amber.copy(alpha = (0.35f + 0.65f * upFill) * show), c, c.copy(y = c.y - reach * upFill), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+                // side track (to the left: the button is at the right edge)
+                drawLine(faint, c, c.copy(x = c.x - reach), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(amber.copy(alpha = (0.35f + 0.65f * sideFill) * show), c, c.copy(x = c.x - reach * sideFill), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+                // lock pulse around the reached target
+                listOf(upOn to androidx.compose.ui.geometry.Offset(c.x, c.y - reach), sideOn to androidx.compose.ui.geometry.Offset(c.x - reach, c.y)).forEach { (on, at) ->
+                    if (on > 0.01f) drawCircle(amber.copy(alpha = 0.5f * (1f - on.coerceAtMost(1f)) + 0.25f * on), radius = (22.dp.toPx() + 10.dp.toPx() * on), center = at, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                }
+            }
+            @Composable
+            fun Target(icon: androidx.compose.ui.graphics.vector.ImageVector?, label: String, on: Float, dx: Float, dy: Float, fill: Float) {
+                val size = 54.dp + 8.dp * on
+                Box(
+                    Modifier.size(52.dp).wrapContentSize(unbounded = true)
+                        .offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), dy.toInt()) }
+                        .graphicsLayer { alpha = show; scaleX = (0.7f + 0.3f * show) * (1f + 0.08f * fill); scaleY = scaleX },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(size).clip(CircleShape)
+                            // Solid, so nothing behind (the tab bar) shows through.
+                            .background(if (on > 0.5f) deep else androidx.compose.ui.graphics.Color(0xFF161522))
+                            .border(2.dp, amber.copy(alpha = 0.6f + 0.4f * maxOf(on, fill)), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (icon != null) Icon(icon, contentDescription = null, tint = if (on > 0.5f) androidx.compose.ui.graphics.Color.White else amber, modifier = Modifier.size(26.dp + 4.dp * on))
+                        else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.openfriday.R.drawable.joy_cursor), contentDescription = null, modifier = Modifier.size(26.dp + 4.dp * on).offset(x = 3.dp, y = 3.dp))
+                    }
+                    // The label shows from the start (so you know where to drag) and brightens on arrival.
+                    Text(
+                        label, color = if (on > 0.5f) androidx.compose.ui.graphics.Color.White else amber, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        modifier = Modifier.wrapContentSize(unbounded = true)
+                            .offset { androidx.compose.ui.unit.IntOffset(0, with(density) { (-44).dp.roundToPx() }) }
+                            .graphicsLayer { alpha = 0.75f + 0.25f * on.coerceIn(0f, 1f); scaleX = 1f + 0.1f * on; scaleY = scaleX }
+                            .background(if (on > 0.5f) deep else androidx.compose.ui.graphics.Color(0xFF161522), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Target(Icons.Default.Mic, "Voice", upOn, 0f, -reach, upFill)
+            Target(null, "Control", sideOn, -reach, 0f, sideFill)
+        }
+        Surface(
+            shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
+            modifier = Modifier.size(52.dp)
+                .offset { androidx.compose.ui.unit.IntOffset(pos.value.x.toInt(), pos.value.y.toInt()) }
+                .graphicsLayer { scaleX = press; scaleY = press }
+                .clip(CircleShape)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        pressed = true; pick = null
+                        val started = System.currentTimeMillis()
+                        var moved = false
+                        var longFired = false
+                        var release: String? = null
+                        while (true) {
+                            val ev = withTimeoutOrNull(60) { awaitPointerEvent() }
+                            if (ev == null) {
+                                // Held still: the targets stay up until the finger moves or lifts (no jump into voice).
+                                if (!moved && !longFired && System.currentTimeMillis() - started > 400) {
+                                    longFired = true
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                }
+                                continue
+                            }
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) {
+                                c.consume()
+                                // A quick tap opens chat; a hold released in place just springs back.
+                                release = pick ?: if (!moved && !longFired) "tap" else null
+                                break
+                            }
+                            val raw = c.position - down.position
+                            if (raw.getDistance() > viewConfiguration.touchSlop) moved = true
+                            val b = band(raw)
+                            scope.launch { pos.snapTo(b) }
+                            val now = choose(b)
+                            if (now != pick && now != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            pick = now
+                            c.consume()
+                        }
+                        val chosen = release
+                        val target = when (chosen) {
+                            "voice" -> androidx.compose.ui.geometry.Offset(0f, -reach)
+                            "skydive" -> androidx.compose.ui.geometry.Offset(-reach, 0f)
+                            else -> null
+                        }
+                        scope.launch {
+                            // Into the chosen target, then home; or straight home with a little overshoot.
+                            if (target != null) pos.animateTo(target, androidx.compose.animation.core.tween(120))
+                            pressed = false; pick = null
+                            when (chosen) {
+                                "voice" -> onOpen(true)
+                                "skydive" -> context.startActivity(PhoneControlSurfaces.startIntent(context))
+                                "tap" -> onOpen(false)
+                            }
+                            pos.animateTo(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.animation.core.spring(0.45f, 500f))
+                        }
+                    }
+                }
+                .semantics {
+                    contentDescription = "Assistant. Tap to type, drag up to talk, drag sideways for phone control"
+                    customActions = listOf(
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Voice mode") { onOpen(true); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Phone control") { context.startActivity(PhoneControlSurfaces.startIntent(context)); true },
+                    )
+                    onClick { onOpen(false); true }
+                },
+        ) { ArcCore(Modifier.fillMaxSize()) }
+    }
 }
 
 @Composable

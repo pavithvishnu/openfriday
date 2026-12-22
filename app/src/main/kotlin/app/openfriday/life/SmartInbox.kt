@@ -304,7 +304,8 @@ private fun InboxRow(e: SmartInbox.Entry, today: LocalDate, onDone: () -> Unit) 
         else -> Icons.Outlined.TaskAlt to TileColors.Teal
     }
     val faded = e.done || e.parcelStatus == InboxSorter.ParcelStatus.DELIVERED || e.parcelStatus == InboxSorter.ParcelStatus.CANCELLED
-    Tile(Modifier.fillMaxWidth(), title = null, color = if (faded) null else color, art = if (faded) null else icon) {
+    // Bills and to-dos carry their own tick button, so no big corner art (it looked like a second tick).
+    Tile(Modifier.fillMaxWidth(), title = null, color = if (faded) null else color, art = if (faded || e.kind == "BILL" || e.kind == "TODO") null else icon) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = if (faded) 0.dp else 56.dp)) {
                 Text(e.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)

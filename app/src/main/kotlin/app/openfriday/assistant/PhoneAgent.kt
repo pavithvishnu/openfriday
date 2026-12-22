@@ -71,13 +71,76 @@ class PhoneAgent @Inject constructor(
     private var job: Job? = null
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    init { FridayAgentService.stopRequested = { mode.value = false; stop() } }
+    init {
+        FridayAgentService.stopRequested = { mode.value = false; stop() }
+    }
+
+    /** When the current session ends (0 when off). "More time" adds ten minutes. */
+    val endsAt = MutableStateFlow(0L)
+    /** "Mute mic": Friday stops listening for tasks but the session stays on (tap Unmute or say "Hey Friday"). */
+    val micMuted = MutableStateFlow(false)
+    private var timer: Job? = null
+
+    private fun armTimer() {
+        timer?.cancel()
+        timer = scope.launch {
+            kotlinx.coroutines.delay((endsAt.value - System.currentTimeMillis()).coerceAtLeast(0))
+            if (!mode.value) return@launch
+            Log.i(TAG, "session time is up")
+            mode.value = false
+            if (running.value) runCatching { voice.speak("Ten minutes are up. I'll finish this task, then phone control turns off.") }
+            else { stop(); runCatching { voice.speak("Ten minutes are up, so phone control is off.") } }
+        }
+    }
+
+    /**
+     * Starts a session from the Quick Settings tile or the home-screen widget: the pointer says hello and Friday
+     * listens for the first task, then keeps taking tasks until Stop, "that's all", or ten minutes. False when the
+     * Accessibility service is off (the caller opens its setup page).
+     */
+    fun beginSession(): Boolean {
+        val svc = FridayAgentService.instance ?: return false
+        stop()
+        mode.value = true
+        job = scope.launch {
+            runCatching { svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }
+            withContext(Dispatchers.Main) { svc.mouse.show("Hi! What should I do?") }
+            runCatching { voice.speakAndWait("What should I do?") }
+            val first = nextTask("Phone control is on for ten minutes.")
+            if (first == null) {
+                mode.value = false
+                svc.overlay(null); pointerDone(force = true)
+                runCatching { voice.speak("Phone control off.") }
+            } else scope.launch { start(first) }
+        }
+        return true
+    }
+
+    /** Ends the session now (the tile tapped again, or the widget). */
+    fun endSession() {
+        mode.value = false
+        stop()
+        scope.launch { runCatching { voice.speak("Phone control off.") } }
+    }
+
+    fun setupIntent(): Intent = pc.setupIntent()
 
     fun serviceOn(): Boolean = FridayAgentService.instance != null
 
     /** Phone control mode: while on, everything said or typed to Friday goes straight to the agent. */
     val mode = MutableStateFlow(false)
     private val pc = PhoneControl(context)
+
+    init {
+        // Like Joyride, a phone-control session lasts ten minutes, however it was started; the tile and widget follow it.
+        scope.launch {
+            mode.collect { on ->
+                if (on && endsAt.value == 0L) { endsAt.value = System.currentTimeMillis() + SESSION_MS; armTimer() }
+                if (!on) { endsAt.value = 0L; timer?.cancel(); micMuted.value = false }
+                PhoneControlSurfaces.refresh(context, on)
+            }
+        }
+    }
     fun canSwitchItself() = pc.canSwitchItself()
     fun restricted() = pc.restricted()
     fun enable() = pc.enable()
@@ -87,6 +150,16 @@ class PhoneAgent @Inject constructor(
     suspend fun driverLabel(): String? = drivers().first?.label
 
     fun openSettings() = pc.openSettings()
+
+    /** True when the last task simply worked: Friday plays a short tone instead of reading the result out. */
+    @Volatile private var quietOk = false
+    @Volatile private var lastCommandsOk = false
+
+    private fun doneTone() = runCatching {
+        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 60)
+        tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 180)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
+    }
 
     fun stop() { job?.cancel(); job = null; running.value = false; FridayAgentService.instance?.overlay(null); pointerDone(force = true) }
 
@@ -120,11 +193,12 @@ class PhoneAgent @Inject constructor(
             if (!mode.value || result == "Stopped.") {
                 FridayAgentService.instance?.overlay(null)
                 pointerDone()
-                runCatching { voice.speak(result) }
+                if (quietOk) doneTone() else runCatching { voice.speak(result) }
                 return@launch
             }
             // Phone control mode: report, then wait on the bar for the next task until it's turned off.
-            runCatching { voice.speakAndWait(result.take(300)) }
+            // A task that simply worked gets a short tone (the bar shows what happened); problems and answers are spoken.
+            if (quietOk) { doneTone(); kotlinx.coroutines.delay(250) } else runCatching { voice.speakAndWait(result.take(300)) }
             val next = nextTask(result)
             if (next == null) {
                 mode.value = false
@@ -143,6 +217,12 @@ class PhoneAgent @Inject constructor(
         val svc = FridayAgentService.instance ?: return null
         var silent = 0
         while (mode.value) {
+            if (micMuted.value) {
+                val unmute = svc.ask("Mic muted. I'm still on. Tap Unmute when you want to talk.", "🎤 Unmute")
+                if (!unmute || !mode.value) return null
+                micMuted.value = false; silent = 0
+                continue
+            }
             if (silent >= 2) {
                 val wants = svc.ask("${result.take(80)}\nSay \"Hey ${voice.prefs.first().name}\" or tap the mic for the next task.", "🎤")
                 if (!wants || !mode.value) return null
@@ -161,6 +241,16 @@ class PhoneAgent @Inject constructor(
             } finally { WakeControl.holds.value -= 1 }
             Log.i(TAG, "next task heard (${heard?.length ?: 0} chars)")
             if (heard.isNullOrBlank()) { silent++; continue }
+            if (Regex("""(?i)^(?:mute|mute (?:the |your )?mic(?:rophone)?|stop listening|be quiet|quiet|shush)\.?$""").containsMatchIn(heard)) {
+                micMuted.value = true
+                runCatching { voice.speak("Mic muted.") }
+                continue
+            }
+            if (Regex("""(?i)^(?:more time|ten more minutes|10 more minutes|extend|give me more time|keep it on)\.?$""").containsMatchIn(heard)) {
+                endsAt.value = maxOf(endsAt.value, System.currentTimeMillis()) + SESSION_MS; armTimer()
+                runCatching { voice.speakAndWait("Ten more minutes.") }
+                continue
+            }
             if (Regex("""(?i)^(?:stop|that'?s all|that is all|done|nothing|no thanks?|phone control off|turn off phone control|exit|cancel)\b""").containsMatchIn(heard)) return null
             return heard
         }
@@ -268,7 +358,9 @@ class PhoneAgent @Inject constructor(
         // Plain commands ("scroll down", "tap the first result", "go back") run straight away, with no AI.
         PhoneCommand.parseAll(goal)?.let { cmds ->
             Log.i(TAG, "commands: ${cmds.joinToString { it::class.simpleName.orEmpty() }}")
-            return runCommands(cmds, svc, done)
+            val said = runCommands(cmds, svc, done)
+            quietOk = lastCommandsOk && cmds.none { it is PhoneCommand.ReadScreen }
+            return said
         }
         var ownScreens = 0
         // "Open Chrome and search…": open the app straight away rather than asking a model to find it.
@@ -343,7 +435,11 @@ class PhoneAgent @Inject constructor(
             val say = a.say.orEmpty()
             lastAction = a.action
             when (a.action) {
-                "done" -> return say.ifBlank { "Done." }
+                "done" -> {
+                    // Reached the goal: no read-out unless the model has an answer to give (a number or a question).
+                    quietOk = say.isBlank() || !Regex("""[0-9?]""").containsMatchIn(say)
+                    return say.ifBlank { "Done." }
+                }
                 "ask" -> {
                     val ok = svc.ask(say.ifBlank { "I need you to do something here." }, "Continue")
                     if (!ok) return "Stopped."
@@ -413,6 +509,7 @@ class PhoneAgent @Inject constructor(
 
     /** Runs plain commands one after another; returns what to say. Stops at the first one that can't be done. */
     private suspend fun runCommands(cmds: List<PhoneCommand>, svc: FridayAgentService, done: MutableList<String>): String {
+        lastCommandsOk = false
         var say = "Done."
         // Let Friday's own sheet close first, so the command lands on the app behind it, not on Friday.
         if (cmds.first() !is PhoneCommand.OpenApp && cmds.first() !is PhoneCommand.Search) {
@@ -427,6 +524,7 @@ class PhoneAgent @Inject constructor(
             if (!r.ok) return r.say
             say = r.say
         }
+        lastCommandsOk = true
         return say
     }
 
@@ -481,6 +579,9 @@ class PhoneAgent @Inject constructor(
             }
         }
         is PhoneCommand.Tap -> tapCommand(c, svc)
+        is PhoneCommand.LongPress -> holdCommand(c, svc)
+        is PhoneCommand.Drag -> dragCommand(c, svc)
+        is PhoneCommand.Edit -> editCommand(c, svc)
     }
 
     /** The virtual mouse: show, hide, move, click where it points. */
@@ -535,31 +636,89 @@ class PhoneAgent @Inject constructor(
     private suspend fun tapCommand(c: PhoneCommand.Tap, svc: FridayAgentService): Ran {
         val screen = svc.snapshot() ?: return Ran(false, "I can't read the screen.")
         if (screen.hasPin) return Ran(false, "Enter your PIN yourself; I don't tap on PIN screens.")
-        val nth = c.nth
-        val pick: Pair<AccessibilityNodeInfo, String>? = if (nth != null) {
+        val pick = find(c.target, c.nth, screen, svc)
+        pick ?: return Ran(false, if (c.nth != null) "I can't see a list to pick from here." else "I can't see \"${c.target}\" on the screen.")
+        val (node, label) = pick
+        if (needsOk(label) && !svc.ask("Tap \"${label.take(60)}\"?", "Allow")) return Ran(false, "Okay, I didn't tap it.")
+        if (svc.mouse.showing) {
+            // With the mouse on screen, show where Friday taps: an outline, then the pointer glides there and clicks.
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            withContext(Dispatchers.Main) { svc.mouse.highlight(r); delay(260); svc.mouse.glideTo(r.exactCenterX(), r.exactCenterY()); svc.mouse.click() }
+            return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
+        }
+        svc.tap(node)
+        return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
+    }
+
+    private suspend fun holdCommand(c: PhoneCommand.LongPress, svc: FridayAgentService): Ran {
+        val screen = svc.snapshot() ?: return Ran(false, "I can't read the screen.")
+        if (screen.hasPin) return Ran(false, "I don't touch PIN screens.")
+        val (node, label) = find(c.target, c.nth, screen, svc)
+            ?: return Ran(false, if (c.nth != null) "I can't see a list to pick from here." else "I can't see \"${c.target}\" on the screen.")
+        if (needsOk(label) && !svc.ask("Hold \"${label.take(60)}\"?", "Allow")) return Ran(false, "Okay, I didn't touch it.")
+        svc.hold(node)
+        return Ran(true, "Held ${label.substringBefore(" / ").take(40)}.")
+    }
+
+    private suspend fun dragCommand(c: PhoneCommand.Drag, svc: FridayAgentService): Ran {
+        val screen = svc.snapshot() ?: return Ran(false, "I can't read the screen.")
+        if (screen.hasPin) return Ran(false, "I don't touch PIN screens.")
+        val (a, la) = find(c.from, null, screen, svc) ?: return Ran(false, "I can't see \"${c.from}\" on the screen.")
+        val (b, lb) = find(c.to, null, screen, svc) ?: return Ran(false, "I can't see \"${c.to}\" on the screen.")
+        if (a == b) return Ran(false, "Those look like the same thing on screen.")
+        // Dropping on "delete", "trash" or "send" waits for the person, like a tap would.
+        if ((needsOk(lb) || Regex("(?i)\\b(?:trash|bin|uninstall)\\b").containsMatchIn(lb)) && !svc.ask("Drag onto \"${lb.take(60)}\"?", "Allow")) return Ran(false, "Okay, I didn't drag it.")
+        svc.drag(a, b)
+        return Ran(true, "Dragged ${la.substringBefore(" / ").take(30)} to ${lb.substringBefore(" / ").take(30)}.")
+    }
+
+    /** Copy, cut, paste, select all and clear in the text box on screen. Never in password boxes. */
+    private suspend fun editCommand(c: PhoneCommand.Edit, svc: FridayAgentService): Ran {
+        val box = svc.focusedInput() ?: svc.snapshot()?.nodes?.firstOrNull { it.isEditable }
+            ?: return Ran(false, "I can't see a text box here.")
+        if (box.isPassword) return Ran(false, "I don't touch password boxes.")
+        return withContext(Dispatchers.Main) {
+            box.refresh()
+            val len = if (box.isShowingHintText) 0 else box.text?.length ?: 0
+            fun selectAll() = box.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+            })
+            val nothingSelected = box.textSelectionStart < 0 || box.textSelectionStart == box.textSelectionEnd
+            when (c.op) {
+                PhoneCommand.Edit.Op.SELECT_ALL -> Ran(len > 0 && selectAll(), if (len > 0) "Selected all." else "The box is empty.")
+                PhoneCommand.Edit.Op.COPY, PhoneCommand.Edit.Op.CUT -> {
+                    if (len == 0) return@withContext Ran(false, "The box is empty.")
+                    // Nothing selected: copy (or cut) the whole box.
+                    if (c.all || nothingSelected) selectAll()
+                    val cut = c.op == PhoneCommand.Edit.Op.CUT
+                    val ok = box.performAction(if (cut) AccessibilityNodeInfo.ACTION_CUT else AccessibilityNodeInfo.ACTION_COPY)
+                    Ran(ok, if (!ok) "That box doesn't let me ${if (cut) "cut" else "copy"}." else if (cut) "Cut." else "Copied.")
+                }
+                PhoneCommand.Edit.Op.PASTE -> {
+                    box.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    val ok = box.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                    Ran(ok, if (ok) "Pasted." else "There's nothing to paste, or this box doesn't allow it.")
+                }
+                PhoneCommand.Edit.Op.CLEAR -> Ran(setText(box, ""), "Cleared.")
+            }
+        }
+    }
+
+    /** The element named [target], or with [nth] the nth row of the list on screen; with its label. */
+    private suspend fun find(target: String?, nth: Int?, screen: FridayAgentService.Screen, svc: FridayAgentService): Pair<AccessibilityNodeInfo, String>? =
+        if (nth != null) {
             val items = svc.listItems(screen)
             val idx = if (nth < 0) items.lastIndex else nth - 1
             items.getOrNull(idx)?.let { n -> n to (screen.labels.getOrNull(screen.nodes.indexOf(n)) ?: "item $nth") }
         } else {
-            val want = norm(c.target.orEmpty())
+            val want = norm(target.orEmpty())
             screen.nodes.indices.map { i -> i to norm(screen.labels[i]) }
                 .map { (i, l) -> i to when { l == want -> 4; l.startsWith(want) -> 3; Regex("\\b${Regex.escape(want)}\\b").containsMatchIn(l) -> 2; l.contains(want) -> 1; else -> 0 } }
                 .filter { it.second > 0 }
                 .maxWithOrNull(compareBy<Pair<Int, Int>>({ it.second }, { if (screen.nodes[it.first].isClickable) 1 else 0 }, { -it.first }))
                 ?.let { (i, _) -> screen.nodes[i] to screen.labels[i] }
         }
-        pick ?: return Ran(false, if (c.nth != null) "I can't see a list to pick from here." else "I can't see \"${c.target}\" on the screen.")
-        val (node, label) = pick
-        if (needsOk(label) && !svc.ask("Tap \"${label.take(60)}\"?", "Allow")) return Ran(false, "Okay, I didn't tap it.")
-        if (svc.mouse.showing) {
-            // With the mouse on screen, show where Friday taps: the pointer glides there first, then clicks.
-            val r = Rect().also { node.getBoundsInScreen(it) }
-            withContext(Dispatchers.Main) { svc.mouse.glideTo(r.exactCenterX(), r.exactCenterY()); svc.mouse.click() }
-            return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
-        }
-        svc.tap(node)
-        return Ran(true, "Tapped ${label.substringBefore(" / ").take(40)}.")
-    }
 
     private fun norm(s: String) = s.lowercase().replace(Regex("^icon: "), "").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
 
@@ -580,6 +739,8 @@ class PhoneAgent @Inject constructor(
 
     companion object {
         private const val TAG = "PhoneAgent"
+        /** One phone-control session, as in Joyride. */
+        const val SESSION_MS = 10 * 60_000L
         private const val MAX_STEPS = 25
         /** A whole step's model call, across every fallback. */
         private const val CALL_MS = 75_000L
@@ -772,8 +933,9 @@ class FridayAgentService : AccessibilityService() {
     /** Clicks the node, or its nearest clickable parent, or taps its centre. */
     suspend fun tap(n: AccessibilityNodeInfo) = withContext(Dispatchers.Main) {
         if (mouse.showing) {
-            // Show where Friday taps: the pointer glides there and presses.
+            // Show where Friday taps: an outline around it, then the pointer glides there and presses.
             val r = Rect().also { n.getBoundsInScreen(it) }
+            mouse.highlight(r); delay(260)
             mouse.glideTo(r.exactCenterX(), r.exactCenterY()); mouse.pressMark()
         }
         var c: AccessibilityNodeInfo? = n
@@ -781,6 +943,40 @@ class FridayAgentService : AccessibilityService() {
         if (c?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return@withContext
         val r = Rect().also { n.getBoundsInScreen(it) }
         gesture(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 60)
+    }
+
+    /** Long-presses the node: its own long-click action when it has one, otherwise a held finger at its centre. */
+    suspend fun hold(n: AccessibilityNodeInfo) = withContext(Dispatchers.Main) {
+        val r = Rect().also { n.getBoundsInScreen(it) }
+        if (mouse.showing) { mouse.highlight(r); delay(260); mouse.glideTo(r.exactCenterX(), r.exactCenterY()); mouse.pressMark() }
+        var c: AccessibilityNodeInfo? = n
+        while (c != null && !c.isLongClickable) c = c.parent
+        if (c?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) == true) return@withContext
+        gesture(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 700)
+    }
+
+    /** Drags from one node to another: holds the first for a moment (so lists let it be picked up), then moves. */
+    suspend fun drag(from: AccessibilityNodeInfo, to: AccessibilityNodeInfo) = withContext(Dispatchers.Main) {
+        val a = Rect().also { from.getBoundsInScreen(it) }
+        val b = Rect().also { to.getBoundsInScreen(it) }
+        val (ax, ay) = a.exactCenterX() to a.exactCenterY()
+        val (bx, by) = b.exactCenterX() to b.exactCenterY()
+        if (mouse.showing) { mouse.highlight(a); delay(260); mouse.glideTo(ax, ay); mouse.pressMark() }
+        val hold = GestureDescription.StrokeDescription(Path().apply { moveTo(ax, ay); lineTo(ax + 1f, ay) }, 0, 600, true)
+        val move = hold.continueStroke(Path().apply { moveTo(ax + 1f, ay); lineTo(bx, by) }, 0, 800, false)
+        dispatch(GestureDescription.Builder().addStroke(hold).build())
+        if (mouse.showing) { mouse.highlight(b); scope.launch { mouse.glideTo(bx, by, 800) } }
+        dispatch(GestureDescription.Builder().addStroke(move).build())
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private suspend fun dispatch(g: GestureDescription) = suspendCoroutine { cont ->
+        val ok = dispatchGesture(g, object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) = cont.resume(Unit)
+            override fun onCancelled(g: GestureDescription?) = cont.resume(Unit)
+        }, null)
+        if (!ok) cont.resume(Unit)
     }
 
     suspend fun scroll(down: Boolean) = withContext(Dispatchers.Main) {
@@ -907,11 +1103,13 @@ class PhoneControl(private val context: Context) {
     fun enable(): Boolean {
         prefs.edit().putBoolean("wanted", true).apply()
         if (canSwitchItself() && switchOn()) return true
-        val intent = if (restricted()) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
-            else Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, component)
-        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { openSettings() }
+        runCatching { context.startActivity(setupIntent()) }.onFailure { openSettings() }
         return false
     }
+
+    /** Openfriday's own Accessibility page, or App info first while restricted settings still block it. */
+    fun setupIntent(): Intent = (if (restricted()) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+        else Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, component)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** Turns it off: with the grant it switches the service off, otherwise it opens the Accessibility page. */
     fun disable() {

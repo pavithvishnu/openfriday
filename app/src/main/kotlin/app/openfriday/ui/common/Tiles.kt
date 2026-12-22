@@ -55,7 +55,8 @@ object TileColors {
     val Orange = Color(0xFFE5793A)
     val Pink = Color(0xFFD24C7E)
     val Indigo = Color(0xFF4C4FC9)
-    val Gold = Color(0xFFC9942B)
+    // Deep enough that white text on it reads in both themes.
+    val Gold = Color(0xFFA86B0A)
     val Red = Color(0xFFD9534F)
     val Sky = Color(0xFF1E88C8)
 }

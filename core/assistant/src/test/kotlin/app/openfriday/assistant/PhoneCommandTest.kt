@@ -77,4 +77,24 @@ class PhoneCommandTest {
         org.junit.Assert.assertFalse((PhoneCommand.parse("scroll down") as PhoneCommand.Scroll).moveWords)
         assertEquals(PhoneCommand.Tap("subscribe"), PhoneCommand.parse("tap subscribe"))
     }
+
+    @Test fun joyrideActions() {
+        assertEquals(PhoneCommand.LongPress("photo"), p("long press the photo"))
+        assertEquals(PhoneCommand.LongPress(null, 2), p("hold the second message"))
+        assertEquals(PhoneCommand.LongPress("send"), p("press and hold the send button"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.LONG), p("long press"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.LONG), p("hold it"))
+        assertEquals(PhoneCommand.Drag("song", "top"), p("drag the song to the top"))
+        assertEquals(PhoneCommand.Drag("photos", "trash"), p("swipe from photos to trash"))
+        assertEquals(PhoneCommand.Pointer(PhoneCommand.Pointer.Act.CENTER), p("move the mouse to the middle"))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.SELECT_ALL), p("select all"))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.COPY), p("copy"))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.COPY, all = true), p("copy all"))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.CUT), p("cut that"))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.PASTE), p("paste it here".replace(" here", "")))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.PASTE), p("paste"))
+        assertEquals(PhoneCommand.Edit(PhoneCommand.Edit.Op.CLEAR), p("clear the search box"))
+        assertEquals(listOf(PhoneCommand.Edit(PhoneCommand.Edit.Op.SELECT_ALL), PhoneCommand.Edit(PhoneCommand.Edit.Op.COPY)), PhoneCommand.parseAll("select all and copy"))
+        assertEquals(PhoneCommand.Scroll(Dir.LEFT), p("swipe left"))
+    }
 }

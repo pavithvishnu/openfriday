@@ -156,8 +156,8 @@ fun SubscriptionsScreen(nav: NavController, vm: SubscriptionsViewModel = hiltVie
             items(rows, key = { it.bill.id }) { r ->
                 Tile(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.bill.name, style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(app.openfriday.parsing.MerchantNormalizer.tidy(r.bill.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text((r.bill.amountPaise?.let { money(it) } ?: "Varies") + " " + r.bill.cycle.lowercase() + " · " + money(r.yearlyPaise) + "/yr",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (r.priceUp) Text("Price went up to ${money(r.latestPaise!!)}", color = TileColors.Orange, style = MaterialTheme.typography.bodySmall)
