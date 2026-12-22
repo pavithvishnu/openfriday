@@ -36,6 +36,8 @@ object MerchantNormalizer {
      */
     fun tidy(name: String): String {
         var t = name.replace(Regex("(?i)\\s+(?:for|towards)\\s+(?:retrieval|mandate|recurring|subscription|payment|autopay|auto ?debit|debit|execution)\\b.*$"), "").trim()
+        // Company suffixes, often cut short by the bank ("Airtel Bank Limi").
+        t = t.replace(Regex("(?i)(?:\\s+(?:pvt|private|ltd|limited|limite?|limi|lim|llp|inc)\\.?)+$"), "").trim()
         if (t.contains(' ')) t = t.replace(Regex("\\s+\\p{L}$"), "").trim()
         return t.ifEmpty { name }
     }

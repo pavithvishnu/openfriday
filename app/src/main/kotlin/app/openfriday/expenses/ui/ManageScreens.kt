@@ -76,12 +76,13 @@ private fun SubScaffold(
     title: String,
     onBack: () -> Unit,
     fab: (@Composable () -> Unit)? = null,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(title = { Text(title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, actions = actions)
         },
         floatingActionButton = { fab?.invoke() },
         content = content,
@@ -183,13 +184,14 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
         when (b.cycle) { "WEEKLY" -> p * 52 / 12; "QUARTERLY" -> p / 3; "YEARLY" -> p / 12; else -> p }
     }
 
-    SubScaffold("Bills and subscriptions", onBack, fab = {
-        app.openfriday.ui.common.GlossyExtendedFab(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add bill") })
+    // "Add bill" lives in the top bar so it never covers a card's "Mark paid" button.
+    SubScaffold("Bills and subscriptions", onBack, actions = {
+        IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "Add bill") }
     }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
             // Room below the last card for the "Add bill" button.
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 168.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -318,7 +320,7 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BillIcon(icon, tint)
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(app.openfriday.parsing.MerchantNormalizer.tidy(b.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(

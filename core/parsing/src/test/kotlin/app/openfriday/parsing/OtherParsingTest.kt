@@ -10,6 +10,8 @@ import org.junit.Test
 class MerchantTidyTest {
     @Test fun tidy() {
         assertEquals("Spotify", MerchantNormalizer.tidy("Spotify P For Retrieval"))
+        assertEquals("Airtel Bank", MerchantNormalizer.tidy("Airtel Bank Limi"))
+        assertEquals("Acme Foods", MerchantNormalizer.tidy("Acme Foods Pvt Ltd"))
         assertEquals("Netflix", MerchantNormalizer.tidy("Netflix"))
         assertEquals("ICICI Bank card ••7001", MerchantNormalizer.tidy("ICICI Bank card ••7001"))
         assertEquals("Spotify", MerchantNormalizer.displayName("SPOTIFY P FOR RETRIEVAL"))
