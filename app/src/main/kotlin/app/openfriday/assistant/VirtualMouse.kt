@@ -115,6 +115,9 @@ class VirtualMouse(private val svc: AccessibilityService) {
     suspend fun longPress() = tapAt(700)
     suspend fun doubleClick() { tapAt(40); delay(90); tapAt(40) }
 
+    /** Outlines what Friday is about to tap, hold or drag, so the person sees it first. */
+    fun highlight(r: android.graphics.Rect) { layer?.highlight(r) }
+
     /** Shows a press at the tip (ring pulse and squash) without tapping: for taps Friday makes another way. */
     fun pressMark() { layer?.press() }
 
@@ -173,6 +176,18 @@ class VirtualMouse(private val svc: AccessibilityService) {
                 pen.color = Color.WHITE; pen.strokeWidth = 3 * d; c.drawCircle(width / 2f, height / 2f, 27 * d, pen)
             }
         }.apply { alpha = 0f }
+        // An amber outline around the element about to be used (Openfriday's own colours).
+        private val ring = object : View(ctx) {
+            private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+            private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFB347 }
+            override fun onDraw(c: Canvas) {
+                val inset = 3 * d
+                val rf = android.graphics.RectF(inset, inset, width - inset, height - inset)
+                c.drawRoundRect(rf, 12 * d, 12 * d, fill)
+                pen.color = 0xCC050B16.toInt(); pen.strokeWidth = 5 * d; c.drawRoundRect(rf, 12 * d, 12 * d, pen)
+                pen.color = 0xFFFF9D32.toInt(); pen.strokeWidth = 2.5f * d; c.drawRoundRect(rf, 12 * d, 12 * d, pen)
+            }
+        }.apply { alpha = 0f }
         private val bubble = TextView(ctx).apply {
             setTextColor(Color.WHITE); textSize = 14f; maxLines = 3; alpha = 0f
             setPadding((12 * d).roundToInt(), (8 * d).roundToInt(), (12 * d).roundToInt(), (8 * d).roundToInt())
@@ -189,6 +204,7 @@ class VirtualMouse(private val svc: AccessibilityService) {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             clipChildren = false
             layoutDirection = LAYOUT_DIRECTION_LTR
+            addView(ring, 1, 1)
             addView(pulse, (62 * d).toInt(), (62 * d).toInt())
             addView(bubble, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
             addView(cursor, (44 * d).toInt(), (44 * d).toInt())
@@ -228,6 +244,17 @@ class VirtualMouse(private val svc: AccessibilityService) {
             removeCallbacks(hideBubble)
             bubble.post { placeBubble(x, y, 0); bubble.animate().alpha(1f).setDuration(160).start() }
             postDelayed(hideBubble, 3000)
+        }
+
+        fun highlight(r: android.graphics.Rect) {
+            val pad = 6 * d
+            ring.animate().cancel()
+            ring.layoutParams = LayoutParams((r.width() + 2 * pad).roundToInt().coerceAtLeast(1), (r.height() + 2 * pad).roundToInt().coerceAtLeast(1))
+            ring.translationX = r.left - pad; ring.translationY = r.top - pad
+            ring.scaleX = 1.08f; ring.scaleY = 1.08f; ring.alpha = 0f
+            ring.animate().setStartDelay(0).alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).withEndAction {
+                ring.animate().alpha(0f).setStartDelay(650).setDuration(260).start()
+            }.start()
         }
 
         /** Joyride's press: a ring that grows and fades from the tip, and a quick squash of the pointer. */

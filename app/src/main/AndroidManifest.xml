@@ -153,6 +153,35 @@
             </intent-filter>
         </service>
         <service
+            android:name=".assistant.PhoneControlTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_friday"
+            android:label="@string/tile_phone_control"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <activity
+            android:name=".assistant.PhoneControlStartActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="app.openfriday.phonecontrol"
+            android:theme="@style/Theme.Openfriday.Assist" />
+        <receiver
+            android:name=".assistant.PhoneControlWidget"
+            android:exported="true"
+            android:label="@string/widget_phone_control">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/phone_control_widget_info" />
+        </receiver>
+        <service
             android:name=".assistant.tile.SceneTileService"
             android:exported="true"
             android:icon="@drawable/ic_scene"

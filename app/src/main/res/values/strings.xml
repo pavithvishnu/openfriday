@@ -10,6 +10,9 @@
     <string name="widget_balance_description">Bank balances and today\'s spending</string>
     <string name="widget_reminders">Friday reminders</string>
     <string name="widget_reminders_description">Your next reminders</string>
+    <string name="tile_phone_control">Phone control</string>
+    <string name="widget_phone_control">Phone control</string>
+    <string name="widget_phone_control_description">Tap to start phone control for ten minutes; tap again to stop</string>
     <string name="tile_hide">Hide amounts</string>
     <string name="tile_reminder">Add reminder</string>
     <string name="sc_expense">Add expense</string>
