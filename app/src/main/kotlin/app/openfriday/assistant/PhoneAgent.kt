@@ -151,6 +151,16 @@ class PhoneAgent @Inject constructor(
 
     fun openSettings() = pc.openSettings()
 
+    /** True when the last task simply worked: Friday plays a short tone instead of reading the result out. */
+    @Volatile private var quietOk = false
+    @Volatile private var lastCommandsOk = false
+
+    private fun doneTone() = runCatching {
+        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 60)
+        tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 180)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
+    }
+
     fun stop() { job?.cancel(); job = null; running.value = false; FridayAgentService.instance?.overlay(null); pointerDone(force = true) }
 
     /** Like Joyride's Joy, the pointer is on screen while Friday works, then leaves unless the person asked for it. */
@@ -183,11 +193,12 @@ class PhoneAgent @Inject constructor(
             if (!mode.value || result == "Stopped.") {
                 FridayAgentService.instance?.overlay(null)
                 pointerDone()
-                runCatching { voice.speak(result) }
+                if (quietOk) doneTone() else runCatching { voice.speak(result) }
                 return@launch
             }
             // Phone control mode: report, then wait on the bar for the next task until it's turned off.
-            runCatching { voice.speakAndWait(result.take(300)) }
+            // A task that simply worked gets a short tone (the bar shows what happened); problems and answers are spoken.
+            if (quietOk) { doneTone(); kotlinx.coroutines.delay(250) } else runCatching { voice.speakAndWait(result.take(300)) }
             val next = nextTask(result)
             if (next == null) {
                 mode.value = false
@@ -347,7 +358,9 @@ class PhoneAgent @Inject constructor(
         // Plain commands ("scroll down", "tap the first result", "go back") run straight away, with no AI.
         PhoneCommand.parseAll(goal)?.let { cmds ->
             Log.i(TAG, "commands: ${cmds.joinToString { it::class.simpleName.orEmpty() }}")
-            return runCommands(cmds, svc, done)
+            val said = runCommands(cmds, svc, done)
+            quietOk = lastCommandsOk && cmds.none { it is PhoneCommand.ReadScreen }
+            return said
         }
         var ownScreens = 0
         // "Open Chrome and search…": open the app straight away rather than asking a model to find it.
@@ -422,7 +435,11 @@ class PhoneAgent @Inject constructor(
             val say = a.say.orEmpty()
             lastAction = a.action
             when (a.action) {
-                "done" -> return say.ifBlank { "Done." }
+                "done" -> {
+                    // Reached the goal: no read-out unless the model has an answer to give (a number or a question).
+                    quietOk = say.isBlank() || !Regex("""[0-9?]""").containsMatchIn(say)
+                    return say.ifBlank { "Done." }
+                }
                 "ask" -> {
                     val ok = svc.ask(say.ifBlank { "I need you to do something here." }, "Continue")
                     if (!ok) return "Stopped."
@@ -492,6 +509,7 @@ class PhoneAgent @Inject constructor(
 
     /** Runs plain commands one after another; returns what to say. Stops at the first one that can't be done. */
     private suspend fun runCommands(cmds: List<PhoneCommand>, svc: FridayAgentService, done: MutableList<String>): String {
+        lastCommandsOk = false
         var say = "Done."
         // Let Friday's own sheet close first, so the command lands on the app behind it, not on Friday.
         if (cmds.first() !is PhoneCommand.OpenApp && cmds.first() !is PhoneCommand.Search) {
@@ -506,6 +524,7 @@ class PhoneAgent @Inject constructor(
             if (!r.ok) return r.say
             say = r.say
         }
+        lastCommandsOk = true
         return say
     }
 
