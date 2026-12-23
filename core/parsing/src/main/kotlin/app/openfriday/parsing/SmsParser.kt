@@ -86,6 +86,8 @@ object SmsParser {
     private val selfTransferRegex =
         Regex("\\b(self|own account|towards your (?:hdfc bank |icici bank |canara bank )?credit card|credited to your (?:credit )?card|towards (?:\\w+ ){0,3}credit card account|card payment received|payment (?:of .{1,25} )?(?:has been )?received (?:towards|on) your)", opt)
 
+    private val cardRefundRegex = Regex("\\b(refund(ed)?|revers(ed|al)|cashback|reward|merchant|cancel+ed|waive[dr]?)\\b", opt)
+
     fun parse(sender: String, body: String, receivedAt: Long): SmsParseResult {
         val text = body.trim()
         if (otpRegex.containsMatchIn(text)) return SmsParseResult.Ignored("otp")
@@ -128,6 +130,10 @@ object SmsParser {
         if (bank == null && promoRegex.containsMatchIn(text)) return SmsParseResult.Ignored("promotion")
 
         val instrument = instrumentOf(text)
+        val counterparty = counterpartyOf(text)
+        // Money put on a credit card is the bill being paid, unless it came back from a shop.
+        val cardBillPaid = direction == Direction.CREDIT && instrument == InstrumentType.CREDIT_CARD && bank != null &&
+            (counterparty == null || SelfTransfers.isCardBill(counterparty)) && !cardRefundRegex.containsMatchIn(text)
         val upiId = upiIdRegex.findAll(text).map { it.groupValues[1] }
             .firstOrNull { !it.contains("hdfcbank.com", true) }
         return SmsParseResult.Transaction(
@@ -137,15 +143,16 @@ object SmsParser {
                 bank = bank,
                 instrument = instrument,
                 last4 = last4Of(text),
-                counterparty = counterpartyOf(text),
+                counterparty = counterparty,
                 upiId = upiId,
                 refNo = refOf(text),
                 balancePaise = AmountExtractor.balance(text)?.takeIf { instrument == InstrumentType.BANK_ACCOUNT },
                 occurredAt = receivedAt,
                 source = CaptureSource.SMS,
                 origin = sender,
-                selfTransferHint = selfTransferRegex.containsMatchIn(text),
+                selfTransferHint = cardBillPaid || selfTransferRegex.containsMatchIn(text),
                 autopay = autopayRegex.containsMatchIn(text),
+                otherLast4 = otherLast4Of(text),
             ),
         )
     }
@@ -169,6 +176,14 @@ object SmsParser {
             return m.groupValues[1]
         }
         return null
+    }
+
+    private val accountRegex = Regex("\\b(?:a/c|acct|account)\\.?\\s*(?:no\\.?\\s*)?(?:ending\\s*(?:with\\s*)?)?[:\\-]?\\s*[xX*]*(\\d{3,4})\\b", opt)
+
+    /** The second account a message names, if it names two different ones. */
+    internal fun otherLast4Of(text: String): String? {
+        val first = last4Of(text) ?: return null
+        return accountRegex.findAll(text).map { it.groupValues[1] }.firstOrNull { !it.endsWith(first) && !first.endsWith(it) }
     }
 
     internal fun refOf(text: String): String? {

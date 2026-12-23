@@ -18,11 +18,12 @@ data class ReviewItem(
     val id: Long, val amountPaise: Long, val direction: String, val bank: String?, val instrument: String, val last4: String?,
     val counterparty: String?, val upiId: String?, val refNo: String?, val balancePaise: Long?, val occurredAt: Long,
     val source: String, val origin: String, val selfTransferHint: Boolean, val autopay: Boolean, val doubts: List<String>,
+    val otherLast4: String? = null,
 ) {
     fun toParsed() = ParsedTransaction(
         amountPaise, Direction.valueOf(direction), bank?.let { runCatching { Bank.valueOf(it) }.getOrNull() },
         InstrumentType.valueOf(instrument), last4, counterparty, upiId, refNo, balancePaise, occurredAt,
-        CaptureSource.valueOf(source), origin, selfTransferHint, autopay,
+        CaptureSource.valueOf(source), origin, selfTransferHint, autopay, otherLast4,
     )
 }
 
@@ -40,7 +41,7 @@ class ReviewQueue @Inject constructor(private val store: SecureStore) {
             else (listOf(
                 ReviewItem(
                     System.nanoTime(), p.amountPaise, p.direction.name, p.bank?.name, p.instrument.name, p.last4, p.counterparty, p.upiId,
-                    p.refNo, p.balancePaise, p.occurredAt, p.source.name, p.origin, p.selfTransferHint, p.autopay, doubts,
+                    p.refNo, p.balancePaise, p.occurredAt, p.source.name, p.origin, p.selfTransferHint, p.autopay, doubts, p.otherLast4,
                 ),
             ) + list).take(MAX)
         }

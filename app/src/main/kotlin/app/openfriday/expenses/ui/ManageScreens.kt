@@ -527,7 +527,7 @@ fun SearchScreen(nav: NavController, vm: SearchViewModel = hiltViewModel()) {
                                 label = { Text(a.name) })
                         }
                     }
-                    Text("${results.size} results · ${money(results.filter { it.direction == "DEBIT" }.sumOf { it.amountPaise })} spent",
+                    Text("${results.size} results · ${money(results.filter { it.direction == "DEBIT" && !it.isTransfer }.sumOf { it.amountPaise })} spent",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -149,7 +149,7 @@ fun TransactionItem(row: TransactionRow, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         val credit = row.direction == "CREDIT"
         Text(
-            (if (credit) "+" else "") + money(row.amountPaise, showPaise = true),
+            (if (credit && !row.isTransfer) "+" else "") + money(row.amountPaise, showPaise = true),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
             color = when {
