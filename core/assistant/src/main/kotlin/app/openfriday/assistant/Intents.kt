@@ -103,6 +103,17 @@ sealed interface Intent {
     data class Afford(val amountPaise: Long?, val item: String?) : Intent
     data class ShoppingAdd(val items: List<String>) : Intent
     data object ShoppingShow : Intent
+    /** "When I leave home, turn off the AC and remind me to carry my laptop". Saved only after a yes. */
+    data class MakeRoutine(val draft: RoutineDraft) : Intent
+    data object ListRoutines : Intent
+    /** "What happened during my last trip to Bangalore?": joins expenses, calendar, places and journal. */
+    data class Recall(val query: RecallQuery) : Intent
+    /** "Is everything off at home?", "which devices are offline?" */
+    data object HomeCheck : Intent
+    /** "Should I work out today?": sleep, heart rate, recent workouts and how busy the day is. */
+    data object WorkoutReady : Intent
+    /** "How is everything?": one line from each of Friday's agents. */
+    data object Overview : Intent
     data class HabitDone(val name: String) : Intent
     data class CheckIn(val mood: Int?, val energy: Int?) : Intent
 }
@@ -267,9 +278,24 @@ object RuleParser {
         return null
     }
 
+    /** Routines in a sentence, recall across everything, and questions about the whole home, body or day. */
+    private fun wholeLife(t: String, now: java.time.LocalDateTime): Intent? {
+        RoutineText.parse(t)?.let { return Intent.MakeRoutine(it) }
+        if (Regex("""^(?:what|which|show|list)\b.*\b(?:routines|automations)\b|^(?:my )?(?:routines|automations)$""").containsMatchIn(t)) return Intent.ListRoutines
+        RecallQuery.parse(t, now.toLocalDate())?.let { return Intent.Recall(it) }
+        if (Regex("""^is (?:everything|all|it all) (?:off|locked|closed|okay|ok|fine|alright|all right|secure)(?: (?:at|in) (?:home|the house))?$|^is (?:my |the )?(?:home|house) (?:okay|ok|fine|alright|all right|secure|locked)$""").matches(t) ||
+            Regex("""^(?:did i leave|have i left|is there|is) (?:anything|something) (?:still )?(?:on|open|unlocked|offline)(?: (?:at|in) (?:home|the house))?$|^what(?:'s| is) (?:still |left )?on at home$""").matches(t) ||
+            Regex("""^how(?:'s| is) (?:everything |it |things )?(?:at )?(?:my |the )?(?:home|house)$""").matches(t) ||
+            Regex("""^(?:which|what|any|are any)\b.*\bdevices?\b.*\b(?:offline|online|on|left on|not (?:working|responding))$|^(?:is )?any(?:thing| devices?) offline$""").matches(t)) return Intent.HomeCheck
+        if (Regex("""^(?:should|can|could) i (?:work ?out|exercise|train|go to the gym|hit the gym|go for a run|run)(?: hard)?(?: today| tonight| now| this evening)?$|^am i (?:ready|fit|rested enough|recovered enough|rested|recovered) (?:for|to) (?:a |my )?(?:hard )?(?:work ?out|exercise|train|run|gym)(?: today| tonight)?$""").matches(t)) return Intent.WorkoutReady
+        if (Regex("""^how(?:'s| is| are) (?:everything|things|life|my life)(?: going| looking| doing)?$|^(?:give me |show me )?(?:the |a )?(?:full|big|whole|complete) picture$|^(?:catch me up|full status|status report)(?: on everything)?$""").matches(t)) return Intent.Overview
+        return null
+    }
+
     fun parse(input: String, assistantName: String = "friday", now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Intent {
         val t = clean(input, assistantName.lowercase())
         if (t.isBlank()) return Intent.Help
+        wholeLife(t, now)?.let { return it }
         phoneOrJournal(t, now)?.let { i ->
             // Keep the person's own capitals in journal notes.
             if (i is Intent.JournalAdd) input.lowercase().lastIndexOf(i.text).takeIf { it >= 0 }?.let { at -> return Intent.JournalAdd(input.substring(at, at + i.text.length)) }
@@ -384,24 +410,7 @@ object RuleParser {
         Regex("""^(.+?)\s+scene$""").find(t)?.let { return Intent.Scene(it.groupValues[1]) }
 
         // Device control
-        Regex("""^(?:turn|switch|put)\s+(on|off)\s+(?:the\s+)?(all\s+)?(.+)$""").find(t)?.let { m ->
-            return Intent.Device(m.groupValues[3].removeSuffix(" please").removePrefix("the "), if (m.groupValues[1] == "on") DeviceAction.ON else DeviceAction.OFF, all = m.groupValues[2].isNotEmpty() || m.groupValues[3].endsWith("lights"))
-        }
-        Regex("""^(?:turn|switch)\s+(?:the\s+)?(all\s+)?(.+?)\s+(on|off)$""").find(t)?.let { m ->
-            return Intent.Device(m.groupValues[2], if (m.groupValues[3] == "on") DeviceAction.ON else DeviceAction.OFF, all = m.groupValues[1].isNotEmpty() || m.groupValues[2].endsWith("lights"))
-        }
-        Regex("""^(?:set|dim|brighten)\s+(?:the\s+)?(.+?)\s+(?:to\s+)?([0-9]{1,3})\s*(%|percent|degrees?|°c?|c)?$""").find(t)?.let { m ->
-            val v = m.groupValues[2].toDouble()
-            val unit = m.groupValues[3]
-            val isTemp = unit.startsWith("deg") || unit.startsWith("°") || unit == "c" || (unit.isEmpty() && v in 16.0..30.0 && Regex("\\b(ac|air|thermostat|temperature)\\b").containsMatchIn(m.groupValues[1]))
-            return Intent.Device(m.groupValues[1].removeSuffix(" temperature"), if (isTemp) DeviceAction.TEMPERATURE else DeviceAction.LEVEL, v)
-        }
-        Regex("""^(lock|unlock)\s+(?:the\s+)?(.+)$""").find(t)?.let { m ->
-            return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "lock") DeviceAction.LOCK else DeviceAction.UNLOCK)
-        }
-        Regex("""^(open|close)\s+(?:the\s+)?(.+?)(?:\s+(?:blinds?|curtains?|shades?))?$""").find(t)?.let { m ->
-            if (Regex("blind|curtain|shade|garage|window").containsMatchIn(t)) return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "open") DeviceAction.OPEN else DeviceAction.CLOSE)
-        }
+        device(t)?.let { return it }
         // Apps: "open spotify", "launch whatsapp", "open the camera app"
         Regex("""^(?:open|launch)\s+(?:the\s+|my\s+)?(.+?)(?:\s+app)?$""").find(t)?.let { m ->
             val n = m.groupValues[1].trim()
@@ -461,6 +470,29 @@ object RuleParser {
         if (Regex("health|readiness|how am i doing").containsMatchIn(t)) return Intent.HealthSummary
 
         return Intent.Open(input.trim())
+    }
+
+    /** "Turn off the bedroom light", "set the AC to 24", "lock the front door"; null when it isn't a device command. */
+    fun device(t: String): Intent.Device? {
+        Regex("""^(?:turn|switch|put)\s+(on|off)\s+(?:the\s+)?(all\s+)?(.+)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[3].removeSuffix(" please").removePrefix("the "), if (m.groupValues[1] == "on") DeviceAction.ON else DeviceAction.OFF, all = m.groupValues[2].isNotEmpty() || m.groupValues[3].endsWith("lights"))
+        }
+        Regex("""^(?:turn|switch)\s+(?:the\s+)?(all\s+)?(.+?)\s+(on|off)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[2], if (m.groupValues[3] == "on") DeviceAction.ON else DeviceAction.OFF, all = m.groupValues[1].isNotEmpty() || m.groupValues[2].endsWith("lights"))
+        }
+        Regex("""^(?:set|dim|brighten)\s+(?:the\s+)?(.+?)\s+(?:to\s+)?([0-9]{1,3})\s*(%|percent|degrees?|°c?|c)?$""").find(t)?.let { m ->
+            val v = m.groupValues[2].toDouble()
+            val unit = m.groupValues[3]
+            val isTemp = unit.startsWith("deg") || unit.startsWith("°") || unit == "c" || (unit.isEmpty() && v in 16.0..30.0 && Regex("\\b(ac|air|thermostat|temperature)\\b").containsMatchIn(m.groupValues[1]))
+            return Intent.Device(m.groupValues[1].removeSuffix(" temperature"), if (isTemp) DeviceAction.TEMPERATURE else DeviceAction.LEVEL, v)
+        }
+        Regex("""^(lock|unlock)\s+(?:the\s+)?(.+)$""").find(t)?.let { m ->
+            return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "lock") DeviceAction.LOCK else DeviceAction.UNLOCK)
+        }
+        Regex("""^(open|close)\s+(?:the\s+)?(.+?)(?:\s+(?:blinds?|curtains?|shades?))?$""").find(t)?.let { m ->
+            if (Regex("blind|curtain|shade|garage|window").containsMatchIn(t)) return Intent.Device(m.groupValues[2], if (m.groupValues[1] == "open") DeviceAction.OPEN else DeviceAction.CLOSE)
+        }
+        return null
     }
 
     /** Prompt asking the on-device model to map a request to one intent as JSON, for wording the rules missed. */

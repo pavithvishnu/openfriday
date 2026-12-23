@@ -108,3 +108,31 @@ class BillEventHandler @Inject constructor(
         }
     }
 }
+
+/** A device came or went: starts or ends the wait before an offline alert. */
+class DeviceEventHandler @Inject constructor(private val watch: app.openfriday.home.data.HomeWatch) : EventHandler {
+    override val name = "devices"
+    override fun wants(e: FridayEvent) = e is FridayEvent.DeviceStateChanged && e.online != null
+    override suspend fun handle(e: FridayEvent) = watch.check()
+}
+
+/** A savings goal has slipped behind its plan: says so once a month, with what it takes to catch up. */
+class GoalEventHandler @Inject constructor(
+    private val notifier: Notifier,
+    private val settings: SettingsRepository,
+    private val nudges: NudgePrefs,
+) : EventHandler {
+    override val name = "goals"
+    override fun wants(e: FridayEvent) = e is FridayEvent.GoalBehind
+
+    override suspend fun handle(e: FridayEvent) {
+        val g = e as FridayEvent.GoalBehind
+        if (!nudges.get().goals || !nudges.once("goal_behind_${g.goalId}", 27)) return
+        notifier.post(
+            Notifier.Channel.BUDGETS, (7_600_000 + g.goalId).toInt(), "${g.name} is falling behind",
+            "It's ${settings.rs(g.behindPaise)} short of where it should be by now." +
+                (g.monthlyPaise?.takeIf { it > 0 }?.let { " About ${settings.rs(it)} a month from here still gets you there." } ?: ""),
+            route = "goals",
+        )
+    }
+}

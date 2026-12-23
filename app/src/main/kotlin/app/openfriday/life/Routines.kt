@@ -23,6 +23,7 @@ import app.openfriday.core.db.RoutineEntity
 import app.openfriday.core.notify.Notifier
 import app.openfriday.core.security.DatabaseKeyStore
 import app.openfriday.health.ReminderSchedule
+import app.openfriday.home.HomeState
 import app.openfriday.home.StCommand
 import app.openfriday.home.data.HomeRepository
 import com.google.android.gms.location.Geofence
@@ -56,7 +57,7 @@ enum class RoutineTrigger(val label: String, val help: String) {
     LEAVE("Leaving home", "Runs when you go more than about 150 m from home."),
 }
 
-/** One step of a routine: a SmartThings command on a device, or a scene. */
+/** One step of a routine: a SmartThings command on a device, a scene, a check on some devices, or a reminder. */
 @Serializable
 data class RoutineAction(
     val label: String,
@@ -66,7 +67,17 @@ data class RoutineAction(
     val command: String? = null,
     /** JSON array of the command's arguments. */
     val args: String = "[]",
-)
+    /** Devices to look at, and the state they should be in ("off", "closed", "locked"): says so when one isn't. */
+    val check: List<String>? = null,
+    val want: String? = null,
+    /** A reminder shown when the routine runs. */
+    val remind: String? = null,
+    /** Runs only while one of these devices is in this state. */
+    val ifDevices: List<String>? = null,
+    val ifState: String? = null,
+) {
+    val needsHome get() = deviceId != null || sceneId != null || check != null || ifDevices != null
+}
 
 @Singleton
 class Routines @Inject constructor(
@@ -164,7 +175,7 @@ class Routines @Inject constructor(
 
     /** Runs every enabled routine with this trigger. */
     suspend fun fire(trigger: RoutineTrigger) {
-        dao.routines().filter { it.enabled && it.trigger == trigger.name }.forEach { RoutineWorker.enqueue(context, it.id) }
+        dao.routines().filter { it.enabled && it.trigger == trigger.name && it.daysMask and (1 shl (LocalDateTime.now().dayOfWeek.value - 1)) != 0 }.forEach { RoutineWorker.enqueue(context, it.id) }
     }
 
     /** From the notification listener: Do Not Disturb / Sleep mode changed. */
@@ -194,16 +205,51 @@ class RoutineWorker @AssistedInject constructor(
         val r = dao.routine(inputData.getLong(KEY_ID, 0)) ?: return Result.success()
         val done = mutableListOf<String>()
         val failed = mutableListOf<String>()
-        if (!home.hasToken()) failed += "SmartThings isn't connected"
-        else for (a in routines.actions(r)) {
+        val reminders = mutableListOf<String>()
+        val wrong = mutableListOf<String>()
+        val connected = home.hasToken()
+        val actions = routines.actions(r)
+        if (!connected && actions.any { it.needsHome }) failed += "SmartThings isn't connected"
+        for (a in actions) {
+            if (a.needsHome && !connected) {
+                // The reminder still matters when the device it depends on can't be read.
+                a.remind?.let { reminders += it }
+                continue
+            }
             runCatching {
+                if (a.ifDevices != null && a.ifState != null) {
+                    val states = read(a.ifDevices).map { (d, live) -> if (live) HomeState.isIn(home.status(d), a.ifState) else null }
+                    if (states.none { it == true }) {
+                        // Can't tell: a reminder is harmless, a command isn't.
+                        if (states.any { it == null } && a.remind != null) reminders += a.remind
+                        return@runCatching null
+                    }
+                }
                 when {
+                    a.remind != null -> { reminders += a.remind; return@runCatching null }
+                    a.check != null && a.want != null -> {
+                        val seen = read(a.check).map { (d, live) -> d.name to if (live) HomeState.isIn(home.status(d), a.want) else null }
+                        seen.filter { it.second == false }.takeIf { it.isNotEmpty() }?.let { l -> wrong += l.joinToString(", ") { it.first } + (if (l.size == 1) " isn't " else " aren't ") + a.want }
+                        seen.filter { it.second == null }.takeIf { it.isNotEmpty() }?.let { l -> wrong += "Couldn't check " + l.joinToString(", ") { it.first } }
+                    }
                     a.sceneId != null -> home.runScene(a.sceneId)
                     a.deviceId != null && a.capability != null && a.command != null ->
                         home.command(a.deviceId, StCommand(a.capability, a.command, Json.parseToJsonElement(a.args) as JsonArray))
                 }
-            }.onSuccess { done += a.label }.onFailure { failed += "${a.label} (${it.message?.take(60) ?: "failed"})" }
+                a.label
+            }.onSuccess { l -> l?.let { done += it } }.onFailure {
+                // The device behind a reminder couldn't be read: remind anyway.
+                if (a.remind != null) reminders += a.remind
+                failed += "${a.label} (${it.message?.take(60) ?: "failed"})"
+            }
         }
+        // Reminders and anything left on come loud, on their own; the list of what was done stays quiet.
+        if (reminders.isNotEmpty() || wrong.isNotEmpty()) notifier.post(
+            Notifier.Channel.REMINDERS, (4_300_000 + r.id).toInt(),
+            (wrong.firstOrNull() ?: reminders.first()), (wrong.drop(1) + if (wrong.isEmpty()) reminders.drop(1) else reminders).joinToString(". ").ifEmpty { "From your ${r.name} routine." },
+            route = if (wrong.isNotEmpty()) "home" else "routines",
+        )
+        reminders.forEach { done += "reminded you: $it" }
         val result = when {
             failed.isEmpty() -> "Done: " + done.joinToString(", ").ifEmpty { "nothing to do" }
             done.isEmpty() -> "Failed: " + failed.joinToString(", ")
@@ -213,6 +259,13 @@ class RoutineWorker @AssistedInject constructor(
         notifier.post(Notifier.Channel.ROUTINES, 4200 + r.id.toInt(), "${r.name} ran", result, route = "routines")
         if (r.trigger == RoutineTrigger.TIME.name && r.enabled) routines.armTime(r, LocalDateTime.now().plusMinutes(1))
         return Result.success()
+    }
+
+    /** Reads the devices now. False = the reading failed or the device is offline, so its saved state can't be trusted. */
+    private suspend fun read(ids: List<String>): List<Pair<app.openfriday.core.db.DeviceEntity, Boolean>> {
+        val from = System.currentTimeMillis()
+        home.refreshStatus(ids)
+        return home.allDevices().filter { it.id in ids }.map { it to ((it.statusAt ?: 0L) >= from && it.online != false) }
     }
 
     companion object {

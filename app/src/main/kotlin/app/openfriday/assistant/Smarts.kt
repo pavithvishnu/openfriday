@@ -124,15 +124,6 @@ class Smarts @Inject constructor(
         }
     }
 
-    /** Extra lines for the on-device model's view of the person's data. */
-    suspend fun contextLines(): String = buildString {
-        habits.habits.value.takeIf { it.isNotEmpty() }?.let { l -> appendLine("Habits: " + l.joinToString { "${it.name} streak ${it.streak()}" }) }
-        val moods = healthDao.logsSince("MOOD", ms(LocalDate.now(zone).minusDays(7)))
-        if (moods.isNotEmpty()) appendLine("Mood this week (1-5): average ${"%.1f".format(moods.map { it.value }.average())}")
-        val workouts = healthDao.allWorkouts().count { it.start >= ms(LocalDate.now(zone).minusDays(7)) }
-        if (workouts > 0) appendLine("Workouts in the last 7 days: $workouts")
-    }
-
     data class ReviewLine(val label: String, val value: String, val note: String? = null)
 
     /** The week that just ended (Monday to today), with last week to compare. */
@@ -220,10 +211,11 @@ class Smarts @Inject constructor(
 /** On/off switches for the proactive nudges, and a once-per-period guard. */
 @Singleton
 class NudgePrefs @Inject constructor(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context) {
-    data class Prefs(val enabled: Boolean, val spending: Boolean, val sleep: Boolean, val weather: Boolean, val review: Boolean)
+    data class Prefs(val enabled: Boolean, val spending: Boolean, val sleep: Boolean, val weather: Boolean, val review: Boolean,
+        val home: Boolean, val goals: Boolean)
     private val sp = context.getSharedPreferences("nudges", android.content.Context.MODE_PRIVATE)
     fun get() = Prefs(sp.getBoolean("on", true), sp.getBoolean("spending", true), sp.getBoolean("sleep", true), sp.getBoolean("weather", true),
-        sp.getBoolean("review", true))
+        sp.getBoolean("review", true), sp.getBoolean("home", true), sp.getBoolean("goals", true))
     fun set(key: String, on: Boolean) = sp.edit().putBoolean(key, on).apply()
     /** True the first time in [days]+1 days that [key] fires. */
     fun once(key: String, days: Int): Boolean {

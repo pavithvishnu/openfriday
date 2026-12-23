@@ -49,13 +49,18 @@ sealed interface FridayEvent {
     @Serializable @SerialName("reminder")
     data class ReminderDue(override val id: String, override val at: Long, val reminderId: Long, val kind: String) : FridayEvent
 
+    @Serializable @SerialName("goal")
+    data class GoalBehind(override val id: String, override val at: Long, val goalId: Long, val name: String, val behindPaise: Long, val monthlyPaise: Long?) : FridayEvent
+
     companion object {
         fun transaction(txId: Long, amountPaise: Long, debit: Boolean, category: String?, quiet: Boolean) =
             TransactionDetected("tx:$txId", System.currentTimeMillis(), txId, amountPaise, debit, category, quiet)
         fun bill(billId: Long, name: String, amountPaise: Long?, dueAt: Long) = BillDue("bill:$billId:$dueAt", System.currentTimeMillis(), billId, name, amountPaise, dueAt)
         fun sleep(date: String, sleepMin: Int) = SleepUpdated("sleep:$date:$sleepMin", System.currentTimeMillis(), date, sleepMin)
         fun device(deviceId: String, name: String, online: Boolean?, state: String) =
-            DeviceStateChanged("device:$deviceId:${online}:${state.hashCode()}", System.currentTimeMillis(), deviceId, name, online, state)
+            System.currentTimeMillis().let { now -> DeviceStateChanged("device:$deviceId:$online:${state.hashCode()}:${now / 60_000}", now, deviceId, name, online, state) }
+        fun goalBehind(goalId: Long, name: String, behindPaise: Long, monthlyPaise: Long?) =
+            GoalBehind("goal:$goalId:${java.time.LocalDate.now()}", System.currentTimeMillis(), goalId, name, behindPaise, monthlyPaise)
         fun reminder(reminderId: Long, kind: String, firedAt: Long) = ReminderDue("reminder:$reminderId:${firedAt / 60_000}", firedAt, reminderId, kind)
     }
 }
@@ -155,4 +160,6 @@ abstract class EventHandlersModule {
     @Binds @IntoSet abstract fun money(h: MoneyEventHandler): EventHandler
     @Binds @IntoSet abstract fun sleep(h: SleepEventHandler): EventHandler
     @Binds @IntoSet abstract fun bills(h: BillEventHandler): EventHandler
+    @Binds @IntoSet abstract fun devices(h: DeviceEventHandler): EventHandler
+    @Binds @IntoSet abstract fun goals(h: GoalEventHandler): EventHandler
 }

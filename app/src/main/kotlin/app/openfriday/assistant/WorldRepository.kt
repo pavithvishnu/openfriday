@@ -73,6 +73,9 @@ class WorldRepository @Inject constructor(
         runCatching { Geocoder(context, Locale.ENGLISH).getFromLocation(lat, lon, 1)?.firstOrNull()?.let { it.locality ?: it.subAdminArea ?: it.adminArea } }.getOrNull()
     }
 
+    /** The city the phone is in now, never the home city from Settings; null when it can't tell. */
+    suspend fun cityNow(): String? = location()?.takeIf { System.currentTimeMillis() - it.time < 6 * 3_600_000 }?.let { cityOf(it.latitude, it.longitude) }
+
     /** Where the phone is, or the home city from Settings. */
     suspend fun here(): Here? = cached("here") {
         location()?.let { l -> Here(l.latitude, l.longitude, cityOf(l.latitude, l.longitude)) }
