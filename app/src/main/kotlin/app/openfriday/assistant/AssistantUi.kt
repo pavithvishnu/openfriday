@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.VolumeUp
 import app.openfriday.ui.common.GlassChip as AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -115,6 +116,7 @@ class AssistantViewModel @Inject constructor(
     private val settings: app.openfriday.core.settings.SettingsRepository,
     private val agent: PhoneAgent,
     models: ModelChoice,
+    private val keys: app.openfriday.core.security.DatabaseKeyStore,
 ) : ViewModel() {
     /** Phone control mode: requests go straight to the agent that uses apps. */
     val agentMode = agent.mode
@@ -145,7 +147,6 @@ class AssistantViewModel @Inject constructor(
     val assistantName = voice.prefs.map { it.name }.stateIn(viewModelScope, SharingStarted.Eagerly, "Friday")
     /** Intent URIs to open (Google Maps), for the screen to launch. */
     val launches = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
-    private val historyFile = java.io.File(context.filesDir, "assistant_chat.txt")
 
     init {
         viewModelScope.launch {
@@ -163,19 +164,25 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
-    /** Keeps the last 40 lines between visits, so the conversation can continue. */
-    private fun persist() = runCatching {
-        historyFile.writeText(lines.value.drop(1).takeLast(40).joinToString("\u001e") { (if (it.fromMe) "Q" else "A") + it.text })
+    /** Keeps the last 40 lines between visits (encrypted), so the conversation can continue. */
+    private suspend fun persist() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { keys.saveSecret(CHAT, lines.value.drop(1).takeLast(40).joinToString(SEP) { (if (it.fromMe) "Q" else "A") + it.text }) }
     }
 
-    private fun restore(): List<ChatLine> = runCatching {
-        if (!historyFile.exists()) return emptyList()
-        historyFile.readText().split("\u001e").filter { it.length > 1 }.map { ChatLine(it[0] == 'Q', it.substring(1)) }
-    }.getOrDefault(emptyList())
+    private suspend fun restore(): List<ChatLine> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            // Before 0.26 this was a plain text file: move it into encrypted storage once.
+            val old = java.io.File(context.filesDir, "assistant_chat.txt")
+            if (old.exists()) { keys.saveSecret(CHAT, old.readText()); old.delete() }
+            keys.secret(CHAT).orEmpty().split(SEP).filter { it.length > 1 }.map { ChatLine(it[0] == 'Q', it.substring(1)) }
+        }.getOrDefault(emptyList())
+    }
+
+    private companion object { const val CHAT = "assistant_chat"; const val SEP = "\u001e" }
 
     fun newChat() = viewModelScope.launch {
         engine.reset()
-        historyFile.delete()
+        keys.saveSecret(CHAT, null)
         lines.value = listOf(ChatLine(false, greeting(settings.current().userName, voice.prefs.first().name)))
     }
 
@@ -212,8 +219,12 @@ class AssistantViewModel @Inject constructor(
     private fun followUp() = voice.listen { text -> if (!text.isNullOrBlank()) send(text, spoken = true) }
 
     fun confirm(a: AssistantEngine.PendingAction) = viewModelScope.launch {
+        // The button goes first, so a second tap can't run it twice.
+        if (lines.value.none { it.confirm == a }) return@launch
+        lines.value = lines.value.map { if (it.confirm == a) it.copy(confirm = null) else it }
         val r = engine.confirm(a)
-        lines.value = lines.value.map { if (it.confirm == a) it.copy(confirm = null) else it } + ChatLine(false, r.text)
+        lines.value = lines.value + ChatLine(false, r.text)
+        persist()
     }
 
     fun sendDraft(d: NotificationHub.Draft) {
@@ -708,6 +719,20 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
                     }
                 }
             } else Spacer(Modifier.height(10.dp))
+
+            // The button's drag gestures are easy to miss, so both live here too, with a hint until it's dismissed.
+            val hints = androidx.compose.runtime.remember { context.getSharedPreferences("hints", android.content.Context.MODE_PRIVATE) }
+            var gestureHint by androidx.compose.runtime.remember { mutableStateOf(!hints.getBoolean("friday_gestures", false)) }
+            if (gestureHint) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Text("Tip: drag the Friday button up to talk, or sideways to let Friday use the phone.", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                app.openfriday.ui.common.PillTextButton(onClick = { hints.edit().putBoolean("friday_gestures", true).apply(); gestureHint = false }) { Text("Got it") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                app.openfriday.ui.common.GlassChip(onClick = { startListening() }, label = { Text("Voice") }, leadingIcon = { Icon(Icons.Filled.Mic, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
+                app.openfriday.ui.common.GlassChip(onClick = { onDismiss(); context.startActivity(PhoneControlSurfaces.startIntent(context)) },
+                    label = { Text("Control phone") }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.TouchApp, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
+            }
 
             // Input pill
             Row(

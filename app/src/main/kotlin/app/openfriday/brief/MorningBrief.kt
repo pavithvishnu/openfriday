@@ -78,7 +78,7 @@ class MorningBriefBuilder @Inject constructor(
         }
         val catNames = transactions.byCategory(month.first, month.last).associate { it.categoryId to (it.name ?: "Other") }
         val now = System.currentTimeMillis()
-        val due = bills.dueBetween(now - 12 * 3600_000L, now + settings.billReminderDays.coerceAtLeast(3) * 86_400_000L)
+        val due = bills.dueBetween(now - 45 * 86_400_000L, now + settings.billReminderDays.coerceAtLeast(3) * 86_400_000L)
 
         val brief = BriefComposer.compose(
             BriefComposer.Input(

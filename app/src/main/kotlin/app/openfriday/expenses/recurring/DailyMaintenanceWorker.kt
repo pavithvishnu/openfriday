@@ -8,7 +8,6 @@ import app.openfriday.core.db.AppDatabase
 import app.openfriday.core.db.RecurringBillEntity
 import app.openfriday.core.notify.Notifier
 import app.openfriday.core.settings.SettingsRepository
-import app.openfriday.parsing.Cycle
 import app.openfriday.parsing.Money
 import app.openfriday.parsing.Payment
 import app.openfriday.parsing.RecurringDetector
@@ -20,8 +19,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Once a day: finds new recurring bills and subscriptions in the last year of spending, rolls past due dates
- * forward, and reminds the user about bills due in the next few days.
+ * Once a day: finds new recurring bills and subscriptions in the last year of spending, moves paid bills on,
+ * asks about overdue ones, and reminds the user about bills due in the next few days.
  */
 @HiltWorker
 class DailyMaintenanceWorker @AssistedInject constructor(
@@ -37,11 +36,14 @@ class DailyMaintenanceWorker @AssistedInject constructor(
     private val epf: app.openfriday.portfolio.data.EpfSync,
     private val nudges: app.openfriday.portfolio.data.PortfolioNudges,
     private val bus: app.openfriday.events.EventBus,
+    private val expenses: app.openfriday.expenses.data.ExpenseRepository,
+    private val smallPayments: app.openfriday.expenses.capture.SmallPayments,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         detectRecurring()
-        rollForward()
+        runCatching { expenses.settlePaidBills() }
+        runCatching { checkOverdue() }
         remind()
         runCatching { owed.matchCredits() }
         runCatching { renewals.scanOnce(); renewals.remind() }
@@ -49,6 +51,7 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         runCatching { goals.checkMilestones() }
         runCatching { epf.scanOnce() }
         runCatching { nudges.run() }
+        runCatching { smallPayments.warnIfNeeded() }
         return Result.success()
     }
 
@@ -69,27 +72,38 @@ class DailyMaintenanceWorker @AssistedInject constructor(
                         merchantId = merchant.id, kind = "SUBSCRIPTION", origin = "DETECTED",
                     ),
                 )
-            } else if (existing.origin == "DETECTED" && existing.active && c.nextDueAt > existing.nextDue) {
-                db.bills().update(existing.copy(nextDue = c.nextDueAt, amountPaise = c.amountPaise, updatedAt = System.currentTimeMillis()))
+            } else if (existing.origin == "DETECTED" && (existing.active || prefs.getBoolean("stopped_${existing.id}", false)) && c.nextDueAt > existing.nextDue) {
+                // A new payment also brings back one that was paused because it looked stopped.
+                prefs.edit().remove("stopped_${existing.id}").apply()
+                db.bills().update(existing.copy(active = true, nextDue = c.nextDueAt, amountPaise = c.amountPaise, updatedAt = System.currentTimeMillis()))
             }
         }
     }
 
-    /** A due date more than a day in the past moves to the next cycle (card dues wait for the next statement SMS). */
-    private suspend fun rollForward() {
-        val now = System.currentTimeMillis()
-        db.bills().all().filter { it.active && it.kind != "CARD_DUE" && it.nextDue < now - DAY }.forEach { b ->
-            val cycle = runCatching { Cycle.valueOf(b.cycle) }.getOrDefault(Cycle.MONTHLY)
-            var next = Instant.ofEpochMilli(b.nextDue).atZone(ZoneId.systemDefault())
-            while (next.toInstant().toEpochMilli() < now - DAY) {
-                next = when (cycle) {
-                    Cycle.WEEKLY -> next.plusWeeks(1)
-                    Cycle.MONTHLY -> next.plusMonths(1)
-                    Cycle.QUARTERLY -> next.plusMonths(3)
-                    Cycle.YEARLY -> next.plusYears(1)
-                }
+    private val prefs get() = applicationContext.getSharedPreferences("bill_days", Context.MODE_PRIVATE)
+
+    /**
+     * Bills whose date passed with no matching payment: asks once whether it was paid and leaves it overdue. A
+     * subscription Friday found by itself that stays unpaid for a whole cycle has probably ended, so it's paused.
+     */
+    private suspend fun checkOverdue() {
+        val zone = ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val hide = settings.current().hideAmounts
+        for (b in db.bills().all().filter { it.active }) {
+            val due = Instant.ofEpochMilli(b.nextDue).atZone(zone).toLocalDate()
+            if (!due.isBefore(today)) continue
+            val id = (7_000_000 + b.id).toInt()
+            if (b.origin == "DETECTED" && app.openfriday.finance.BillDates.next(due, b.cycle).plusDays(3).isBefore(today)) {
+                db.bills().update(b.copy(active = false, updatedAt = System.currentTimeMillis()))
+                prefs.edit().putBoolean("stopped_${b.id}", true).apply()
+                notifier.post(Notifier.Channel.BILLS, id, "${b.name} looks stopped", "No payment for a whole cycle, so I paused its reminders. Tap to change that.", route = "bills")
+            } else if (prefs.getLong("asked_${b.id}", 0L) != b.nextDue) {
+                prefs.edit().putLong("asked_${b.id}", b.nextDue).apply()
+                val amount = b.amountPaise?.let { if (hide) " (₹•••)" else " (${Money.formatInr(it, false)})" }.orEmpty()
+                notifier.post(Notifier.Channel.BILLS, id, "Did you pay ${b.name}$amount?",
+                    "It was due and I haven't seen a payment. Tap to mark it paid; until then it stays overdue.", route = "bills")
             }
-            db.bills().update(b.copy(nextDue = next.toInstant().toEpochMilli(), updatedAt = now))
         }
     }
 

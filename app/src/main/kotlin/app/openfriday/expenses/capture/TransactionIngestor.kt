@@ -26,6 +26,12 @@ import app.openfriday.parsing.SmsParseResult
 import app.openfriday.parsing.SmsParser
 import app.openfriday.parsing.SpendRules
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.format.DateTimeFormatter
@@ -83,9 +89,17 @@ class TransactionIngestor @Inject constructor(
     }
 
     /**
-     * Reads every "Not parsed" message again with the current parser: ones that now parse are added, ones that
-     * aren't banking messages are dropped, and the rest stay for review. Returns (added, removed).
+     * Reads every "Not parsed" message again, once after each app update, because only a new parser can read them
+     * differently. Ones that now parse are added, ones that aren't banking messages are dropped, the rest stay for review.
      */
+    suspend fun reparseUnparsedAfterUpdate() {
+        val prefs = context.getSharedPreferences("ingest", Context.MODE_PRIVATE)
+        val version = app.openfriday.BuildConfig.VERSION_CODE
+        if (prefs.getInt("reparsed_with", 0) == version) return
+        reparseUnparsed()
+        prefs.edit().putInt("reparsed_with", version).apply()
+    }
+
     suspend fun reparseUnparsed(): Pair<Int, Int> {
         var added = 0; var removed = 0
         for (m in db.unparsed().all()) {
@@ -114,14 +128,29 @@ class TransactionIngestor @Inject constructor(
         val outcome = mutex.withLock { store(p) }
         if (outcome is Outcome.Added) {
             if (!quiet) afterInsert(outcome.id)
+            // Old messages read in bulk aren't events, and the widgets and watch are updated once at the end.
+            if (quiet) { refreshSoon(); return outcome }
             runCatching {
                 val cat = db.transactions().get(outcome.id)?.categoryId?.let { db.categories().get(it)?.name }
                 bus.publish(app.openfriday.events.FridayEvent.transaction(outcome.id, p.amountPaise, p.direction == Direction.DEBIT, cat, quiet))
             }
-            app.openfriday.expenses.widget.updateAllWidgets(context)
-            runCatching { watch.push() }
+            refreshSurfaces()
         }
         return outcome
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var refresh: Job? = null
+
+    /** Updates widgets and the watch once, two seconds after the last of a run of quiet additions. */
+    @Synchronized private fun refreshSoon() {
+        refresh?.cancel()
+        refresh = scope.launch { delay(2_000); refreshSurfaces() }
+    }
+
+    private suspend fun refreshSurfaces() {
+        app.openfriday.expenses.widget.updateAllWidgets(context)
+        runCatching { watch.push() }
     }
 
     private suspend fun store(p: ParsedTransaction): Outcome {
@@ -138,7 +167,8 @@ class TransactionIngestor @Inject constructor(
             }
 
         val account = accountFor(p)
-        if (account != null && p.balancePaise != null) {
+        // An older message (a late email, an inbox scan) must not replace a newer balance.
+        if (account != null && p.balancePaise != null && p.occurredAt >= (account.balanceAt ?: 0L)) {
             db.accounts().update(account.copy(balancePaise = p.balancePaise, balanceAt = p.occurredAt, updatedAt = System.currentTimeMillis()))
         }
 

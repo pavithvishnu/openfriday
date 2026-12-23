@@ -84,7 +84,13 @@ class Renewals @Inject constructor(
     suspend fun scanOnce() { if (!prefs.getBoolean("scanned", false)) scanInbox() }
 
     suspend fun save(r: RenewalEntity) { dao.upsertRenewal(r.copy(title = r.title.trim())) }
-    suspend fun delete(id: Long) = dao.deleteRenewal(id)
+    suspend fun delete(id: Long) {
+        val old = dao.renewals().firstOrNull { it.id == id }
+        dao.deleteRenewal(id)
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.title}") { dao.upsertRenewal(old) }
+    }
+    /** The reminders made for warranties. */
+    suspend fun fromWarranty(): List<RenewalEntity> = dao.renewals().filter { it.source == "WARRANTY" }
 
     /** Marks it renewed until [next], or done for good when [next] is null. */
     suspend fun renewed(r: RenewalEntity, next: LocalDate?) {

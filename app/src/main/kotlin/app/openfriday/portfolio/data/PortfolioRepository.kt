@@ -168,7 +168,13 @@ class PortfolioRepository @Inject constructor(private val db: AppDatabase) {
     suspend fun saveHolding(h: HoldingEntity): Long =
         if (h.id == 0L) dao.insertHolding(h) else { dao.updateHolding(h.copy(updatedAt = System.currentTimeMillis())); h.id }
 
-    suspend fun deleteHolding(id: Long) = db.withTransaction { dao.deleteTxnsFor(id); dao.deleteHolding(id) }
+    /** Deletes a holding with its buys and sells, and offers to bring it all back. */
+    suspend fun deleteHolding(id: Long) {
+        val h = dao.holding(id)
+        val txns = dao.allTxns().filter { it.holdingId == id }
+        db.withTransaction { dao.deleteTxnsFor(id); dao.deleteHolding(id) }
+        if (h != null) app.openfriday.ui.common.Undo.offer("Deleted ${h.name}") { db.withTransaction { dao.insertHolding(h); dao.insertTxns(txns) } }
+    }
 
     /** Records a buy or sell and updates units, invested amount and average cost. */
     suspend fun addTrade(holdingId: Long, type: String, units: Double, price: Double, date: LocalDate) = db.withTransaction {
@@ -192,8 +198,19 @@ class PortfolioRepository @Inject constructor(private val db: AppDatabase) {
         dao.upsertPrice(PriceEntity(key, LocalDate.now().toString(), Math.round(price * PRICE_SCALE)))
 
     suspend fun saveLiability(l: LiabilityEntity) = if (l.id == 0L) dao.insertLiability(l) else { dao.updateLiability(l); l.id }
-    suspend fun deleteLiability(id: Long) = dao.deleteLiability(id)
+    suspend fun deleteLiability(id: Long) {
+        val old = dao.allLiabilities().firstOrNull { it.id == id }
+        dao.deleteLiability(id)
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.name}") { dao.insertLiability(old) }
+    }
 
     suspend fun saveGoal(g: GoalEntity) = if (g.id == 0L) dao.insertGoal(g) else { dao.updateGoal(g); g.id }
-    suspend fun deleteGoal(id: Long) = db.withTransaction { dao.unlinkGoal(id); dao.deleteGoal(id) }
+    suspend fun deleteGoal(id: Long) {
+        val old = dao.allGoals().firstOrNull { it.id == id }
+        val linked = dao.allHoldings().filter { it.goalId == id }.map { it.id }
+        db.withTransaction { dao.unlinkGoal(id); dao.deleteGoal(id) }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.name}") {
+            db.withTransaction { dao.insertGoal(old); linked.forEach { h -> dao.holding(h)?.let { dao.updateHolding(it.copy(goalId = id)) } } }
+        }
+    }
 }

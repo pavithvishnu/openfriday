@@ -23,7 +23,45 @@ object Mcp {
     const val VERSION_HEADER = "MCP-Protocol-Version"
     val ACCEPT = "application/json, text/event-stream"
 
-    data class Tool(val name: String, val description: String, val inputSchema: JsonObject)
+    /** [readOnly] and [destructive] are the server's own hints; null when it gives none. */
+    data class Tool(
+        val name: String, val description: String, val inputSchema: JsonObject,
+        val readOnly: Boolean? = null, val destructive: Boolean? = null,
+    ) {
+        /**
+         * Whether the person must approve a call. Tools run by themselves only when the server says they just read,
+         * or, for servers that give no hints, when the name plainly says so ("search_pages", "getEvent").
+         */
+        val needsOk: Boolean get() = when {
+            destructive == true && readOnly != true -> true
+            readOnly != null -> !readOnly
+            else -> {
+                val words = name.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+                words.none { it in READS } || words.any { it in CHANGES }
+            }
+        }
+    }
+
+    private val READS = setOf("get", "list", "search", "read", "find", "fetch", "query", "lookup", "show", "view", "describe", "check", "count", "retrieve")
+    private val CHANGES = setOf(
+        "create", "add", "update", "edit", "delete", "remove", "send", "post", "write", "set", "move", "archive", "trash", "pay", "buy", "order",
+        "book", "cancel", "reply", "forward", "upload", "run", "execute", "insert", "patch", "replace", "share", "invite", "publish", "mark", "transfer",
+    )
+
+    const val UNSAFE_ADDRESS = "That address isn't encrypted (http://). Use https://, or an address on your own network."
+
+    /** https anywhere, or plain http only to this phone or the home network. */
+    fun safeAddress(url: String): Boolean {
+        val u = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val host = u.host?.lowercase()?.trim('[', ']') ?: return false
+        if (u.scheme.equals("https", true)) return true
+        if (!u.scheme.equals("http", true)) return false
+        if (host == "localhost" || host == "::1" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return true
+        if (!host.contains('.') && !host.contains(':')) return true
+        val ip = host.split('.').map { it.toIntOrNull() ?: return false }.takeIf { it.size == 4 && it.all { n -> n in 0..255 } } ?: return false
+        return ip[0] == 127 || ip[0] == 10 || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 172 && ip[1] in 16..31) ||
+            (ip[0] == 169 && ip[1] == 254) || (ip[0] == 100 && ip[1] in 64..127)
+    }
     data class ServerInfo(val name: String, val version: String, val protocolVersion: String, val instructions: String?)
     class McpError(val code: Int, message: String) : Exception(message)
 
@@ -89,10 +127,14 @@ object Mcp {
                 name = name,
                 description = o["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 inputSchema = o["inputSchema"] as? JsonObject ?: buildJsonObject { put("type", "object") },
+                readOnly = hint(o, "readOnlyHint"), destructive = hint(o, "destructiveHint"),
             )
         }
         return list to result["nextCursor"]?.jsonPrimitive?.contentOrNull
     }
+
+    private fun hint(tool: JsonObject, name: String): Boolean? =
+        ((tool["annotations"] as? JsonObject)?.get(name) as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
 
     /** The text of a tools/call result. Images and other content are described, not shown. */
     fun callText(result: JsonObject): Pair<String, Boolean> {

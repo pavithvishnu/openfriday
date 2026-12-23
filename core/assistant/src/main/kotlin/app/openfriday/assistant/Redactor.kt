@@ -40,6 +40,11 @@ object Redactor {
         return t
     }
 
+    private val money = Regex("""(?i)(?:₹|\bRs\.?|\bINR)\s?-?\d[\d,]*(?:\.\d+)?(?:\s?(?:lakhs?|crores?|cr|k|l)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:rupees|lakhs?|crores?)\b""")
+
+    /** For "Hide amounts": money in an answer a model wrote. */
+    fun hideAmounts(text: String): String = money.replace(text, "₹•••")
+
     /** Puts the owner's name back where a cloud model wrote the placeholder. */
     fun restore(text: String, name: String): String =
         if (name.isBlank()) text.replace(NAME, "you") else text.replace(NAME, name).replace("[Name]", name).replace("[NAME]", name)

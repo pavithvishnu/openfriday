@@ -47,6 +47,7 @@ class SettingsViewModel @Inject constructor(
     fun setAppLock(v: Boolean) = viewModelScope.launch { repo.setAppLock(v); if (!v) lock.unlock() }
     fun setLockTimeout(s: Int) = viewModelScope.launch { repo.setLockTimeout(s) }
     fun setHideAmounts(v: Boolean) = viewModelScope.launch { repo.setHideAmounts(v) }
+    fun setLockAssistant(v: Boolean) = viewModelScope.launch { repo.setLockAssistant(v) }
     fun setBlockScreenshots(v: Boolean) = viewModelScope.launch { repo.setBlockScreenshots(v) }
     fun setNotifyNew(v: Boolean) = viewModelScope.launch { repo.setNotifyNewTransactions(v) }
     fun setUnusual(v: Boolean) = viewModelScope.launch { repo.setUnusualSpendAlerts(v) }

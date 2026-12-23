@@ -29,7 +29,7 @@ class WorldRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val voice: Voice,
 ) {
-    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
     private val cache = HashMap<String, Pair<Long, Any>>()
 
     data class Here(val lat: Double, val lon: Double, val city: String?)

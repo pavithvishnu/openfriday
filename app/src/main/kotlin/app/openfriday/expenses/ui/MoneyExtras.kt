@@ -5,6 +5,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +32,7 @@ import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +61,7 @@ import app.openfriday.finance.MoneyBack
 import app.openfriday.finance.SipTracker
 import app.openfriday.parsing.Money
 import app.openfriday.ui.common.EmptyState
+import app.openfriday.ui.open
 import app.openfriday.ui.common.Tile
 import app.openfriday.ui.common.TileColors
 import app.openfriday.ui.common.money
@@ -129,7 +131,10 @@ class SubscriptionsViewModel @Inject constructor(
         return usm.queryAndAggregateUsageStats(now - 60L * 86_400_000, now).mapValues { it.value.lastTimeUsed }.filterValues { it > 0 }
     }
 
-    fun cancel(b: RecurringBillEntity) = viewModelScope.launch { bills.update(b.copy(active = false)); load() }
+    fun cancel(b: RecurringBillEntity) = viewModelScope.launch {
+        bills.update(b.copy(active = false)); load()
+        app.openfriday.ui.common.Undo.offer("${b.name} marked cancelled") { bills.update(b); load() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,13 +176,13 @@ fun SubscriptionsScreen(nav: NavController, vm: SubscriptionsViewModel = hiltVie
     }
 }
 
-// ---------------- Due this month (SIPs, EMIs, bills) ----------------
+// ---------------- Everything due (bills, SIPs, EMIs, renewals, warranties) ----------------
 
 typealias DueItem = app.openfriday.context.DueItem
 data class LoanLeft(val name: String, val outstandingPaise: Long, val monthsLeft: Int, val emiPaise: Long)
 
 @HiltViewModel
-class DueThisMonthViewModel @Inject constructor(
+class DueViewModel @Inject constructor(
     private val dues: app.openfriday.context.DueList,
     private val portfolio: PortfolioDao,
 ) : ViewModel() {
@@ -186,7 +191,7 @@ class DueThisMonthViewModel @Inject constructor(
 
     fun load() = viewModelScope.launch {
         val today = LocalDate.now(TimeRange.zone)
-        val out = dues.thisMonth(today)
+        val out = dues.everything(today)
         val ls = portfolio.allLiabilities()
         loans.value = ls.map { l ->
             val paid = Loans.monthsPaid(LocalDate.parse(l.start), today)
@@ -198,31 +203,37 @@ class DueThisMonthViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DueThisMonthScreen(nav: NavController, vm: DueThisMonthViewModel = hiltViewModel()) {
+fun DueScreen(nav: NavController, vm: DueViewModel = hiltViewModel()) {
     val items by vm.items.collectAsState()
     val loans by vm.loans.collectAsState()
     LaunchedEffect(Unit) { vm.load() }
     val today = LocalDate.now(TimeRange.zone)
-    Scaffold(topBar = { TopAppBar(title = { Text("This month's payments") }, navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Due") }, navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val overdue = items.filter { it.date < today && !it.automatic }
+            val monthEnd = today.withDayOfMonth(today.lengthOfMonth())
             item {
-                val left = items.filter { it.date >= today }
+                val left = overdue + items.filter { it.date in today..monthEnd }
+                fun sum(l: List<DueItem>) = l.sumOf { it.amountPaise ?: 0 }
                 Tile(Modifier.fillMaxWidth(), title = "Still to pay this month", color = TileColors.Blue, art = Icons.Outlined.CalendarMonth) {
-                    Text(money(left.sumOf { it.amountPaise ?: 0 }), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    Text("SIPs ${money(left.filter { it.kind == "SIP" }.sumOf { it.amountPaise ?: 0 })} · EMIs ${money(left.filter { it.kind == "EMI" }.sumOf { it.amountPaise ?: 0 })} · Bills ${money(left.filter { it.kind !in setOf("SIP", "EMI") }.sumOf { it.amountPaise ?: 0 })}")
+                    Text(money(sum(left)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    Text("SIPs ${money(sum(left.filter { it.kind == "SIP" }))} · EMIs ${money(sum(left.filter { it.kind == "EMI" }))} · Bills ${money(sum(left.filter { !it.automatic }))}")
+                    if (overdue.isNotEmpty()) Text("${overdue.size} overdue", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (items.isEmpty()) item { EmptyState("Nothing found. SIPs come from imported fund statements, EMIs from Invest › Loans, bills from your payments.") }
-            items(items, key = { it.title + it.date }) { d ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.title, fontWeight = FontWeight.Medium, color = if (d.date < today) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        Text(d.kind + " · " + d.date.format(dayFmt) + (if (d.date < today) " · done" else "") + (d.note?.let { " · $it" } ?: ""),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(d.amountPaise?.let { money(it) } ?: "–")
+            if (items.isEmpty()) item { EmptyState("Nothing due. Bills come from your payments, SIPs from imported fund statements, EMIs from Invest › Loans, renewals from SMS.") }
+            fun section(title: String, list: List<DueItem>, late: Boolean = false, past: Boolean = false) {
+                if (list.isEmpty()) return
+                item(key = "h_$title") {
+                    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                        color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                items(list.size, key = { i -> "$title$i${list[i].title}" }) { i -> DueRow(list[i], past) { nav.open(list[i].route) } }
             }
+            section("Overdue", overdue, late = true)
+            section("Next 7 days", items.filter { it.date in today..today.plusDays(7) })
+            section("Later", items.filter { it.date > today.plusDays(7) })
+            section("Already gone out this month", items.filter { it.date < today && it.automatic }, past = true)
             if (loans.isNotEmpty()) item { Text("Loans left", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             items(loans, key = { "loan" + it.name }) { l ->
                 Tile(Modifier.fillMaxWidth()) {
@@ -231,6 +242,18 @@ fun DueThisMonthScreen(nav: NavController, vm: DueThisMonthViewModel = hiltViewM
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DueRow(d: DueItem, past: Boolean, onClick: () -> Unit) {
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(app.openfriday.parsing.MerchantNormalizer.tidy(d.title), fontWeight = FontWeight.Medium, color = if (past) soft else MaterialTheme.colorScheme.onSurface)
+            Text(d.kind + " · " + d.date.format(dayFmt) + (d.note?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = soft)
+        }
+        Text(d.amountPaise?.let { money(it) } ?: if (d.kind == "Renewal" || d.kind == "Warranty") "" else "–")
     }
 }
 
@@ -282,7 +305,11 @@ class OwedViewModel @Inject constructor(val owed: MoneyOwed, private val splits:
         owed.add(OwedItem(System.currentTimeMillis(), kind.name, from, paise, System.currentTimeMillis() - 86_400_000L, note)); load()
     }
     fun settle(id: Long) { owed.settle(id); items.value = owed.all() }
-    fun delete(id: Long) { owed.delete(id); items.value = owed.all() }
+    fun delete(id: Long) {
+        val old = owed.all().firstOrNull { it.id == id }
+        owed.delete(id); items.value = owed.all()
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.from}") { owed.add(old); items.value = owed.all() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -303,7 +330,6 @@ fun OwedScreen(nav: NavController, vm: OwedViewModel = hiltViewModel()) {
                     Text("Ticked off by itself when a matching amount is credited.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (friends > 0) item { TextButton(onClick = { nav.navigate("splits") }) { Text("See splits with friends →") } }
             if (items.isEmpty()) item { EmptyState("Add a refund you're waiting for, a deposit, or money you lent.") }
             items(items.sortedBy { it.settledAt != null }, key = { it.id }) { o ->
                 Tile(Modifier.fillMaxWidth()) {

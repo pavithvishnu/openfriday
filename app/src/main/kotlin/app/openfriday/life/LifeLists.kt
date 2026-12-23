@@ -109,7 +109,11 @@ class HabitStore @Inject constructor(private val store: SecureStore) {
     val habits: StateFlow<List<Habit>> = _habits
 
     fun add(name: String, weekdays: List<Int>) { _habits.value = store.update(KEY, Habit.serializer()) { it + Habit(System.currentTimeMillis(), name.trim().replaceFirstChar(Char::uppercase), weekdays.sorted()) } }
-    fun delete(id: Long) { _habits.value = store.update(KEY, Habit.serializer()) { l -> l.filter { it.id != id } } }
+    fun delete(id: Long) {
+        val old = _habits.value.firstOrNull { it.id == id }
+        _habits.value = store.update(KEY, Habit.serializer()) { l -> l.filter { it.id != id } }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.name}") { _habits.value = store.update(KEY, Habit.serializer()) { it + old } }
+    }
 
     fun toggle(id: Long, day: LocalDate = LocalDate.now()) {
         _habits.value = store.update(KEY, Habit.serializer()) { l ->
@@ -221,8 +225,14 @@ class ShoppingStore @Inject constructor(private val store: SecureStore) {
         return fresh
     }
     fun toggle(id: Long) { _items.value = store.update(KEY, Item.serializer()) { l -> l.map { if (it.id == id) it.copy(done = !it.done) else it } } }
-    fun clearDone() { _items.value = store.update(KEY, Item.serializer()) { l -> l.filter { !it.done } } }
-    fun delete(id: Long) { _items.value = store.update(KEY, Item.serializer()) { l -> l.filter { it.id != id } } }
+    fun clearDone() = remove("Bought items cleared") { it.done }
+    fun delete(id: Long) = remove("Item removed") { it.id == id }
+
+    private fun remove(message: String, which: (Item) -> Boolean) {
+        val old = _items.value.filter(which)
+        _items.value = store.update(KEY, Item.serializer()) { l -> l.filterNot(which) }
+        if (old.isNotEmpty()) app.openfriday.ui.common.Undo.offer(message) { _items.value = store.update(KEY, Item.serializer()) { it + old } }
+    }
 
     fun shareText(): String = "Shopping list\n" + _items.value.filter { !it.done }.joinToString("\n") { "• ${it.text}" }
 
@@ -302,6 +312,15 @@ class WarrantyViewModel @Inject constructor(
     val scanning = MutableStateFlow(false)
     /** Prefill from a scanned bill: shop, date, amount, bill title in the documents vault. */
     val prefill = MutableStateFlow<Warranty?>(null)
+    /** The camera's photo of the card, added to Documents only if the warranty is saved. */
+    private var photo: Uri? = null
+
+    init {
+        app.openfriday.vision.ScanHandoff.take(app.openfriday.parsing.ScanSorter.Kind.WARRANTY)?.let { p ->
+            photo = p.photo
+            prefill.value = Warranty(0, p.scan.name.orEmpty(), p.scan.shop, (p.scan.date ?: LocalDate.now()).toString(), p.scan.months ?: 12, p.scan.totalPaise)
+        }
+    }
 
     fun scan(uri: Uri) = viewModelScope.launch {
         scanning.value = true
@@ -314,15 +333,37 @@ class WarrantyViewModel @Inject constructor(
     }
 
     fun save(w: Warranty) = viewModelScope.launch {
-        val saved = w.copy(id = if (w.id == 0L) System.currentTimeMillis() else w.id)
-        items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != saved.id } + saved }.sortedBy { it.ends }
+        val doc = photo?.takeIf { w.id == 0L && w.billDoc == null }?.let { runCatching { vault.add("Bill: ${w.product}", it).title }.getOrNull() }
+        photo = null
+        val saved = w.copy(id = if (w.id == 0L) System.currentTimeMillis() else w.id, billDoc = doc ?: w.billDoc)
         saved.billDoc?.let { t -> vault.find(t)?.let { vault.rename(it, "Bill: ${saved.product}") } }
         // Warns 30 days ahead through Renewals' reminders.
-        renewals.save(RenewalEntity(title = "${saved.product} warranty", kind = "OTHER", dueDate = saved.ends.toString(), source = "WARRANTY", remindDaysBefore = 30))
+        val old = items.value.firstOrNull { it.id == saved.id }
+        linkRenewal(old, saved)
+        items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != saved.id } + saved }.sortedBy { it.ends }
         prefill.value = null
     }
 
-    fun delete(w: Warranty) { items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != w.id } }.sortedBy { it.ends } }
+    fun delete(w: Warranty) = viewModelScope.launch {
+        items.value = store.update(KEY, Warranty.serializer()) { l -> l.filter { it.id != w.id } }.sortedBy { it.ends }
+        linkRenewal(w, null)
+        app.openfriday.ui.common.Undo.offer("Deleted ${w.product}") {
+            items.value = store.update(KEY, Warranty.serializer()) { l -> l + w }.sortedBy { it.ends }
+            linkRenewal(null, w)
+        }
+    }
+
+    /** Keeps one reminder per warranty: the old one is changed or removed, extra copies from earlier edits too. */
+    private suspend fun linkRenewal(old: Warranty?, new: Warranty?) {
+        val titles = listOfNotNull(old, new).map { "${it.product.trim()} warranty" }
+        val linked = renewals.fromWarranty().filter { r -> titles.any { it.equals(r.title, true) } }
+        linked.drop(if (new == null) 0 else 1).forEach { renewals.delete(it.id) }
+        if (new == null) return
+        val r = linked.firstOrNull() ?: RenewalEntity(title = "", kind = "OTHER", dueDate = "", source = "WARRANTY", remindDaysBefore = 30)
+        val due = new.ends.toString()
+        renewals.save(r.copy(title = "${new.product.trim()} warranty", dueDate = due,
+            done = r.done && r.dueDate == due, lastNotifiedDate = if (r.dueDate == due) r.lastNotifiedDate else null))
+    }
 
     private companion object { const val KEY = "warranties" }
 }
@@ -378,7 +419,7 @@ fun WarrantyScreen(nav: NavController, vm: WarrantyViewModel = hiltViewModel()) 
                     DateField("Bought", LocalDate.parse(w.bought), { w = w.copy(bought = it.toString()) }, Modifier.fillMaxWidth())
                     Text("Warranty")
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(6, 12, 24, 36, 60).forEach { m -> FilterChip(w.months == m, { w = w.copy(months = m) }, label = { Text(if (m < 12) "$m months" else "${m / 12} yr") }) }
+                        (listOf(6, 12, 24, 36, 60) + start.months).distinct().sorted().forEach { m -> FilterChip(w.months == m, { w = w.copy(months = m) }, label = { Text(if (m < 12 || m % 12 != 0) "$m months" else "${m / 12} yr") }) }
                     }
                     NumberField("Price (₹, optional)", price, { price = it })
                 }
@@ -393,60 +434,5 @@ fun WarrantyScreen(nav: NavController, vm: WarrantyViewModel = hiltViewModel()) 
                 }
             },
         )
-    }
-}
-
-// ---------------------------------------------------------------- Electricity bills
-
-@HiltViewModel
-class ElectricityViewModel @Inject constructor(private val db: AppDatabase, private val inbox: SmartInbox) : ViewModel() {
-    data class Ui(val months: List<ElectricityBills.Month>, val lines: List<String>, val sources: Int)
-    val ui = MutableStateFlow<Ui?>(null)
-
-    init {
-        viewModelScope.launch {
-            val zone = ZoneId.systemDefault()
-            val from = LocalDate.now().minusMonths(24).atStartOfDay(zone).toInstant().toEpochMilli()
-            val tx = db.transactions().rows(from, System.currentTimeMillis())
-                .filter { it.direction == "DEBIT" && ElectricityBills.matches(listOfNotNull(it.merchantName, it.note, it.upiId).joinToString(" ")) }
-                .map { YearMonth.from(Instant.ofEpochMilli(it.occurredAt).atZone(zone)) to it.amountPaise }
-            val mails = inbox.items.value.filter { it.kind == "BILL" && it.amountPaise != null && ElectricityBills.matches(it.title + " " + it.source) }
-                .map { YearMonth.from(Instant.ofEpochMilli(it.receivedAt).atZone(zone)) to it.amountPaise!! }
-            val months = ElectricityBills.byMonth(tx + mails)
-            ui.value = Ui(months, ElectricityBills.lines(months), tx.size + mails.size)
-        }
-    }
-}
-
-@Composable
-fun ElectricityScreen(nav: NavController, vm: ElectricityViewModel = hiltViewModel()) {
-    val ui by vm.ui.collectAsState()
-    Page("Electricity", nav) {
-        val u = ui ?: return@Page
-        if (u.months.isEmpty()) {
-            item { EmptyState("No electricity bills found yet. Friday looks for your board's name (BESCOM, TANGEDCO, MSEDCL, Tata Power…) in bank alerts and bill emails in Smart inbox.") }
-            return@Page
-        }
-        val last = u.months.last()
-        item {
-            Tile(Modifier.fillMaxWidth(), title = "Latest bill", color = TileColors.Gold, art = Icons.Outlined.Bolt) {
-                TileValue(money(last.amountPaise), last.month.month.name.lowercase().replaceFirstChar(Char::uppercase) + " " + last.month.year)
-            }
-        }
-        if (u.lines.isNotEmpty()) item { SectionCard("Trend") { Hints(u.lines) } }
-        item {
-            SectionCard("By month") {
-                val max = u.months.maxOf { it.amountPaise }.coerceAtLeast(1)
-                u.months.takeLast(12).reversed().forEach { m ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.month.month.name.take(3).lowercase().replaceFirstChar(Char::uppercase) + " " + (m.month.year % 100), Modifier.width(64.dp),
-                            style = MaterialTheme.typography.bodySmall)
-                        Column(Modifier.weight(1f)) { TileBar(m.amountPaise.toFloat() / max, TileColors.Gold, track = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)) }
-                        Text(money(m.amountPaise), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        item { Note("From ${u.sources} payments and bill emails. Turn on Smart inbox to catch bills you pay elsewhere.") }
     }
 }

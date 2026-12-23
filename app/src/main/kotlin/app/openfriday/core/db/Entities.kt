@@ -127,7 +127,7 @@ data class RecurringBillEntity(
     val merchantId: Long? = null,
     /** SUBSCRIPTION, BILL, CARD_DUE */
     val kind: String = "BILL",
-    /** DETECTED, MANUAL, SMS */
+    /** DETECTED, MANUAL, SMS, or REMOVED: deleted by the person, kept so detection doesn't add it again. */
     val origin: String = "MANUAL",
     val cardLast4: String? = null,
     val active: Boolean = true,

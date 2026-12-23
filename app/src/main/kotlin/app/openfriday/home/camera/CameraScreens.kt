@@ -29,7 +29,7 @@ import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -134,7 +134,8 @@ fun CamerasSection(nav: NavController, addRequest: Int = 0) {
 private fun rememberCamerasSave(cams: Cameras, c: Cameras.Camera) = cams.save(c)
 
 /** Full-screen live view over RTSP on the home Wi-Fi. */
-@OptIn(ExperimentalMaterial3Api::class, androidx.media3.common.util.UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun CameraScreen(nav: NavController, id: Long) {
     val context = LocalContext.current

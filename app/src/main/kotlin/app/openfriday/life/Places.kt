@@ -40,7 +40,7 @@ class Places @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     fun places(): List<Place> {
-        val saved = secrets.secret(PLACES)?.let { runCatching { json.decodeFromString<List<Place>>(it) }.getOrNull() } ?: emptyList()
+        val saved = secrets.readable(PLACES) { json.decodeFromString<List<Place>>(it) } ?: emptyList()
         val home = routines.home()?.let { Place("home", it.first, it.second) }
         return listOfNotNull(home) + saved.filter { it.name != "home" }
     }
@@ -50,7 +50,7 @@ class Places @Inject constructor(
         return places().firstOrNull { it.name == n } ?: places().firstOrNull { n.contains(it.name) || it.name.contains(n) }
     }
 
-    fun reminders(): List<PlaceReminder> = secrets.secret(REMINDERS)?.let { runCatching { json.decodeFromString<List<PlaceReminder>>(it) }.getOrNull() } ?: emptyList()
+    fun reminders(): List<PlaceReminder> = secrets.readable(REMINDERS) { json.decodeFromString<List<PlaceReminder>>(it) } ?: emptyList()
     private fun saveReminders(l: List<PlaceReminder>) = secrets.saveSecret(REMINDERS, json.encodeToString(l))
 
     fun hasFine() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -69,10 +69,19 @@ class Places @Inject constructor(
         return p
     }
 
+    /** Goes up when something deleted is brought back, so an open screen can reload. */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     fun deletePlace(name: String) {
+        val old = places().firstOrNull { it.name == name }
+        val lost = reminders().filter { it.place == name }
         secrets.saveSecret(PLACES, json.encodeToString(places().filter { it.name != "home" && it.name != name }))
         saveReminders(reminders().filter { it.place != name })
         CoroutineScope(Dispatchers.Default).launch { rearm() }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted $name") {
+            secrets.saveSecret(PLACES, json.encodeToString(places().filter { it.name != "home" } + old))
+            saveReminders(reminders() + lost); rearm(); changes.value++
+        }
     }
 
     suspend fun addReminder(what: String, place: Place, leaving: Boolean): PlaceReminder {
@@ -83,8 +92,10 @@ class Places @Inject constructor(
     }
 
     fun deleteReminder(id: Long) {
+        val old = reminders().firstOrNull { it.id == id }
         saveReminders(reminders().filter { it.id != id })
         CoroutineScope(Dispatchers.Default).launch { rearm() }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Reminder deleted") { saveReminders(reminders() + old); rearm(); changes.value++ }
     }
 
     private val fenceIntent: PendingIntent

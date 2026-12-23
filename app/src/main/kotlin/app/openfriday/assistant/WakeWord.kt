@@ -75,7 +75,7 @@ class WakeModel @Inject constructor(@ApplicationContext private val context: Con
         if (isReady()) { _state.value = State.Ready; return@withContext true }
         _state.value = State.Downloading(0)
         runCatching {
-            val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+            val http = app.openfriday.core.Http.builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
             val tmp = File(root, "model.zip").also { root.mkdirs() }
             http.newCall(Request.Builder().url(URL).build()).execute().use { r ->
                 check(r.isSuccessful) { "HTTP ${r.code}" }
@@ -197,10 +197,17 @@ class WakeWordService : Service() {
                 val buf = ShortArray(1600) // 100 ms
                 try {
                     rec.startRecording()
+                    val gate = SoundGate()
                     while (spotting) {
                         val n = rec.read(buf, 0, buf.size)
-                        if (n <= 0) continue
+                        // The microphone was taken away or broke: let go and try again, instead of spinning.
+                        if (n < 0) { scope.launch { stopSpotting(); delay(2000); if (WakeControl.holds.value == 0 && !busy) startSpotting() }; break }
+                        if (n == 0) { Thread.sleep(20); continue }
                         synchronized(ring) { for (i in 0 until n) { ring[ringAt] = buf[i] / 32768f; ringAt = (ringAt + 1) % ring.size } }
+                        // A quiet room costs almost nothing: speech recognition only runs around sounds.
+                        val was = gate.open
+                        if (!gate.hear(buf, n)) { if (was) { val h = r.finalResult; scope.launch { check(h) } }; continue }
+                        if (!was) recent(500).let { pre -> r.acceptWaveForm(ShortArray((pre.size - n).coerceAtLeast(0)) { i -> (pre[i] * 32767f).toInt().toShort() }, (pre.size - n).coerceAtLeast(0)) }
                         if (r.acceptWaveForm(buf, n)) { val h = r.result; scope.launch { check(h) } }
                     }
                 } catch (_: Throwable) {

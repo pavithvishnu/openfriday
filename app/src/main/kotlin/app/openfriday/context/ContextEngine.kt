@@ -17,10 +17,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** One payment due this month: a bill, card due, subscription, SIP or EMI. */
-data class DueItem(val title: String, val amountPaise: Long?, val date: LocalDate, val kind: String, val note: String? = null)
+data class DueItem(val title: String, val amountPaise: Long?, val date: LocalDate, val kind: String, val note: String? = null) {
+    /** SIPs and EMIs go out by themselves, so a past date means paid; everything else stays due until it is marked paid. */
+    val automatic get() = kind == "SIP" || kind == "EMI"
+    val route get() = when (kind) { "SIP" -> "invest"; "EMI" -> "loans"; "Renewal", "Warranty" -> "renewals"; "Subscription" -> "subscriptions"; else -> "bills" }
+}
 
 /** Bills, SIPs and EMIs for the current month (shared by the "This month's payments" screen and the context engine). */
-class DueList @Inject constructor(private val bills: RecurringBillDao, private val portfolio: PortfolioDao) {
+class DueList @Inject constructor(private val bills: RecurringBillDao, private val portfolio: PortfolioDao, private val life: app.openfriday.core.db.LifeDao) {
     suspend fun thisMonth(today: LocalDate = LocalDate.now(TimeRange.zone)): List<DueItem> {
         val end = today.withDayOfMonth(today.lengthOfMonth())
         val out = mutableListOf<DueItem>()
@@ -39,6 +43,17 @@ class DueList @Inject constructor(private val bills: RecurringBillDao, private v
             if (Loans.monthsPaid(start, today) < l.tenureMonths) out += DueItem("EMI · ${l.name}", l.emiPaise, today.withDayOfMonth(minOf(start.dayOfMonth, today.lengthOfMonth())), "EMI")
         }
         return out.sortedBy { it.date }
+    }
+
+    /** Everything for the Due page: overdue and this month's payments, the next two weeks, and renewals and warranty ends in 45 days. */
+    suspend fun everything(today: LocalDate = LocalDate.now(TimeRange.zone)): List<DueItem> {
+        val next = today.plusMonths(1).withDayOfMonth(1)
+        val soon = if (today.plusDays(14) >= next) thisMonth(next).filter { it.date >= next && it.date <= today.plusDays(14) } else emptyList()
+        val renewals = life.renewals().filter { !it.done }.mapNotNull { r ->
+            val d = runCatching { LocalDate.parse(r.dueDate) }.getOrNull()?.takeIf { it <= today.plusDays(45) } ?: return@mapNotNull null
+            DueItem(r.title, null, d, if (r.source == "WARRANTY") "Warranty" else "Renewal")
+        }
+        return (thisMonth(today) + soon + renewals).distinctBy { it.title to it.date }.sortedBy { it.date }
     }
 }
 

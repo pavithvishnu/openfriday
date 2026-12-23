@@ -49,9 +49,12 @@ class OpenfridayApp : Application(), Configuration.Provider {
             evening.reschedule()
             water.schedule()
             // Re-check "Not parsed" SMS with the current parser: drops promos, picks up bank formats added since.
-            runCatching { ingestor.reparseUnparsed() }
+            runCatching { ingestor.reparseUnparsedAfterUpdate() }
             runCatching { tasks.rescheduleAll() }
             runCatching { routines.rearm() }
+            // First start after a restore: the same set-up as after a reboot, from the restored data.
+            if (app.openfriday.core.backup.BackupManager.takeRearm(this@OpenfridayApp))
+                sendBroadcast(android.content.Intent(this@OpenfridayApp, app.openfriday.core.BootReceiver::class.java))
         }
     }
 }

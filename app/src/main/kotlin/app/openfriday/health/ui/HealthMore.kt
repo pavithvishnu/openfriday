@@ -303,10 +303,17 @@ class SymptomsViewModel @Inject constructor(val store: SymptomStore) : ViewModel
         store.add(SymptomStore.Symptom(System.currentTimeMillis(), date.toString(), name.trim().replaceFirstChar(Char::uppercase), severity, note.ifBlank { null }))
         symptoms.value = store.symptoms()
     }
-    fun delete(id: Long) { store.delete(id); symptoms.value = store.symptoms() }
+    fun delete(id: Long) {
+        val old = store.symptoms().firstOrNull { it.id == id }
+        store.delete(id); symptoms.value = store.symptoms()
+        if (old != null) app.openfriday.ui.common.Undo.offer("Deleted ${old.name}") { store.add(old); symptoms.value = store.symptoms() }
+    }
     fun setTrack(on: Boolean) { store.trackCycle = on; track.value = on }
     fun addStart(d: LocalDate) { store.addStart(d); starts.value = store.cycleStarts() }
-    fun deleteStart(d: LocalDate) { store.deleteStart(d); starts.value = store.cycleStarts() }
+    fun deleteStart(d: LocalDate) {
+        store.deleteStart(d); starts.value = store.cycleStarts()
+        app.openfriday.ui.common.Undo.offer("Date removed") { addStart(d) }
+    }
 }
 
 private val commonSymptoms = listOf("Headache", "Cold", "Cough", "Fever", "Acidity", "Back pain", "Allergy", "Cramps", "Fatigue", "Stomach upset")

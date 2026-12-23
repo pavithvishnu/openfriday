@@ -39,7 +39,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -167,16 +167,16 @@ fun HealthScreen(nav: NavController, vm: HealthViewModel = hiltViewModel()) {
                         item { SleepCoachTile(days, goals.sleepMin) }
                         item {
                             app.openfriday.ui.common.TileRow {
-                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Workouts and meals", color = app.openfriday.ui.common.TileColors.Orange,
-                                    art = Icons.Outlined.FitnessCenter, onClick = { nav.navigate("fitness") }) { Text("Streaks and meal photos") }
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Workouts", color = app.openfriday.ui.common.TileColors.Orange,
+                                    art = Icons.Outlined.FitnessCenter, onClick = { nav.navigate("fitness") }) { Text("Streaks and rep counter") }
                                 app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Lab reports", color = app.openfriday.ui.common.TileColors.Red,
                                     art = Icons.Outlined.Science, onClick = { nav.navigate("lab_reports") }) { Text("Sugar, cholesterol and more") }
                             }
                         }
                         item {
                             app.openfriday.ui.common.TileRow {
-                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Mood", color = app.openfriday.ui.common.TileColors.Purple,
-                                    art = Icons.Outlined.Mood, onClick = { nav.navigate("mood") }) { Text("Check in and see what helps") }
+                                app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Check-in", color = app.openfriday.ui.common.TileColors.Purple,
+                                    art = Icons.Outlined.Mood, onClick = { nav.navigate("mood") }) { Text("Mood, energy, and what helps") }
                                 app.openfriday.ui.common.Tile(Modifier.weight(1f).fillMaxSize(), title = "Screen time", color = app.openfriday.ui.common.TileColors.Indigo,
                                     art = Icons.Outlined.PhoneAndroid, onClick = { nav.navigate("screen_sleep") }) { Text("Phone use vs sleep") }
                             }

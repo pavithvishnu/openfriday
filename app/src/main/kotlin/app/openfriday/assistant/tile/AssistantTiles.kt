@@ -16,12 +16,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+private fun TileService.open(route: String) = launchAndCollapse(
+    route.hashCode(),
+    Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+)
+
+/** The plain-Intent form only runs before Android 14, which is where it is still allowed. */
 @SuppressLint("StartActivityAndCollapseDeprecated")
-private fun TileService.open(route: String) {
-    val intent = Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+private fun TileService.launchAndCollapse(requestCode: Int, intent: Intent) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        startActivityAndCollapse(PendingIntent.getActivity(this, route.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        startActivityAndCollapse(PendingIntent.getActivity(this, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     } else {
         @Suppress("DEPRECATION")
         startActivityAndCollapse(intent)
@@ -32,13 +37,7 @@ private fun TileService.open(route: String) {
 class AskTileService : TileService() {
     override fun onClick() {
         super.onClick()
-        val intent = Intent(this, app.openfriday.assistant.AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 77, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-        } else {
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(intent)
-        }
+        launchAndCollapse(77, Intent(this, app.openfriday.assistant.AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 

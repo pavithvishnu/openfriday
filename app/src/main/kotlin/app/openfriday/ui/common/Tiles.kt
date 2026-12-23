@@ -136,7 +136,7 @@ val LocalBarInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
 /** A labelled shortcut for [ShortcutRail]. */
 class Shortcut(val label: String, val icon: ImageVector, val color: Color, val selected: Boolean = false, val onClick: () -> Unit)
 
-/** Glass pill holding round, glossy shortcut icons with small labels. */
+/** Glass pill holding a handful of shortcut icons, spread evenly. */
 @Composable
 fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
     // Samsung Health-style category bar: a frosted pill of plain outline icons; the current page sits on a lighter rounded square.
@@ -144,10 +144,10 @@ fun ShortcutRail(items: List<Shortcut>, modifier: Modifier = Modifier) {
     val fg = MaterialTheme.colorScheme.onSurface
     Surface(shape = RoundedCornerShape(30.dp), color = glass(dark).copy(alpha = if (dark) 0.55f else 0.85f), modifier = modifier.fillMaxWidth(),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color(0x14111827))) {
-        LazyRow(Modifier.padding(vertical = 4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(items) { _, it ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items.forEach {
                 Box(
-                    Modifier.size(width = 60.dp, height = 40.dp).clip(RoundedCornerShape(20.dp))
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
                         .background(if (it.selected) fg.copy(alpha = if (dark) 0.14f else 0.08f) else Color.Transparent)
                         .clickable(onClickLabel = it.label, onClick = it.onClick)
                         .semantics { contentDescription = it.label },

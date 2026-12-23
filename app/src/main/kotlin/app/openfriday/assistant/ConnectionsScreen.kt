@@ -31,7 +31,7 @@ import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -121,6 +121,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
             vm.browserOpened()
         }
     }
+    var showServers by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var keyFor by remember { mutableStateOf<CloudBrain.Provider?>(null) }
     var editModel by remember { mutableStateOf(false) }
@@ -187,24 +188,28 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
 
             item { LocalModelSections(onUse = { vm.setProvider(it) }) }
 
-            item { Header("MCP servers") }
-            item {
-                Text(
-                    "Connect remote MCP servers (Streamable HTTP, usually an address ending in /mcp) to give ${prefs.name} new abilities. " +
-                        "If the server needs a key, paste it when adding. Leave the key empty to sign in through the browser instead." +
-                        if (provider == null) "\nTurn on a cloud AI above so ${prefs.name} can use them." else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-            item {
-                Button(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Icon(Icons.Filled.Add, null); Text("Add MCP server", Modifier.padding(start = 6.dp))
+            // Most people never need these, so they stay folded away until there's a server or someone asks.
+            if (servers.isEmpty() && !showServers) item {
+                TextButton(onClick = { showServers = true }, modifier = Modifier.padding(start = 8.dp, top = 12.dp)) { Text("Advanced: connect other services (MCP)") }
+            } else {
+                item { Header("MCP servers") }
+                item {
+                    Text(
+                        "Connect remote MCP servers (Streamable HTTP, usually an address ending in /mcp) to give ${prefs.name} new abilities. " +
+                            "If the server needs a key, paste it when adding. Leave the key empty to sign in through the browser instead." +
+                            if (provider == null) "\nTurn on a cloud AI above so ${prefs.name} can use them." else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                item {
+                    Button(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Icon(Icons.Filled.Add, null); Text("Add MCP server", Modifier.padding(start = 6.dp))
+                    }
                 }
             }
             busy?.let { b -> item { Text(b, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) } }
             signIn?.let { m -> item { Text(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary) } }
-            if (servers.isEmpty()) item { app.openfriday.ui.common.EmptyState("No MCP servers yet. Tap Add MCP server above to connect one.") }
             items(servers, key = { it.id }) { s ->
                 ListItem(
                     modifier = Modifier.clickable { vm.showTools(s) },
@@ -239,7 +244,7 @@ fun ConnectionsScreen(nav: NavController, vm: ConnectionsViewModel = hiltViewMod
         var token by remember { mutableStateOf("") }
         var header by remember { mutableStateOf("Authorization") }
         var advanced by remember { mutableStateOf(false) }
-        val ok = name.isNotBlank() && Regex("^https?://[^\\s/]+.*").matches(url.trim())
+        val ok = name.isNotBlank() && Mcp.safeAddress(url.trim())
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("Add MCP server") },

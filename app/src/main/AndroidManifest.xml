@@ -370,9 +370,6 @@
             android:name=".health.ui.BedtimeReceiver"
             android:exported="false" />
         <receiver
-            android:name=".life.JournalPromptReceiver"
-            android:exported="false" />
-        <receiver
             android:name=".life.PlaceReceiver"
             android:exported="false" />
         <service

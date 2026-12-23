@@ -28,7 +28,7 @@ import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,7 +55,11 @@ import java.util.Locale
 @Composable
 fun RemindersScreen(nav: NavController, vm: RemindersViewModel = hiltViewModel()) {
     val reminders by vm.reminders.collectAsState()
-    var editing by remember { mutableStateOf<ReminderEntity?>(null) }
+    // A medicine read by the camera opens as a filled-in reminder to check.
+    var editing by remember {
+        mutableStateOf(app.openfriday.vision.ScanHandoff.take(app.openfriday.parsing.ScanSorter.Kind.MEDICINE)
+            ?.let { ReminderEntity(title = it.scan.name.orEmpty(), kind = "MEDICINE", hour = 21, minute = 0) })
+    }
 
     Scaffold(
         topBar = {

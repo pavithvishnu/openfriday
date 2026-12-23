@@ -34,7 +34,7 @@ import app.openfriday.ui.common.GlassField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,7 +90,11 @@ class JournalStore @Inject constructor(private val store: SecureStore) {
         return e
     }
 
-    fun delete(e: Entry) { _entries.value = store.update(KEY, Entry.serializer()) { l -> l.filter { it.id != e.id } }.sortedByDescending { it.at } }
+    fun delete(e: Entry) {
+        change { l -> l.filter { it.id != e.id } }
+        app.openfriday.ui.common.Undo.offer("Entry deleted") { change { it + e } }
+    }
+    private fun change(f: (List<Entry>) -> List<Entry>) { _entries.value = store.update(KEY, Entry.serializer(), f).sortedByDescending { it.at } }
 
     /** Monday to today. */
     fun thisWeek(today: LocalDate = LocalDate.now()): Journal.Week? {
@@ -109,45 +113,18 @@ class JournalStore @Inject constructor(private val store: SecureStore) {
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
-interface JournalEntryPoint { fun journal(): JournalStore }
+interface JournalEntryPoint {
+    fun journal(): JournalStore
+    fun evening(): app.openfriday.brief.EveningScheduler
+}
 
-/** Nightly nudge to say a few words; on Sundays it carries the week's summary instead. */
+/** Whether the evening message also asks how the day was (on Sundays it carries the week's journal too). */
 object JournalPrompt {
     private fun prefs(c: Context) = c.getSharedPreferences("journal", Context.MODE_PRIVATE)
     fun enabled(c: Context) = prefs(c).getBoolean("prompt", false)
-    fun set(c: Context, on: Boolean) { prefs(c).edit().putBoolean("prompt", on).apply(); schedule(c) }
-
-    private fun pending(c: Context) = PendingIntent.getBroadcast(c, 65_000, Intent(c, JournalPromptReceiver::class.java),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
-    fun schedule(c: Context) {
-        val am = c.getSystemService(AlarmManager::class.java)
-        am.cancel(pending(c))
-        if (!enabled(c)) return
-        val now = LocalDateTime.now()
-        var at = now.toLocalDate().atTime(21, 30)
-        if (!at.isAfter(now)) at = at.plusDays(1)
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pending(c))
-    }
-}
-
-class JournalPromptReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        JournalPrompt.schedule(context)
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val journal = EntryPointAccessors.fromApplication(context, JournalEntryPoint::class.java).journal()
-        val sunday = LocalDate.now().dayOfWeek == DayOfWeek.SUNDAY
-        val week = journal.thisWeek()
-        if (journal.wroteToday() && !(sunday && week != null)) return
-        val (title, text) = if (sunday && week != null) "Your week in the journal" to Journal.spoken(week)
-            else "How was today?" to "Say a few words for your journal. Tap and speak, or say \"Friday, journal …\"."
-        val open = PendingIntent.getActivity(context, 65_001,
-            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "journal").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(context, Notifier.channelId(context, Notifier.Channel.REMINDERS))
-            .setSmallIcon(R.drawable.ic_stat_friday).setContentTitle(title).setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
-        NotificationManagerCompat.from(context).notify(65_002, n)
+    fun set(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("prompt", on).apply()
+        EntryPointAccessors.fromApplication(c, JournalEntryPoint::class.java).evening().reschedule(androidx.work.ExistingWorkPolicy.REPLACE)
     }
 }
 
@@ -197,7 +174,7 @@ fun JournalScreen(nav: NavController, vm: JournalViewModel = hiltViewModel()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Nightly nudge at 9:30 PM")
+                        Text("Ask about my day in the evening message")
                         Text("Skipped if you already wrote. Sundays bring the week's summary.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(prompt, { prompt = it; JournalPrompt.set(context, it) })

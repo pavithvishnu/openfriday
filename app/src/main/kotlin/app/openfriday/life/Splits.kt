@@ -48,7 +48,11 @@ class Splits @Inject constructor(
     }
 
     suspend fun settleOne(s: SplitEntity) = dao.upsertSplit(s.copy(settled = true, settledAt = System.currentTimeMillis()))
-    suspend fun delete(id: Long) = dao.deleteSplit(id)
+    suspend fun delete(id: Long) {
+        val old = dao.splits().firstOrNull { it.id == id }
+        dao.deleteSplit(id)
+        if (old != null) app.openfriday.ui.common.Undo.offer("Split deleted") { dao.upsertSplit(old) }
+    }
 
     suspend fun balances(): List<Balance> = balancesOf(dao.splits())
 

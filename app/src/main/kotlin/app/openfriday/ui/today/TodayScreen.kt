@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Bedtime
@@ -128,6 +129,8 @@ import app.openfriday.core.settings.TodayWidget
 import app.openfriday.home.Capabilities
 import app.openfriday.home.data.HomeRepository
 import app.openfriday.ui.LocalOpenAssistant
+import app.openfriday.ui.open
+import app.openfriday.ui.switchTab
 import app.openfriday.ui.common.EmptyState
 import app.openfriday.ui.common.TransactionItem
 import app.openfriday.ui.common.dayFormat
@@ -138,6 +141,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -157,22 +162,31 @@ class TodayViewModel @Inject constructor(
     portfolio: app.openfriday.portfolio.data.PortfolioRepository,
     health: app.openfriday.core.db.HealthDao,
     private val home: HomeRepository,
+    healthGoals: app.openfriday.health.data.HealthPrefs,
+    private val healthRepo: app.openfriday.health.data.HealthRepository,
+    private val prices: app.openfriday.portfolio.prices.PriceRefresher,
     life: app.openfriday.core.db.LifeDao,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
-    private val month = TimeRange.month()
-    private val today = TimeRange.day()
+    /** Follows the date, so a screen left open overnight doesn't keep yesterday's totals. */
+    private val day = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val now = java.time.ZonedDateTime.now(TimeRange.zone)
+            emit(now.toLocalDate())
+            kotlinx.coroutines.delay(java.time.Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(TimeRange.zone)).toMillis().coerceIn(1_000, 15 * 60_000) + 500)
+        }
+    }.distinctUntilChanged()
     private fun <T> kotlinx.coroutines.flow.Flow<T>.st(init: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), init)
 
     val appSettings = settings.settings.st(null)
-    val monthSpent = transactions.observeSpent(month.first, month.last).st(0L)
-    val todaySpent = transactions.observeSpent(today.first, today.last).st(0L)
+    val monthSpent = day.flatMapLatest { d -> TimeRange.month(java.time.YearMonth.from(d)).let { transactions.observeSpent(it.first, it.last) } }.st(0L)
+    val todaySpent = day.flatMapLatest { d -> TimeRange.day(d).let { transactions.observeSpent(it.first, it.last) } }.st(0L)
     val budget = budgets.observeAll().map { b -> b.firstOrNull { it.categoryId == null }?.limitPaise }.st(null)
     val recent = transactions.observeRecent(5).st(emptyList())
     val billsDue = bills.observeActive().map { list ->
         val limit = System.currentTimeMillis() + 7 * 86_400_000L
-        // Card dues stay put until the next statement SMS, so hide ones more than 3 days past.
-        list.filter { it.nextDue <= limit && it.nextDue >= System.currentTimeMillis() - 3 * 86_400_000L }
+        // Overdue ones stay until they're paid (card dues for two weeks: their payment isn't always recognised).
+        list.filter { it.nextDue <= limit && (it.kind != "CARD_DUE" || it.nextDue >= System.currentTimeMillis() - 14 * 86_400_000L) }
     }.st(emptyList())
     /** Open reminders in the next 7 days and renewals due within 45 days. */
     val upcoming = combine(life.observeOpenReminders(), life.observeRenewals()) { rem, ren ->
@@ -203,11 +217,13 @@ class TodayViewModel @Inject constructor(
         }
     }
     val netWorth = portfolio.observeState().map { it.takeIf { s -> s.holdings.isNotEmpty() || s.liabilities.isNotEmpty() || s.cashPaise > 0 } }.st(null)
-    val health = health.observeDailySince(LocalDate.now().toString()).map { it.lastOrNull() }.st(null)
+    val stepGoal = healthGoals.goals.map { it.steps }.st(8000L)
+    val health = day.flatMapLatest { health.observeDailySince(it.toString()) }.map { it.lastOrNull() }.st(null)
     val brief = combine(settings.settings, monthSpent) { s, _ -> s }.mapLatest { briefBuilder.build(it) }.st(null)
     val devices = home.devices.map { all -> all.filter { it.favourite }.take(8) }.st(emptyList())
     val scenes = home.scenes.map { all -> all.sortedByDescending { it.favourite }.take(4) }.st(emptyList())
     val homeConnected = home.hasToken()
+    val homeError = home.lastError.map { it.takeIf { homeConnected } }.st(null)
     val homeMessage = MutableStateFlow<String?>(null)
 
     fun isOn(d: DeviceEntity) = Capabilities.isOn(home.status(d))
@@ -228,7 +244,8 @@ class TodayViewModel @Inject constructor(
     fun refreshAll() = viewModelScope.launch {
         refreshing.value = true
         if (homeConnected) runCatching { home.refreshStatus(devices.value.map { it.id }) }
-        kotlinx.coroutines.delay(500)
+        runCatching { healthRepo.sync() }
+        runCatching { prices.refresh() }
         refreshing.value = false
     }
 
@@ -273,38 +290,23 @@ fun TodayScreen(nav: NavController, vm: TodayViewModel = hiltViewModel()) {
                     }
                 }
             }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val rail = remember { app.openfriday.ui.tools.Rail.get(context) }
             app.openfriday.ui.common.ShortcutRail(
-                listOf(
-                    app.openfriday.ui.common.Shortcut("Today", Icons.Outlined.Dashboard, TileColors.Blue, selected = true) {},
-                    app.openfriday.ui.common.Shortcut("Expense", Icons.Outlined.Add, TileColors.Blue) { nav.navigate("add") },
-                    app.openfriday.ui.common.Shortcut("Reminder", Icons.Outlined.Alarm, TileColors.Green) { nav.navigate("add_reminder") },
-                    app.openfriday.ui.common.Shortcut("Scan bill", Icons.Outlined.CameraAlt, TileColors.Sky) { nav.navigate("scan_receipt") },
-                    app.openfriday.ui.common.Shortcut("Bills", Icons.Outlined.Receipt, TileColors.Orange) { nav.navigate("bills") },
-                    app.openfriday.ui.common.Shortcut("Docs", Icons.Outlined.Description, TileColors.Indigo) { nav.navigate("documents") },
-                    app.openfriday.ui.common.Shortcut("Places", Icons.Outlined.Place, TileColors.Teal) { nav.navigate("places") },
-                    app.openfriday.ui.common.Shortcut("Inbox", Icons.Outlined.Inbox, TileColors.Blue) { nav.navigate("inbox") },
-                    app.openfriday.ui.common.Shortcut("Journal", Icons.Outlined.AutoStories, TileColors.Pink) { nav.navigate("journal") },
-                    app.openfriday.ui.common.Shortcut("Reminders", Icons.Outlined.EventNote, TileColors.Purple) { nav.navigate("my_reminders") },
-                    app.openfriday.ui.common.Shortcut("Renewals", Icons.Outlined.Shield, TileColors.Gold) { nav.navigate("renewals") },
-                    app.openfriday.ui.common.Shortcut("Workouts", Icons.Outlined.FitnessCenter, TileColors.Orange) { nav.navigate("fitness") },
-                    app.openfriday.ui.common.Shortcut("Lab reports", Icons.Outlined.Science, TileColors.Red) { nav.navigate("lab_reports") },
-                    app.openfriday.ui.common.Shortcut("Camera vision", Icons.Outlined.CenterFocusWeak, TileColors.Teal) { nav.navigate("vision") },
-                    app.openfriday.ui.common.Shortcut("Splits", Icons.Outlined.Group, TileColors.Sky) { nav.navigate("splits") },
-                    app.openfriday.ui.common.Shortcut("Habits", Icons.Outlined.LocalFireDepartment, TileColors.Orange) { nav.navigate("habits") },
-                    app.openfriday.ui.common.Shortcut("Week", Icons.Outlined.Insights, TileColors.Indigo) { nav.navigate("life_review") },
-                    app.openfriday.ui.common.Shortcut("Shopping", Icons.Outlined.ShoppingCart, TileColors.Green) { nav.navigate("shopping") },
-                    app.openfriday.ui.common.Shortcut("Warranties", Icons.Outlined.VerifiedUser, TileColors.Indigo) { nav.navigate("warranties") },
-                    app.openfriday.ui.common.Shortcut("Vehicles", Icons.Outlined.DirectionsCar, TileColors.Teal) { nav.navigate("vehicles") },
-                    app.openfriday.ui.common.Shortcut("Electricity", Icons.Outlined.Bolt, TileColors.Gold) { nav.navigate("electricity") },
-                    app.openfriday.ui.common.Shortcut("Mood", Icons.Outlined.Mood, TileColors.Purple) { nav.navigate("mood") },
-                ),
+                rail.map { t -> app.openfriday.ui.common.Shortcut(t.label, t.icon, t.color) { nav.open(t.route) } } +
+                    app.openfriday.ui.common.Shortcut("All tools", Icons.Outlined.Apps, TileColors.Blue) { nav.navigate("tools") },
             )
+            // An expired SmartThings token is easy to miss: say so here, where the home tiles go stale.
+            val homeError by vm.homeError.collectAsState()
+            if (homeError != null) Tile(Modifier.fillMaxWidth(), title = "SmartThings needs a new token", color = TileColors.Red, art = Icons.Outlined.Home, onClick = { nav.switchTab("home") }) {
+                Text("The old one has expired, so lights and AC can't be controlled. Tap to add a new one.", style = MaterialTheme.typography.bodyMedium)
+            }
             val bills by vm.billsDue.collectAsState()
             val netWorth by vm.netWorth.collectAsState()
             val visible = widgets.filter { w ->
                 when (w) { TodayWidget.BILLS -> bills.isNotEmpty(); TodayWidget.NET_WORTH -> netWorth != null; else -> true }
             }
-            if (visible.isEmpty()) EmptyState("All cards are hidden. Tap the sliders icon to add some back.")
+            if (visible.isEmpty()) EmptyState("All cards are hidden. Open ⋮ at the top, then Customise this page.")
             val half = setOf(TodayWidget.BILLS, TodayWidget.UPCOMING, TodayWidget.NET_WORTH)
             val rows = buildList {
                 var i = 0
@@ -548,15 +550,17 @@ private fun SpendingWidget(nav: NavController, vm: TodayViewModel) {
     }
 }
 
+private fun startOfToday() = TimeRange.day(LocalDate.now(TimeRange.zone)).first
+
 @Composable
 private fun BillsWidget(nav: NavController, vm: TodayViewModel, modifier: Modifier) {
     val bills by vm.billsDue.collectAsState()
     if (bills.isEmpty()) return
-    Tile(modifier, title = "Bills this week", color = TileColors.Orange, art = Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
+    Tile(modifier, title = if (bills.any { it.nextDue < startOfToday() }) "Bills to pay" else "Bills this week", color = TileColors.Orange, art = Icons.Outlined.Receipt, onClick = { nav.navigate("bills") }) {
         bills.take(3).forEach { b ->
             Column(Modifier.padding(vertical = 4.dp)) {
                 Text(app.openfriday.parsing.MerchantNormalizer.tidy(b.name), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(listOfNotNull(b.amountPaise?.let { money(it) }, b.nextDue.format(dayFormat)).joinToString(" · "),
+                Text(listOfNotNull(b.amountPaise?.let { money(it) }, if (b.nextDue < startOfToday()) "overdue" else b.nextDue.format(dayFormat)).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
             }
         }
@@ -640,10 +644,11 @@ private fun HealthWidget(nav: NavController, vm: TodayViewModel) {
     TileRow {
         Tile(Modifier.weight(1f).fillMaxHeight(), title = "Steps", color = TileColors.Green, art = Icons.Outlined.DirectionsWalk, onClick = { nav.navigate("health_detail/steps") }) {
             val steps = h.steps ?: 0
+            val goal by vm.stepGoal.collectAsState()
             Text("%,d".format(steps), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text("/ 8,000", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+            Text("/ %,d".format(goal), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             Spacer(Modifier.height(12.dp))
-            TileBar(steps / 8000f, Color.White)
+            TileBar(steps / goal.coerceAtLeast(1).toFloat(), Color.White)
             h.restingHr?.let {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,7 +1,11 @@
 package app.openfriday.core.db
 
 import android.content.Context
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.openfriday.core.security.DatabaseKeyStore
 import app.openfriday.parsing.DefaultCategory
 import dagger.Module
@@ -9,7 +13,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import javax.inject.Singleton
 
@@ -24,18 +27,23 @@ object DatabaseModule {
         val factory = SupportOpenHelperFactory(keys.databaseKey())
         val db = Room.databaseBuilder(context, AppDatabase::class.java, "openfriday.db")
             .openHelperFactory(factory)
+            // Runs once, inside the transaction that creates the database, so start-up never waits for it.
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onCreate(db: SupportSQLiteDatabase) = seedCategories(db)
+            })
             .build()
-        runBlocking { seedCategories(db) }
         return db
     }
 
-    suspend fun seedCategories(db: AppDatabase) {
-        if (db.categories().count() > 0) return
-        db.categories().insertAll(
-            DefaultCategory.entries.mapIndexed { i, c ->
-                CategoryEntity(name = c.label, icon = c.icon, colour = c.colour, isSpending = c.isSpending, sortOrder = i)
-            },
-        )
+    private fun seedCategories(db: SupportSQLiteDatabase) {
+        val now = System.currentTimeMillis()
+        DefaultCategory.entries.forEachIndexed { i, c ->
+            db.insert("category", SQLiteDatabase.CONFLICT_IGNORE, ContentValues().apply {
+                put("name", c.label); put("icon", c.icon); put("colour", c.colour)
+                put("isSpending", if (c.isSpending) 1 else 0); put("sortOrder", i)
+                put("createdAt", now); put("updatedAt", now)
+            })
+        }
     }
 
     @Provides fun transactions(db: AppDatabase) = db.transactions()

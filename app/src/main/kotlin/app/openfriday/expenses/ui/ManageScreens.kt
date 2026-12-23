@@ -41,7 +41,7 @@ import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -123,6 +123,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
     val budgets by vm.budgets.collectAsState()
     val spent by vm.spentByCategory.collectAsState()
     val total by vm.spentTotal.collectAsState()
+    val suggestions by vm.suggestions.collectAsState()
     var editing by remember { mutableStateOf<Pair<Long?, String>?>(null) }
 
     SubScaffold("Budgets", onBack) { padding ->
@@ -138,6 +139,13 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
                 }
                 HorizontalDivider()
             }
+            val open = suggestions.filterKeys { k -> budgets.none { it.categoryId == k } && (k == null || categories.any { it.id == k && it.isSpending }) }
+            if (open.isNotEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Suggested limits come from your last three months.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    app.openfriday.ui.common.GlassButton(onClick = { open.forEach { (k, v) -> vm.set(k, v, 80) } }) { Text(if (open.size == 1) "Use the suggestion" else "Use all ${open.size} suggestions") }
+                }
+            }
             items(categories.filter { it.isSpending }, key = { it.id }) { c ->
                 val b = budgets.firstOrNull { it.categoryId == c.id }
                 val s = spent[c.id] ?: 0L
@@ -145,7 +153,10 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
                     CategoryBadge(c.icon, c.colour, 32)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         if (b != null) BudgetBar(c.name, s, b.limitPaise, c.colour)
-                        else Row { Text(c.name, Modifier.weight(1f)); Text(if (s > 0) money(s) else "No budget", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        else {
+                            Row { Text(c.name, Modifier.weight(1f)); Text(if (s > 0) money(s) else "No budget", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            suggestions[c.id]?.let { Text("Suggested ${money(it)} a month", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                        }
                     }
                     if (b != null) IconButton(onClick = { vm.delete(b.id) }) { Icon(Icons.Outlined.Delete, "Remove budget") }
                 }
@@ -156,7 +167,7 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
         val existing = budgets.firstOrNull { it.categoryId == catId }
         AmountDialog(
             "$name budget",
-            existing?.limitPaise?.let { (it / 100).toString() } ?: "",
+            (existing?.limitPaise ?: suggestions[catId])?.let { (it / 100).toString() } ?: "",
             onDismiss = { editing = null },
             onSave = { vm.set(catId, it, existing?.alertAtPct ?: 80) },
         )
@@ -167,15 +178,16 @@ fun BudgetsScreen(onBack: () -> Unit, vm: BudgetsViewModel = hiltViewModel()) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewModel = hiltViewModel()) {
+fun BillsScreen(onBack: () -> Unit, vm: BillsViewModel = hiltViewModel()) {
     val bills by vm.bills.collectAsState()
     var adding by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
     val day = 86_400_000L
+    val today0 = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val active = bills.filter { it.active }
-    val overdue = active.filter { it.nextDue < now - day / 2 }
-    val soon = active.filter { it.nextDue >= now - day / 2 && it.nextDue <= now + 7 * day }
+    val overdue = active.filter { it.nextDue < today0 }
+    val soon = active.filter { it.nextDue >= today0 && it.nextDue <= now + 7 * day }
     val later = active.filter { it.nextDue > now + 7 * day }.sortedBy { it.nextDue }
     val paused = bills.filter { !it.active }
     val due30 = active.filter { it.nextDue <= now + 30 * day }
@@ -216,19 +228,6 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
                     }
                 }
             }
-            item {
-                androidx.compose.material3.Surface(onClick = onRenewals, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = app.openfriday.ui.common.glass(MaterialTheme.colorScheme.onSurface.red > 0.5f)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BillIcon(Icons.Outlined.Shield, scheme.tertiary)
-                        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Renewals", style = MaterialTheme.typography.titleMedium)
-                            Text("Insurance, PUC, licence and service dates", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
-                    }
-                }
-            }
             if (bills.isEmpty()) item { EmptyState("No bills yet. Openfriday finds repeating payments and card due dates from SMS by itself, or add one.") }
             fun section(title: String, list: List<app.openfriday.core.db.RecurringBillEntity>, color: androidx.compose.ui.graphics.Color? = null) {
                 if (list.isEmpty()) return
@@ -243,7 +242,7 @@ fun BillsScreen(onBack: () -> Unit, onRenewals: () -> Unit = {}, vm: BillsViewMo
             section("Paused", paused)
             item {
                 Text(
-                    "Friday finds repeating payments by itself and reads credit card due dates from SMS, then reminds you before each one. Mark a bill paid to move it to its next due date.",
+                    "Friday finds repeating payments by itself and reads credit card due dates from SMS, then reminds you before each one. A bill moves to its next date when its payment comes in or you mark it paid; until then it stays here as overdue.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(4.dp, 8.dp),
                 )
             }
@@ -335,10 +334,12 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         androidx.compose.material3.DropdownMenuItem(text = { Text(if (b.active) "Pause reminders" else "Resume") }, onClick = { menu = false; vm.setActive(b, !b.active) })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", color = scheme.error) }, onClick = { menu = false; vm.delete(b.id) })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", color = scheme.error) }, onClick = { menu = false; vm.delete(b) })
                     }
                 }
             }
+            if (b.active && days < 0) Text("Did you pay this? I haven't seen a matching payment.",
+                Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             if (b.active) {
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(50), color = dueColor.copy(alpha = 0.14f)) {
@@ -348,7 +349,7 @@ private fun BillCard(b: app.openfriday.core.db.RecurringBillEntity, vm: BillsVie
                     app.openfriday.ui.common.GlassButton(onClick = { vm.markPaid(b) }) {
                         Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
                         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp))
-                        Text("Mark paid")
+                        Text(if (days < 0) "Yes, paid" else "Mark paid")
                     }
                 }
             }

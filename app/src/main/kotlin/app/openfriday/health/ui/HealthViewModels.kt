@@ -120,5 +120,6 @@ class RemindersViewModel @Inject constructor(
     fun delete(r: ReminderEntity) = viewModelScope.launch {
         scheduler.cancel(r.id)
         dao.deleteReminder(r.id)
+        app.openfriday.ui.common.Undo.offer("Deleted ${r.title}") { dao.insertReminder(r); scheduler.schedule(r) }
     }
 }

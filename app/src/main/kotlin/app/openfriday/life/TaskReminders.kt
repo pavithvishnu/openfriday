@@ -50,11 +50,16 @@ class TaskReminders @Inject constructor(
 
     private suspend fun widgets() = runCatching { app.openfriday.expenses.widget.RemindersWidget().updateAll(context) }
 
-    suspend fun delete(id: Long) { cancel(id); dao.deleteTaskReminder(id); widgets() }
+    suspend fun delete(id: Long) {
+        val old = dao.taskReminder(id)
+        cancel(id); dao.deleteTaskReminder(id); widgets()
+        if (old != null) app.openfriday.ui.common.Undo.offer("Reminder deleted") { dao.upsertTaskReminder(old); schedule(old); widgets() }
+    }
 
     suspend fun complete(id: Long) {
         cancel(id)
-        dao.taskReminder(id)?.let { dao.upsertTaskReminder(it.copy(done = true)) }
+        val old = dao.taskReminder(id)
+        old?.let { dao.upsertTaskReminder(it.copy(done = true)) }
         NotificationManagerCompat.from(context).cancel(notificationId(id))
         widgets()
     }

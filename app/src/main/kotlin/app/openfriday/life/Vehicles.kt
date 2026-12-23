@@ -114,8 +114,14 @@ class VehiclesViewModel @Inject constructor(
     }
 
     fun deleteVehicle(id: Long) {
+        val old = vehicles.value.firstOrNull { it.id == id }
+        val log = entries.value.filter { it.vehicleId == id }
         vehicles.value = store.update(V, Vehicle.serializer()) { l -> l.filter { it.id != id } }
         entries.value = store.update(E, Entry.serializer()) { l -> l.filter { it.vehicleId != id } }.sortedByDescending { it.date }
+        if (old != null) app.openfriday.ui.common.Undo.offer("Removed ${old.name}") {
+            vehicles.value = store.update(V, Vehicle.serializer()) { it + old }
+            entries.value = store.update(E, Entry.serializer()) { it + log }.sortedByDescending { it.date }
+        }
     }
 
     fun add(e: Entry) = viewModelScope.launch {
@@ -130,7 +136,10 @@ class VehiclesViewModel @Inject constructor(
         loadSpend()
     }
 
-    fun delete(e: Entry) { entries.value = store.update(E, Entry.serializer()) { l -> l.filter { it.id != e.id } }.sortedByDescending { it.date }; loadSpend() }
+    fun delete(e: Entry) {
+        entries.value = store.update(E, Entry.serializer()) { l -> l.filter { it.id != e.id } }.sortedByDescending { it.date }; loadSpend()
+        app.openfriday.ui.common.Undo.offer("Entry deleted") { entries.value = store.update(E, Entry.serializer()) { it + e }.sortedByDescending { it.date }; loadSpend() }
+    }
 
     /** km per litre between full-tank fills. */
     fun mileage(vehicleId: Long): Double? {

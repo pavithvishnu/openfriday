@@ -40,7 +40,7 @@ import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -114,8 +114,11 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                     headlineContent = { Text("Lock again after") },
                     supportingContent = { Text(timeoutLabel(s.lockTimeoutSeconds)) },
                 )
+                if (s.appLockEnabled) SwitchRow("Lock the quick assistant too", "Friday asks for your fingerprint before answering from another app", s.lockAssistant, vm::setLockAssistant)
                 SwitchRow("Hide amounts", "Show ₹••• everywhere, for use in public", s.hideAmounts, vm::setHideAmounts)
                 SwitchRow("Block screenshots", "Also hides the app in the recent apps view", s.blockScreenshots, vm::setBlockScreenshots)
+                ListItem(modifier = Modifier.clickable { nav.navigate("sent_log") }, headlineContent = { Text("What was sent") },
+                    supportingContent = { Text("Every question that went to a cloud AI, word for word") })
             }
             if (show("briefs")) app.openfriday.ui.common.Group("Morning brief") {
                 SwitchRow("Morning brief", "A daily summary notification", s.briefEnabled, vm::setBriefEnabled)
@@ -257,8 +260,8 @@ private fun EveningSettings() {
     val sched = remember { dagger.hilt.android.EntryPointAccessors.fromApplication(context, NotifierEntryPoint::class.java).evening() }
     var c by remember { mutableStateOf(sched.config()) }
     fun save(n: app.openfriday.brief.EveningScheduler.Config) { c = n; sched.save(n) }
-    SwitchRow("Evening wrap-up", "Today's spending and steps, and what's on tomorrow", c.wrapUp) { save(c.copy(wrapUp = it)) }
-    SwitchRow("Weekly health summary", "Sunday evenings: steps, sleep and heart rate vs last week", c.weeklyHealth) { save(c.copy(weeklyHealth = it)) }
+    SwitchRow("Evening message", "Today's spending and steps, and what's on tomorrow", c.wrapUp) { save(c.copy(wrapUp = it)) }
+    SwitchRow("Health in Sunday's message", "Steps, sleep and heart rate against last week", c.weeklyHealth) { save(c.copy(weeklyHealth = it)) }
     FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(19, 20, 21, 22).forEach { h -> FilterChip(c.hour == h, { save(c.copy(hour = h)) }, label = { Text("${h - 12} PM") }) }
     }

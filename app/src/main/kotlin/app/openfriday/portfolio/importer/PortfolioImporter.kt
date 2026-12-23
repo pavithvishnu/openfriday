@@ -239,5 +239,5 @@ class PortfolioImporter @Inject constructor(
 
     private companion object { const val FALLBACK_USD_INR = 90.0 }
 
-    private fun fetch(url: String): String = OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
+    private fun fetch(url: String): String = app.openfriday.core.Http.builder().build().newCall(Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
 }

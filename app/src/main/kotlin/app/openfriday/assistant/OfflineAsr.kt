@@ -58,7 +58,7 @@ class OfflineAsr @Inject constructor(@ApplicationContext private val context: Co
         runCatching {
             root.mkdirs()
             val tmp = File(root, "${m.archive}.tar.bz2")
-            val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+            val http = app.openfriday.core.Http.builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
             http.newCall(Request.Builder().url("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/${m.archive}.tar.bz2").build()).execute().use { r ->
                 check(r.isSuccessful) { "HTTP ${r.code}" }
                 val body = r.body ?: error("empty")

@@ -59,7 +59,7 @@ class WatchSync @Inject constructor(
         val today = TimeRange.day(LocalDate.now(TimeRange.zone))
         val month = TimeRange.month()
         val now = System.currentTimeMillis()
-        val bill = bills.dueBetween(now - 12 * 3600_000L, now + 30L * 86_400_000L).minByOrNull { it.nextDue }
+        val bill = bills.dueBetween(now - 45 * 86_400_000L, now + 30L * 86_400_000L).minByOrNull { it.nextDue }
         val p = runCatching { portfolio.state() }.getOrNull()
         val h = health.daily(LocalDate.now(TimeRange.zone).toString())
         return WatchSummary(

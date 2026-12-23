@@ -45,7 +45,6 @@ class SmartsSettingsViewModel @Inject constructor(
     private val memory: FridayMemory,
     private val nudgePrefs: NudgePrefs,
     private val language: Language,
-    private val hub: NotificationHub,
     private val agent: PhoneAgent,
     private val chats: ChatHistory,
     models: ModelChoice,
@@ -60,7 +59,6 @@ class SmartsSettingsViewModel @Inject constructor(
     val model = models.label.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val facts = MutableStateFlow(memory.all())
     val nudges = MutableStateFlow(nudgePrefs.get())
-    val driving = hub.driving
     val langStatus = MutableStateFlow<String?>(null)
 
     val chatsOn = MutableStateFlow(chats.enabled)
@@ -69,7 +67,6 @@ class SmartsSettingsViewModel @Inject constructor(
     fun clearChats() { chats.clear(); chatCount.value = 0 }
     fun deleteFact(id: Long) { memory.delete(id); facts.value = memory.all() }
     fun setNudge(key: String, on: Boolean) { nudgePrefs.set(key, on); nudges.value = nudgePrefs.get() }
-    fun setDriving(on: Boolean) { hub.driving.value = on }
     fun setLanguage(code: String) = viewModelScope.launch {
         voice.update { it[VoicePrefs.LANGUAGE] = code }
         if (code != "en") {
@@ -88,7 +85,6 @@ fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettin
     val model by vm.model.collectAsState()
     val facts by vm.facts.collectAsState()
     val nudges by vm.nudges.collectAsState()
-    val driving by vm.driving.collectAsState()
     val langStatus by vm.langStatus.collectAsState()
     var picking by remember { mutableStateOf(false) }
     var lang by remember { mutableStateOf(false) }

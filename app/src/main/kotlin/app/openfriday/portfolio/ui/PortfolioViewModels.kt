@@ -184,7 +184,11 @@ class AlertsViewModel @Inject constructor(private val dao: PortfolioDao) : ViewM
     val alerts = dao.observeAlerts().st(this, emptyList())
     fun add(a: PriceAlertEntity) = viewModelScope.launch { dao.insertAlert(a) }
     fun toggle(a: PriceAlertEntity) = viewModelScope.launch { dao.updateAlert(a.copy(enabled = !a.enabled)) }
-    fun delete(id: Long) = viewModelScope.launch { dao.deleteAlert(id) }
+    fun delete(id: Long) = viewModelScope.launch {
+        val old = alerts.value.firstOrNull { it.id == id }
+        dao.deleteAlert(id)
+        if (old != null) app.openfriday.ui.common.Undo.offer("Alert deleted") { dao.insertAlert(old) }
+    }
 }
 
 @HiltViewModel

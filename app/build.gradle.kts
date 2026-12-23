@@ -19,6 +19,7 @@ val keystoreProps = Properties().apply {
 fun signingValue(env: String, prop: String): String? = System.getenv(env) ?: keystoreProps.getProperty(prop)
 
 android {
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "app.openfriday"
     compileSdk = 36
 
@@ -26,8 +27,8 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "100").toInt()
-        versionName = "0.25.6"
+        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "101").toInt()
+        versionName = "0.26.0"
     }
 
     signingConfigs {
@@ -40,6 +41,11 @@ android {
                 keyPassword = signingValue("OPENFRIDAY_KEY_PASSWORD", "keyPassword")
             }
         }
+    }
+
+    lint {
+        // Errors fail the build. Left out: version nags and style-only suggestions.
+        disable += setOf("UseKtx", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 
     buildTypes {

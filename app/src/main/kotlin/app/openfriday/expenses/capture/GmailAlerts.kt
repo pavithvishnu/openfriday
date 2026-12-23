@@ -74,7 +74,7 @@ class GmailAlertReader @Inject constructor(
     class AuthException : IOException("Gmail access was revoked or expired")
 
     private val prefs = context.getSharedPreferences("gmail_alerts", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val _state = MutableStateFlow(load())

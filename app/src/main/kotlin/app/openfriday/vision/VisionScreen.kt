@@ -6,11 +6,15 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.RectF
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -65,15 +69,24 @@ import app.openfriday.assistant.LocalModels
 import app.openfriday.assistant.Voice
 import app.openfriday.core.db.HealthDao
 import app.openfriday.core.db.HealthLogEntity
+import app.openfriday.core.TimeRange
+import app.openfriday.core.db.RenewalEntity
+import app.openfriday.life.Renewals
+import app.openfriday.parsing.ScanSorter
 import app.openfriday.ui.common.GlassChip
+import app.openfriday.ui.common.Undo
+import app.openfriday.ui.common.money
 import app.openfriday.ui.common.GlossyButton as Button
 import app.openfriday.ui.common.GlassButton
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.imageclassifier.ImageClassifier
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +97,9 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.channels.FileChannel
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.Executors
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -95,13 +111,13 @@ import kotlin.math.atan2
 class VisionModels @Inject constructor(@ApplicationContext private val context: Context) {
     enum class M(val file: String, val url: String, val label: String) {
         DETECT("efficientdet_lite0.tflite", "object_detector/efficientdet_lite0/int8/latest/efficientdet_lite0.tflite", "EfficientDet-Lite0 object detector"),
-        SSD("ssd_mobilenet_v2.tflite", "object_detector/ssd_mobilenet_v2/float32/latest/ssd_mobilenet_v2.tflite", "SSD MobileNet v2 object detector"),
         CLASSIFY("efficientnet_lite0.tflite", "image_classifier/efficientnet_lite0/int8/latest/efficientnet_lite0.tflite", "EfficientNet-Lite0 classifier"),
         POSE("pose_landmarker_lite.task", "pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task", "Pose landmarker (lite)"),
-        FACE("face_landmarker.task", "face_landmarker/face_landmarker/float16/latest/face_landmarker.task", "Face landmarker"),
     }
 
     private val dir get() = File(context.filesDir, "vision").apply { mkdirs() }
+    // The face reading is gone, so its model needn't take up space any more.
+    init { File(context.filesDir, "vision/face_landmarker.task").delete() }
     fun file(m: M) = File(dir, m.file)
     fun has(m: M) = file(m).length() > 100_000
 
@@ -124,7 +140,7 @@ class VisionModels @Inject constructor(@ApplicationContext private val context: 
     fun buffer(m: M) = FileChannel.open(file(m).toPath()).use { it.map(FileChannel.MapMode.READ_ONLY, 0, it.size()) }
 }
 
-enum class VisionMode(val title: String) { OBJECTS("What's this"), REPS("Rep counter"), MOOD("Mood from face") }
+enum class VisionMode(val title: String) { ADD("Point and add"), REPS("Rep counter"), OBJECTS("What's this") }
 enum class Exercise(val label: String) { SQUAT("Squats"), PUSHUP("Push-ups") }
 
 data class Box(val rect: RectF, val label: String, val score: Float)
@@ -136,8 +152,9 @@ class VisionViewModel @Inject constructor(
     private val local: LocalModels,
     private val voice: Voice,
     private val healthDao: HealthDao,
+    private val renewals: Renewals,
 ) : ViewModel() {
-    val mode = MutableStateFlow(VisionMode.OBJECTS)
+    val mode = MutableStateFlow(VisionMode.ADD)
     val exercise = MutableStateFlow(Exercise.SQUAT)
     val preparing = MutableStateFlow<Float?>(null)
     val error = MutableStateFlow<String?>(null)
@@ -146,7 +163,15 @@ class VisionViewModel @Inject constructor(
     val label = MutableStateFlow("")
     val reps = MutableStateFlow(0)
     val pose = MutableStateFlow<List<Offset>>(emptyList())
-    val mood = MutableStateFlow<Pair<Int, String>?>(null)
+    /** What Point and add has read; [steady] once two looks in a row agree, and then it stops looking. */
+    val scan = MutableStateFlow<ScanSorter.Scan?>(null)
+    val steady = MutableStateFlow(false)
+    /** Set when the person says what they're pointing at instead of leaving it to the guess. */
+    val scanAs = MutableStateFlow<ScanSorter.Kind?>(null)
+    private var scannedText = ""
+    private var scannedFrame: Bitmap? = null
+    private var lastLook = 0L
+    private val reader by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     val answer = MutableStateFlow<String?>(null)
     val asking = MutableStateFlow(false)
     val saved = MutableStateFlow<String?>(null)
@@ -154,22 +179,63 @@ class VisionViewModel @Inject constructor(
     private var detector: ObjectDetector? = null
     private var classifier: ImageClassifier? = null
     private var poser: PoseLandmarker? = null
-    private var face: FaceLandmarker? = null
     @Volatile private var last: Bitmap? = null
     @Volatile private var busy = false
     private var down = false
     private var startedAt = 0L
     val worker = Executors.newSingleThreadExecutor()
 
-    fun setMode(m: VisionMode) { mode.value = m; boxes.value = emptyList(); pose.value = emptyList(); mood.value = null; answer.value = null; prepare() }
-    fun setExercise(e: Exercise) { exercise.value = e; reps.value = 0; down = false }
+    fun setMode(m: VisionMode) {
+        if (mode.value == VisionMode.REPS && m != VisionMode.REPS) saveWorkout()
+        mode.value = m; boxes.value = emptyList(); pose.value = emptyList(); answer.value = null
+        scanAgain(); prepare()
+    }
+    fun setExercise(e: Exercise) { if (e == exercise.value) return; saveWorkout(); exercise.value = e; reps.value = 0; down = false }
+
+    fun scanAgain() { scan.value = null; steady.value = false; scannedFrame = null; scannedText = ""; saved.value = null }
+
+    fun setScanAs(k: ScanSorter.Kind?) {
+        scanAs.value = k
+        // Read what's already on screen again as the new kind, so there's no need to aim twice.
+        if (scannedText.isNotBlank() && k != null) { scan.value = ScanSorter.read(scannedText, k); steady.value = true } else scanAgain()
+    }
+
+    /** Hands the reading to the form that saves it. A warranty takes its photo along. */
+    fun handOver(s: ScanSorter.Scan) {
+        val photo = if (s.kind != ScanSorter.Kind.WARRANTY) null else scannedFrame?.let { bmp ->
+            runCatching {
+                val f = File(File(context.cacheDir, "receipts").apply { mkdirs() }, "warranty.jpg")
+                f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                android.net.Uri.fromFile(f)
+            }.getOrNull()
+        }
+        ScanHandoff.offer(ScanHandoff.Pending(s, photo))
+    }
+
+    /** A dated reminder for a medicine's expiry; the strip only prints the month, so it's good to that month's last day. */
+    fun remindExpiry(name: String, month: YearMonth) = viewModelScope.launch {
+        renewals.save(RenewalEntity(title = "$name expires", kind = "OTHER", dueDate = month.atEndOfMonth().toString(), remindDaysBefore = 15))
+        saved.value = "I'll remind you 15 days before $name expires."
+    }
+
+    private fun lookForText(bmp: Bitmap) {
+        val now = System.currentTimeMillis()
+        if (steady.value || now - lastLook < 500) return
+        lastLook = now
+        val text = Tasks.await(reader.process(InputImage.fromBitmap(bmp, 0))).text
+        val s = ScanSorter.read(text, scanAs.value)
+        if (!s.useful) return
+        val before = scan.value
+        scan.value = s; scannedText = text; scannedFrame = bmp
+        if (before != null && before.kind == s.kind && before.name == s.name && before.totalPaise == s.totalPaise && before.months == s.months) steady.value = true
+    }
 
     fun prepare() = viewModelScope.launch {
         error.value = null
         val need = when (mode.value) {
             VisionMode.OBJECTS -> listOf(VisionModels.M.DETECT, VisionModels.M.CLASSIFY)
             VisionMode.REPS -> listOf(VisionModels.M.POSE)
-            VisionMode.MOOD -> listOf(VisionModels.M.FACE)
+            VisionMode.ADD -> emptyList()
         }
         for (m in need) if (!models.has(m)) {
             preparing.value = 0f
@@ -189,9 +255,7 @@ class VisionViewModel @Inject constructor(
                     }
                     VisionMode.REPS -> if (poser == null) poser = PoseLandmarker.createFromOptions(context, PoseLandmarker.PoseLandmarkerOptions.builder()
                         .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(models.buffer(VisionModels.M.POSE)).build()).build())
-                    VisionMode.MOOD -> if (face == null) face = FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
-                        .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(models.buffer(VisionModels.M.FACE)).build())
-                        .setOutputFaceBlendshapes(true).setNumFaces(1).build())
+                    VisionMode.ADD -> Unit
                 }
             }.onFailure { error.value = "The vision model didn't load: ${it.message}" }
         }
@@ -218,17 +282,7 @@ class VisionViewModel @Inject constructor(
                     pose.value = lm.map { Offset(it.x(), it.y()) }
                     countRep(lm.map { Triple(it.x(), it.y(), it.visibility().orElse(1f)) })
                 }
-                VisionMode.MOOD -> face?.detect(img)?.faceBlendshapes()?.orElse(null)?.firstOrNull()?.let { cats ->
-                    val s = cats.associate { it.categoryName() to it.score() }
-                    val smile = ((s["mouthSmileLeft"] ?: 0f) + (s["mouthSmileRight"] ?: 0f)) / 2
-                    val frown = ((s["mouthFrownLeft"] ?: 0f) + (s["mouthFrownRight"] ?: 0f)) / 2 + ((s["browDownLeft"] ?: 0f) + (s["browDownRight"] ?: 0f)) / 4
-                    mood.value = when {
-                        smile > 0.55f -> 5 to "Big smile, looks great"
-                        smile > 0.25f -> 4 to "Looks good"
-                        frown > 0.35f -> 2 to "Looks a bit low"
-                        else -> 3 to "Looks calm"
-                    }
-                }
+                VisionMode.ADD -> lookForText(bmp)
             }
         } catch (t: Throwable) { android.util.Log.w("Vision", "frame failed", t) } finally { busy = false }
     }
@@ -250,22 +304,28 @@ class VisionViewModel @Inject constructor(
         val ang = angle(p[a], p[b], p[c])
         val (low, high) = if (exercise.value == Exercise.SQUAT) 100.0 to 160.0 else 90.0 to 155.0
         if (!down && ang < low) { down = true; if (startedAt == 0L) startedAt = System.currentTimeMillis() }
-        else if (down && ang > high) { down = false; reps.value += 1 }
+        else if (down && ang > high) { down = false; reps.value += 1; beep(reps.value) }
     }
 
-    fun saveWorkout() = viewModelScope.launch {
+    /** A short tone per rep (a longer one every tenth), so there's no need to look at the screen. */
+    private val tone by lazy { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70) }.getOrNull() }
+    private fun beep(n: Int) { tone?.startTone(ToneGenerator.TONE_PROP_BEEP, if (n % 10 == 0) 350 else 90) }
+
+    /**
+     * Puts the counted set in the workout log, with an Undo. Also called on leaving the screen or changing exercise, so a
+     * set is never lost; under three reps there is usually just someone getting into position.
+     */
+    fun saveWorkout() {
         val n = reps.value
-        if (n == 0) return@launch
-        val minutes = ((System.currentTimeMillis() - startedAt) / 60_000).coerceAtLeast(1)
-        healthDao.insertLog(HealthLogEntity(type = "WORKOUT", value = minutes.toDouble(), note = "${exercise.value.label} × $n"))
-        saved.value = "Saved ${exercise.value.label.lowercase()} × $n to Fitness."
-        reps.value = 0; startedAt = 0
-    }
-
-    fun logMood() = viewModelScope.launch {
-        val m = mood.value ?: return@launch
-        healthDao.insertLog(HealthLogEntity(type = "MOOD", value = m.first.toDouble(), note = "From face check"))
-        saved.value = "Mood ${m.first}/5 saved."
+        val name = "${exercise.value.label} × $n"
+        val minutes = if (startedAt == 0L) 1 else ((System.currentTimeMillis() - startedAt) / 60_000).coerceAtLeast(1)
+        reps.value = 0; startedAt = 0; down = false
+        if (n < 3) return
+        Undo.scope.launch {
+            val id = healthDao.insertLog(HealthLogEntity(type = "WORKOUT", value = minutes.toDouble(), note = name))
+            Undo.offer("Saved $name to your workouts") { healthDao.deleteLog(id) }
+        }
+        saved.value = "Saved $name to your workouts."
     }
 
     /** Asks an offline Gemma that can see photos about the current frame. Nothing leaves the phone. */
@@ -289,8 +349,9 @@ class VisionViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        if (mode.value == VisionMode.REPS) saveWorkout()
         worker.shutdown()
-        runCatching { detector?.close(); classifier?.close(); poser?.close(); face?.close() }
+        runCatching { detector?.close(); classifier?.close(); poser?.close(); tone?.release(); if (mode.value == VisionMode.ADD) reader.close() }
     }
 }
 
@@ -307,7 +368,9 @@ fun VisionScreen(nav: NavController, start: String?, vm: VisionViewModel = hiltV
     val reps by vm.reps.collectAsState()
     val pose by vm.pose.collectAsState()
     val exercise by vm.exercise.collectAsState()
-    val mood by vm.mood.collectAsState()
+    val scan by vm.scan.collectAsState()
+    val steady by vm.steady.collectAsState()
+    val scanAs by vm.scanAs.collectAsState()
     val answer by vm.answer.collectAsState()
     val asking by vm.asking.collectAsState()
     val saved by vm.saved.collectAsState()
@@ -317,30 +380,34 @@ fun VisionScreen(nav: NavController, start: String?, vm: VisionViewModel = hiltV
         start?.let { s -> VisionMode.entries.firstOrNull { it.name.equals(s, true) }?.let { vm.setMode(it) } } ?: vm.prepare()
         if (!granted) perm.launch(Manifest.permission.CAMERA)
     }
-    val front = mode == VisionMode.MOOD
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
             val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FIT_CENTER } }
             AndroidView({ previewView }, Modifier.fillMaxSize())
-            DisposableEffect(front) {
+            DisposableEffect(mode == VisionMode.ADD) {
                 val future = ProcessCameraProvider.getInstance(context)
                 var provider: ProcessCameraProvider? = null
                 future.addListener({
                     provider = future.get()
                     val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
-                    val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    // Small print needs more pixels than spotting a pose or an object does.
+                    val size = if (mode == VisionMode.ADD) android.util.Size(1920, 1080) else android.util.Size(640, 480)
+                    val analysis = ImageAnalysis.Builder()
+                        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
+                            ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
                     analysis.setAnalyzer(vm.worker) { proxy ->
                         val raw = proxy.toBitmap()
-                        val m = Matrix().apply { postRotate(proxy.imageInfo.rotationDegrees.toFloat()); if (front) postScale(-1f, 1f) }
+                        val m = Matrix().apply { postRotate(proxy.imageInfo.rotationDegrees.toFloat()) }
                         val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
                         proxy.close()
                         vm.frame(upright)
                     }
                     runCatching {
                         provider?.unbindAll()
-                        provider?.bindToLifecycle(owner, if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                        provider?.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                     }
                 }, ContextCompat.getMainExecutor(context))
                 onDispose { provider?.unbindAll() }
@@ -389,6 +456,7 @@ fun VisionScreen(nav: NavController, start: String?, vm: VisionViewModel = hiltV
             error?.let { Text(it, color = Color(0xFFEF5350)); GlassButton(onClick = { vm.prepare() }) { Text("Try again") } }
             saved?.let { Text(it, color = Color(0xFF66BB6A)) }
             when (mode) {
+                VisionMode.ADD -> AddPanel(nav, vm, scan, steady, scanAs)
                 VisionMode.OBJECTS -> {
                     val seen = boxes.map { it.label }.distinct()
                     Text(
@@ -407,15 +475,60 @@ fun VisionScreen(nav: NavController, start: String?, vm: VisionViewModel = hiltV
                     }
                     Text("$reps", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold)
                     Text("Stand side-on, about 2 m from the phone, so your whole body is in view.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { vm.saveWorkout() }, enabled = reps > 0) { Text("Save to Fitness") }
-                }
-                VisionMode.MOOD -> {
-                    Text(mood?.let { "${it.second} · ${it.first}/5" } ?: "Look at the front camera.", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    Text("Only a guess from your expression, worked out on the phone. Nothing is saved unless you tap below.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { vm.logMood() }, enabled = mood != null) { Text("Log this mood") }
+                    Button(onClick = { vm.saveWorkout() }, enabled = reps >= 3) { Text("Finish set") }
+                    Text("Saved to your workouts when you finish, or by itself when you leave.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
     }
 }
 
+
+private val scanDay = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+private val scanMonth = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+
+/** What was read, a way to correct the kind, and the button that opens the filled-in form. */
+@Composable
+private fun AddPanel(nav: NavController, vm: VisionViewModel, scan: ScanSorter.Scan?, steady: Boolean, scanAs: ScanSorter.Kind?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ScanSorter.Kind.entries.forEach { k ->
+            val on = (scan?.kind ?: scanAs) == k
+            GlassChip(onClick = { vm.setScanAs(if (scanAs == k) null else k) }, label = { Text(k.label, color = if (on) Color(0xFFFFD36B) else Color.White) }, shape = RoundedCornerShape(50))
+        }
+    }
+    if (scan == null) {
+        Text("Hold a bill, warranty card or medicine strip in view.", color = Color.White, style = MaterialTheme.typography.titleMedium)
+        Text("Read on the phone. Nothing is saved until you check it.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val title = when (scan.kind) {
+        ScanSorter.Kind.BILL -> listOfNotNull(scan.totalPaise?.let { money(it) }, scan.name).joinToString(" · ").ifEmpty { "No total found" }
+        ScanSorter.Kind.WARRANTY -> scan.name ?: "Product not found"
+        ScanSorter.Kind.MEDICINE -> scan.name ?: "Name not found"
+    }
+    val detail = when (scan.kind) {
+        ScanSorter.Kind.BILL -> scan.date?.format(scanDay)
+        ScanSorter.Kind.WARRANTY -> listOfNotNull(scan.months?.let { "$it months" }, scan.date?.let { "bought " + it.format(scanDay) }, scan.shop).joinToString(" · ")
+        ScanSorter.Kind.MEDICINE -> scan.expires?.let { "Expires " + it.format(scanMonth) }
+    }
+    Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
+    if (!detail.isNullOrBlank()) Text(detail, color = Color.White.copy(alpha = 0.85f))
+    if (!steady) Text("Hold still…", color = Color(0xFFFFD36B), style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = {
+            vm.handOver(scan)
+            nav.navigate(when (scan.kind) {
+                ScanSorter.Kind.BILL -> {
+                    val at = scan.date?.atTime(12, 0)?.atZone(TimeRange.zone)?.toInstant()?.toEpochMilli() ?: 0L
+                    "add?amount=${scan.totalPaise ?: 0}&at=$at&note=Scanned%20bill" + (scan.name?.let { "&merchant=" + android.net.Uri.encode(it) } ?: "")
+                }
+                ScanSorter.Kind.WARRANTY -> "warranties"
+                ScanSorter.Kind.MEDICINE -> "reminders"
+            }) { popUpTo("vision?mode={mode}") { inclusive = true } }
+        }) { Text(when (scan.kind) { ScanSorter.Kind.BILL -> "Check and add"; ScanSorter.Kind.WARRANTY -> "Check and save"; ScanSorter.Kind.MEDICINE -> "Set a reminder" }) }
+        if (steady) GlassButton(onClick = { vm.setScanAs(null) }) { Text("Scan again") }
+    }
+    val expires = scan.expires
+    if (scan.kind == ScanSorter.Kind.MEDICINE && scan.name != null && expires != null)
+        GlassButton(onClick = { vm.remindExpiry(scan.name!!, expires) }) { Text("Remind me before it expires") }
+}

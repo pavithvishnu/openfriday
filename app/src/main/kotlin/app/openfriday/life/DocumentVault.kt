@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import app.openfriday.assistant.DocFacts
 import app.openfriday.core.security.DatabaseKeyStore
-import app.openfriday.core.security.KeyWrapper
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -23,7 +22,7 @@ import javax.inject.Singleton
 
 /**
  * Photos of PAN, Aadhaar, RC, insurance and the like. Images and the text read from them stay on the phone,
- * encrypted with the Keystore, and are never backed up or sent to any AI.
+ * encrypted, and are never sent to any AI. They leave it only inside your own encrypted Drive backup.
  */
 @Singleton
 class DocumentVault @Inject constructor(
@@ -36,7 +35,10 @@ class DocumentVault @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val dir get() = File(context.noBackupFilesDir, "vault").apply { mkdirs() }
 
-    fun all(): List<Doc> = secrets.secret(INDEX)?.let { runCatching { json.decodeFromString<List<Doc>>(it) }.getOrNull() } ?: emptyList()
+    /** Goes up when a deleted document is brought back, so an open screen can reload. */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun all(): List<Doc> = secrets.readable(INDEX) { json.decodeFromString<List<Doc>>(it) } ?: emptyList()
     private fun saveIndex(l: List<Doc>) = secrets.saveSecret(INDEX, json.encodeToString(l))
 
     suspend fun add(title: String, uri: Uri): Doc = withContext(Dispatchers.IO) {
@@ -47,21 +49,24 @@ class DocumentVault @Inject constructor(
         }.getOrDefault("")
         val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
         val doc = Doc(System.currentTimeMillis(), title.ifBlank { "Document" }, text)
-        File(dir, "${doc.id}.bin").writeBytes(KeyWrapper.wrap(bytes))
+        DatabaseKeyStore.writeSafely(File(dir, "${doc.id}.bin"), secrets.encrypt(bytes))
         saveIndex(all() + doc)
         doc
     }
 
     fun image(d: Doc): Bitmap? = runCatching {
-        val b = KeyWrapper.unwrap(File(dir, "${d.id}.bin").readBytes())
+        val b = secrets.decrypt(File(dir, "${d.id}.bin").readBytes())
         BitmapFactory.decodeByteArray(b, 0, b.size)
     }.getOrNull()
 
     fun rename(d: Doc, title: String) = saveIndex(all().map { if (it.id == d.id) it.copy(title = title) else it })
 
     fun delete(d: Doc) {
-        File(dir, "${d.id}.bin").delete()
+        val f = File(dir, "${d.id}.bin")
+        val bytes = runCatching { f.readBytes() }.getOrNull()
+        f.delete()
         saveIndex(all().filter { it.id != d.id })
+        if (bytes != null) app.openfriday.ui.common.Undo.offer("Deleted ${d.title}") { DatabaseKeyStore.writeSafely(f, bytes); saveIndex(all() + d); changes.value++ }
     }
 
     fun answer(question: String): DocFacts.Answer = DocFacts.answer(question, all().map { DocFacts.Doc(it.title, it.text) })

@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.mcpStore by preferencesDataStore("mcp_servers")
+internal val Context.mcpStore by preferencesDataStore("mcp_servers")
 
 /**
  * MCP servers the person has connected (Settings → Connections). Each server's key or token is kept
@@ -87,7 +87,7 @@ class McpRepository @Inject constructor(
 
     private val key = stringPreferencesKey("servers")
     private val json = Json { ignoreUnknownKeys = true }
-    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = app.openfriday.core.Http.builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val sessions = mutableMapOf<String, Pair<String?, String>>() // server id -> (session id, protocol version)
     private val toolCache = mutableMapOf<String, Pair<Long, List<Mcp.Tool>>>()
     private val lock = Mutex()
@@ -104,6 +104,7 @@ class McpRepository @Inject constructor(
     private suspend fun update(id: String, change: (Server) -> Server) = save(servers.first().map { if (it.id == id) change(it) else it })
 
     suspend fun add(name: String, url: String, token: String?, authHeader: String): Server {
+        require(Mcp.safeAddress(url.trim())) { Mcp.UNSAFE_ADDRESS }
         val s = Server(name = name.trim().ifBlank { "MCP server" }, url = url.trim(), authHeader = authHeader.trim().ifBlank { "Authorization" })
         secrets.saveSecret(secretName(s.id), token?.trim()?.ifBlank { null })
         save(servers.first() + s)
@@ -186,7 +187,8 @@ class McpRepository @Inject constructor(
     private fun post(s: Server, body: String, session: String?, version: String?): Pair<Int, String> =
         http.newCall(request(s, body, session, version)).execute().use { it.code to it.body?.string().orEmpty() }
 
-    private fun request(s: Server, body: String, session: String?, version: String?): Request = Request.Builder().url(s.url)
+    private fun request(s: Server, body: String, session: String?, version: String?): Request = Request.Builder()
+        .url(s.url.also { check(Mcp.safeAddress(it)) { Mcp.UNSAFE_ADDRESS } })
         .header("Accept", Mcp.ACCEPT)
         .apply {
             session?.let { header(Mcp.SESSION_HEADER, it) }
@@ -245,6 +247,7 @@ class McpRepository @Inject constructor(
      * [serverId] signs an existing server in again.
      */
     suspend fun beginSignIn(name: String, url: String, serverId: String? = null): String? = withContext(Dispatchers.IO) {
+        require(Mcp.safeAddress(url.trim())) { Mcp.UNSAFE_ADDRESS }
         val target = url.trim()
         // 1. Ask without credentials: a server that needs sign-in answers 401 and may say where its metadata is.
         val probe = http.newCall(

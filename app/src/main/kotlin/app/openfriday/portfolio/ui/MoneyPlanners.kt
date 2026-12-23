@@ -135,7 +135,11 @@ class TaxPlannerViewModel @Inject constructor(
     fun add(section: TaxPlan.Section, label: String, paise: Long, txId: Long? = null) {
         store.add(TaxPlanStore.Item(System.currentTimeMillis(), fy, section.name, label.trim().ifBlank { section.label }, paise, txId)); load()
     }
-    fun delete(id: Long) { store.delete(id); load() }
+    fun delete(id: Long) {
+        val old = store.items(fy).firstOrNull { it.id == id }
+        store.delete(id); load()
+        if (old != null) app.openfriday.ui.common.Undo.offer("Removed ${old.label}") { store.add(old); load() }
+    }
     fun setSenior(self: Boolean? = null, parents: Boolean? = null) { self?.let { store.selfSenior = it }; parents?.let { store.parentsSenior = it }; load() }
     fun setSlab(p: Int) { store.slabPct = p; load() }
 }

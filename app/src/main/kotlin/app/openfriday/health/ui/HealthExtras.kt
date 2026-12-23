@@ -51,7 +51,7 @@ import androidx.compose.material3.Scaffold
 import app.openfriday.ui.common.GlossySwitch as Switch
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -82,7 +82,7 @@ import app.openfriday.R
 import app.openfriday.core.db.HealthDailyEntity
 import app.openfriday.core.db.HealthDao
 import app.openfriday.core.notify.Notifier
-import app.openfriday.core.security.KeyWrapper
+import app.openfriday.core.security.DatabaseKeyStore
 import app.openfriday.core.security.SecureStore
 import app.openfriday.health.LabReport
 import app.openfriday.health.SleepCoach
@@ -198,6 +198,7 @@ class FitnessViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: HealthDao,
     private val store: SecureStore,
+    private val keys: DatabaseKeyStore,
 ) : ViewModel() {
     data class Workout(val name: String, val start: Long, val minutes: Long, val kcal: Double?)
     val streak = MutableStateFlow(Streaks.Streak(0, 0, 0))
@@ -225,24 +226,20 @@ class FitnessViewModel @Inject constructor(
         load()
     }
 
-    fun addMeal(label: String, kcal: Int?, photo: Uri?) = viewModelScope.launch(Dispatchers.IO) {
-        val m = Meal(System.currentTimeMillis(), System.currentTimeMillis(), label.ifBlank { "Meal" }, kcal, photo != null)
-        photo?.let { uri -> decodeScaled(context, uri, 1280)?.let { bmp ->
-            val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-            File(dir, "${m.id}.bin").writeBytes(KeyWrapper.wrap(bytes))
-        } }
-        store.update(MEALS, Meal.serializer()) { it + m }
-        load()
-    }
-
     fun deleteMeal(m: Meal) = viewModelScope.launch(Dispatchers.IO) {
-        File(dir, "${m.id}.bin").delete()
+        val f = File(dir, "${m.id}.bin")
+        val bytes = runCatching { f.readBytes() }.getOrNull()
+        f.delete()
         store.update(MEALS, Meal.serializer()) { l -> l.filter { it.id != m.id } }
         load()
+        app.openfriday.ui.common.Undo.offer("Deleted ${m.label}") {
+            if (bytes != null) DatabaseKeyStore.writeSafely(f, bytes)
+            store.update(MEALS, Meal.serializer()) { it + m }; load()
+        }
     }
 
     fun photo(m: Meal): Bitmap? = if (!m.photo) null else runCatching {
-        val b = KeyWrapper.unwrap(File(dir, "${m.id}.bin").readBytes()); BitmapFactory.decodeByteArray(b, 0, b.size)
+        val b = keys.decrypt(File(dir, "${m.id}.bin").readBytes()); BitmapFactory.decodeByteArray(b, 0, b.size)
     }.getOrNull()
 
     private companion object { const val MEALS = "meal_log" }
@@ -259,20 +256,14 @@ internal fun decodeScaled(context: Context, uri: Uri, max: Int): Bitmap? {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FitnessScreen(nav: NavController, vm: FitnessViewModel = hiltViewModel()) {
-    val context = LocalContext.current
     val streak by vm.streak.collectAsState()
     val workouts by vm.workouts.collectAsState()
     val meals by vm.meals.collectAsState()
     var dialog by remember { mutableStateOf<String?>(null) }
-    var mealPhoto by remember { mutableStateOf<Uri?>(null) }
-    val photoFile = remember { File(File(context.cacheDir, "meals").apply { mkdirs() }, "meal.jpg") }
-    val photoUri = remember { FileProvider.getUriForFile(context, "app.openfriday.files", photoFile) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) { mealPhoto = photoUri; dialog = "meal" } }
-    val today = LocalDate.now()
-    val kcalToday = meals.filter { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == today }.mapNotNull { it.kcal }.sum()
+    var showMeals by remember { mutableStateOf(false) }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Workouts and meals") }, navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
+        TopAppBar(title = { Text("Workouts") }, navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -304,18 +295,13 @@ fun FitnessScreen(nav: NavController, vm: FitnessViewModel = hiltViewModel()) {
                 }
             }
             item {
-                Tile(Modifier.fillMaxWidth(), title = "Meals today", color = TileColors.Teal, art = Icons.Outlined.Restaurant) {
-                    TileValue(if (kcalToday > 0) "%,d kcal".format(kcalToday) else "${meals.count { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == today }} meals",
-                        "photos stay encrypted on this phone")
-                }
+                FilledTonalButton(onClick = { nav.navigate("vision?mode=REPS") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.CameraAlt, null); Text("  Count reps with the camera") }
             }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { camera.launch(photoUri) }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.CameraAlt, null); Text("  Snap meal") }
-                    FilledTonalButton(onClick = { mealPhoto = null; dialog = "meal" }, modifier = Modifier.weight(1f)) { Text("Log without photo") }
-                }
+            // Meal photos can't be added any more; the ones already saved stay here (and in the backup).
+            if (meals.isNotEmpty()) item {
+                app.openfriday.ui.common.PillTextButton(onClick = { showMeals = !showMeals }) { Text(if (showMeals) "Hide earlier meals" else "Earlier meals (${meals.size})") }
             }
-            items(meals.take(30), key = { it.id }) { m -> MealRow(m, vm) }
+            if (showMeals) items(meals, key = { it.id }) { m -> MealRow(m, vm) }
         }
     }
 
@@ -331,18 +317,6 @@ fun FitnessScreen(nav: NavController, vm: FitnessViewModel = hiltViewModel()) {
                 } },
                 confirmButton = { TextButton(onClick = { mins.toIntOrNull()?.let { vm.logWorkout(name, it) }; dialog = null }) { Text("Save") } },
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
-        }
-        "meal" -> {
-            var label by remember { mutableStateOf("") }
-            var kcal by remember { mutableStateOf("") }
-            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(if (mealPhoto != null) "Meal photo saved" else "Log a meal") },
-                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(label, { label = it }, label = { Text("What was it?") }, singleLine = true)
-                    OutlinedTextField(kcal, { kcal = it.filter(Char::isDigit) }, label = { Text("Calories (optional)") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                } },
-                confirmButton = { TextButton(onClick = { vm.addMeal(label, kcal.toIntOrNull(), mealPhoto); dialog = null }) { Text("Save") } },
-                dismissButton = { TextButton(onClick = { photoFile.delete(); dialog = null }) { Text("Cancel") } })
         }
     }
 }
@@ -394,7 +368,10 @@ class LabViewModel @Inject constructor(@ApplicationContext private val context: 
         found.value = null
     }
 
-    fun delete(r: LabResult) { results.value = store.update(KEY, LabResult.serializer()) { l -> l.filter { it != r } } }
+    fun delete(r: LabResult) {
+        results.value = store.update(KEY, LabResult.serializer()) { l -> l.filter { it != r } }
+        app.openfriday.ui.common.Undo.offer("Result deleted") { results.value = store.update(KEY, LabResult.serializer()) { it + r } }
+    }
 
     private companion object { const val KEY = "lab_results" }
 }

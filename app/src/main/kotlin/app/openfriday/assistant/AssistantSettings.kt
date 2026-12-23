@@ -30,7 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import app.openfriday.ui.common.PillTextButton as TextButton
-import androidx.compose.material3.TopAppBar
+import app.openfriday.ui.common.FridayTopAppBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -125,11 +125,12 @@ fun AssistantSettingsSection(onOpenHome: () -> Unit, onOpenVoice: () -> Unit, on
     val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locationOk = it }
     var editName by remember { mutableStateOf(false) }
     var editCity by remember { mutableStateOf(false) }
+    var showWake by remember { mutableStateOf(false) }
 
 app.openfriday.ui.common.Group("Assistant") {
         ListItem(
             modifier = Modifier.clickable { editName = true },
-            headlineContent = { Text("Name and wake word") },
+            headlineContent = { Text("Name") },
             supportingContent = { Text("“${prefs.name}”") },
         )
         ListItem(
@@ -167,7 +168,9 @@ app.openfriday.ui.common.Group("Assistant") {
             headlineContent = { Text("Swipe up from a corner") },
             supportingContent = { Text("Recommended, no background mic. Tap, then Digital assistant app → Openfriday.") },
         )
-        app.openfriday.ui.settings.SwitchRow("Wake word “${prefs.name}”", wakeText, prefs.wakeWord) { on ->
+        // An always-on microphone is offered only to those who ask for it.
+        if (!prefs.wakeWord && !showWake) app.openfriday.ui.common.PillTextButton(onClick = { showWake = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Advanced: wake word") }
+        else app.openfriday.ui.settings.SwitchRow("Wake word “${prefs.name}”", wakeText, prefs.wakeWord) { on ->
             if (on) perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) else vm.disableWake()
         }
         if (prefs.wakeWord) VoiceIdRow(vm.voiceId, prefs.name)
@@ -203,7 +206,7 @@ app.openfriday.ui.common.Group("Assistant") {
         )
         ListItem(
             modifier = Modifier.clickable { onOpenConnections() },
-            headlineContent = { Text("Cloud AI and MCP servers") },
+            headlineContent = { Text("Cloud AI and models") },
             supportingContent = {
                 Text(when (prefs.brain) {
                     "gemini" -> "Gemini is on"

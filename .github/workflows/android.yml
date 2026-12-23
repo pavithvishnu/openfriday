@@ -54,6 +54,9 @@ jobs:
       - name: Unit tests
         run: ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test :app:testDebugUnitTest
 
+      - name: Lint
+        run: ./gradlew :app:lintDebug
+
       - name: Build APKs
         env:
           OPENFRIDAY_VERSION_CODE: ${{ github.run_number }}
@@ -74,7 +77,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
-          path: "**/build/reports/tests/"
+          path: |
+            **/build/reports/tests/
+            **/build/reports/lint-results-*.html
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
