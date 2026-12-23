@@ -117,7 +117,7 @@ fun CardsScreen(nav: NavController, vm: CardsViewModel = hiltViewModel()) {
         TopAppBar(title = { Text("Credit cards") }, navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (loaded && rows.isEmpty()) item { EmptyState("No credit cards yet. They appear here once a card payment SMS or email is read.") }
+            if (loaded && rows.isEmpty()) item { EmptyState("No credit cards yet. They appear here once a card payment message is read.") }
             rows.firstOrNull()?.let { best ->
                 item {
                     Tile(Modifier.fillMaxWidth(), title = "Best card to use today", color = TileColors.Gold, art = Icons.Outlined.CreditCard) {

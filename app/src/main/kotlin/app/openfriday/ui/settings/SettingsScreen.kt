@@ -152,20 +152,26 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                 )
             }
             if (show("sources")) app.openfriday.ui.common.Group("Where money data comes from") {
-                ListItem(
-                    modifier = Modifier.clickable(enabled = !scanning) {
-                        smsPermission.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
-                    },
-                    headlineContent = { Text("Read past bank SMS") },
-                    supportingContent = { Text(if (s.smsScanDone) "Done. Tap to scan the last 6 months again; duplicates are skipped." else "Scan the last 6 months") },
-                )
-                ListItem(
-                    modifier = Modifier.clickable { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                    headlineContent = { Text("UPI app notifications") },
-                    supportingContent = {
-                        Text(if (vm.notificationAccessGranted()) "On: Google Pay, Amazon Pay, PhonePe, Samsung Wallet and bank apps"
-                        else "Off. Tap to allow Openfriday to read payment notifications")
-                    },
+                if (app.openfriday.core.Edition.FULL) {
+                    ListItem(
+                        modifier = Modifier.clickable(enabled = !scanning) {
+                            smsPermission.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
+                        },
+                        headlineContent = { Text("Read past bank SMS") },
+                        supportingContent = { Text(if (s.smsScanDone) "Done. Tap to scan the last 6 months again; duplicates are skipped." else "Scan the last 6 months") },
+                    )
+                    ListItem(
+                        modifier = Modifier.clickable { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                        headlineContent = { Text("UPI app notifications") },
+                        supportingContent = {
+                            Text(if (vm.notificationAccessGranted()) "On: Google Pay, Amazon Pay, PhonePe, Samsung Wallet and bank apps"
+                            else "Off. Tap to allow Openfriday to read payment notifications")
+                        },
+                    )
+                } else ListItem(
+                    modifier = Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(app.openfriday.core.Edition.INSTALL_GUIDE))) },
+                    headlineContent = { Text("Bank SMS and UPI notifications") },
+                    supportingContent = { Text("In the full edition, which is installed from a computer and keeps your data. Tap for the steps.") },
                 )
                 ListItem(
                     modifier = Modifier.clickable { if (!calendarGranted) calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) },
@@ -175,7 +181,7 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                 ListItem(
                     modifier = Modifier.clickable { nav.navigate("gmail_alerts") },
                     headlineContent = { Text("Bank email alerts (Gmail)") },
-                    supportingContent = { Text("Catches payments of ₹500 or less, which banks no longer send SMS for") },
+                    supportingContent = { Text(if (app.openfriday.core.Edition.FULL) "Catches payments of ₹500 or less, which banks no longer send SMS for" else "Logs spending from your bank's alert emails") },
                 )
                 ListItem(modifier = Modifier.clickable { nav.navigate("inbox") }, headlineContent = { Text("Smart inbox (Gmail)") },
                     supportingContent = { Text("Parcels, trips, bills and to-dos from your email") })
@@ -191,7 +197,7 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                 ListItem(modifier = Modifier.clickable { export.launch("openfriday-transactions.csv") }, headlineContent = { Text("Export transactions to CSV") })
             }
             androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
-            if (section == null) Text("Openfriday ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
+            if (section == null) Text("Openfriday ${BuildConfig.VERSION_NAME}" + if (app.openfriday.core.Edition.FULL) " (full)" else "", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -273,7 +279,7 @@ enum class SettingsSection(val key: String, val title: String, val subtitle: Str
     PRIVACY("privacy", "Privacy and security", "App lock, hide amounts, screenshots", Icons.Outlined.Lock, app.openfriday.ui.common.TileColors.Teal),
     BRIEFS("briefs", "Morning and evening briefs", "Time and what's in them", Icons.Outlined.WbSunny, app.openfriday.ui.common.TileColors.Gold),
     ALERTS("alerts", "Notifications", "Sounds, transaction and bill alerts", Icons.Outlined.Notifications, app.openfriday.ui.common.TileColors.Orange),
-    SOURCES("sources", "Money sources", "Bank SMS, UPI apps, Gmail, calendar, categories", Icons.Outlined.AccountBalance, app.openfriday.ui.common.TileColors.Blue),
+    SOURCES("sources", "Money sources", if (app.openfriday.core.Edition.FULL) "Bank SMS, UPI apps, Gmail, calendar, categories" else "Gmail, calendar, categories", Icons.Outlined.AccountBalance, app.openfriday.ui.common.TileColors.Blue),
     ASSISTANT("assistant", "Assistant", "Name, voice, wake word, AI, phone actions, connections", Icons.Outlined.AutoAwesome, app.openfriday.ui.common.TileColors.Indigo),
     DATA("data", "Backup and data", "Google Drive backup, export", Icons.Outlined.CloudUpload, app.openfriday.ui.common.TileColors.Green),
 }

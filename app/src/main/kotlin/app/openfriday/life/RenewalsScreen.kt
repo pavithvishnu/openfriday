@@ -92,6 +92,7 @@ fun RenewalsScreen(nav: NavController, vm: RenewalsViewModel = hiltViewModel()) 
                 item {
                     Text(
                         if (scanning) "Looking through your messages…"
+                        else if (!app.openfriday.core.Edition.FULL) "Friday reminds you a week before each date. Tap one to mark it renewed."
                         else "Friday reads expiry dates from insurer, PUC and service SMS, and reminds you a week before. Tap one to mark it renewed.",
                         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

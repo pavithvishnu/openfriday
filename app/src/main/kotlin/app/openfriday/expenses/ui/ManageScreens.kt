@@ -228,7 +228,7 @@ fun BillsScreen(onBack: () -> Unit, vm: BillsViewModel = hiltViewModel()) {
                     }
                 }
             }
-            if (bills.isEmpty()) item { EmptyState("No bills yet. Openfriday finds repeating payments and card due dates from SMS by itself, or add one.") }
+            if (bills.isEmpty()) item { EmptyState("No bills yet. Openfriday finds repeating payments and card due dates from bank messages by itself, or add one.") }
             fun section(title: String, list: List<app.openfriday.core.db.RecurringBillEntity>, color: androidx.compose.ui.graphics.Color? = null) {
                 if (list.isEmpty()) return
                 item(key = "h_$title") {
@@ -242,7 +242,7 @@ fun BillsScreen(onBack: () -> Unit, vm: BillsViewModel = hiltViewModel()) {
             section("Paused", paused)
             item {
                 Text(
-                    "Friday finds repeating payments by itself and reads credit card due dates from SMS, then reminds you before each one. A bill moves to its next date when its payment comes in or you mark it paid; until then it stays here as overdue.",
+                    "Friday finds repeating payments by itself and reads credit card due dates from bank messages, then reminds you before each one. A bill moves to its next date when its payment comes in or you mark it paid; until then it stays here as overdue.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(4.dp, 8.dp),
                 )
             }
@@ -366,7 +366,7 @@ fun AccountsScreen(onBack: () -> Unit, vm: AccountsViewModel = hiltViewModel()) 
     SubScaffold("Accounts", onBack) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
-                Text("Accounts and cards appear here when an SMS mentions them. Balances come from the latest bank SMS.",
+                Text("Accounts and cards appear here when a bank message mentions them. Balances come from the latest one.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (accounts.isEmpty()) item { EmptyState("No accounts found yet.") }

@@ -37,6 +37,7 @@ class PhoneControl(private val context: Context) {
      * App info first when restricted settings still block it. Returns true when it's on now.
      */
     fun enable(): Boolean {
+        if (!app.openfriday.core.Edition.FULL) return false
         prefs.edit().putBoolean("wanted", true).apply()
         if (canSwitchItself() && switchOn()) return true
         runCatching { context.startActivity(setupIntent()) }.onFailure { openSettings() }

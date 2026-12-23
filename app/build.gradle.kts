@@ -27,8 +27,23 @@ android {
         applicationId = "app.openfriday"
         minSdk = 31
         targetSdk = 36
-        versionCode = (System.getenv("OPENFRIDAY_VERSION_CODE") ?: "102").toInt()
-        versionName = "0.27.0"
+        // The code follows from the name (0.27.1 -> 2701), so every build of a version has the same number.
+        versionName = "0.27.1"
+        versionCode = versionName!!.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+    }
+
+    // Same package and key: either edition installs over the other. See core/Edition.kt.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("standard") {
+            dimension = "edition"
+            isDefault = true
+            buildConfigField("boolean", "FULL_EDITION", "false")
+        }
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "FULL_EDITION", "true")
+        }
     }
 
     signingConfigs {

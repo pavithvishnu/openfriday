@@ -153,7 +153,7 @@ fun VoiceModeScreen(vm: AssistantViewModel, name: String, onKeyboard: () -> Unit
                     RoundButton(Icons.Outlined.Keyboard, "Type instead", Color(0xFF1E2430), Color.White) { onKeyboard() }
                     RoundButton(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (muted) "Turn mic on" else "Turn mic off",
                         if (muted) Color(0xFFEF5350) else Color(0xFF1E2430), Color.White) { vm.toggleMute() }
-                    RoundButton(Icons.Outlined.TouchApp, if (agentMode) "Turn phone control off" else "Phone control: let Friday use your apps",
+                    if (app.openfriday.core.Edition.FULL) RoundButton(Icons.Outlined.TouchApp, if (agentMode) "Turn phone control off" else "Phone control: let Friday use your apps",
                         if (agentMode) Color(0xFFFF9D32) else Color(0xFF1E2430), if (agentMode) Color.Black else Color.White) { vm.toggleAgentMode() }
                     RoundButton(Icons.Outlined.Close, "End voice chat", Color.White, Color.Black) { onClose() }
                 }

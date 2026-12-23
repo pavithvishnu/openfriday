@@ -674,7 +674,7 @@ private fun RecentWidget(nav: NavController, vm: TodayViewModel) {
             Text("Latest transactions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { nav.switchTab("money") }) { Text("All") }
         }
-        if (recent.isEmpty()) EmptyState("Transactions from your bank SMS and UPI apps will appear here.")
+        if (recent.isEmpty()) EmptyState(if (app.openfriday.core.Edition.FULL) "Transactions from your bank SMS and UPI apps will appear here." else "Your transactions will appear here. Add one, or turn on bank emails in Settings.")
         recent.forEachIndexed { i, t ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             TransactionItem(t) { nav.navigate("transaction/${t.id}") }

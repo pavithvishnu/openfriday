@@ -314,7 +314,7 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
     val sideFill = (kotlin.math.abs(pos.value.x) / threshold).coerceIn(0f, 1f)
 
     fun choose(d: androidx.compose.ui.geometry.Offset): String? = when {
-        kotlin.math.abs(d.x) > threshold && kotlin.math.abs(d.x) > -d.y -> "skydive"
+        app.openfriday.core.Edition.FULL && kotlin.math.abs(d.x) > threshold && kotlin.math.abs(d.x) > -d.y -> "skydive"
         -d.y > threshold && -d.y >= kotlin.math.abs(d.x) -> "voice"
         else -> null
     }
@@ -343,14 +343,14 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
                 val stroke = 5.dp.toPx()
                 // Glow under the filled part of each track.
                 drawLine(amber.copy(alpha = 0.25f * upFill * show), c, c.copy(y = c.y - reach * upFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(amber.copy(alpha = 0.25f * sideFill * show), c, c.copy(x = c.x - reach * sideFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
+                if (app.openfriday.core.Edition.FULL) drawLine(amber.copy(alpha = 0.25f * sideFill * show), c, c.copy(x = c.x - reach * sideFill), stroke * 3, androidx.compose.ui.graphics.StrokeCap.Round)
                 val faint = amber.copy(alpha = 0.3f * show)
                 // up track
                 drawLine(faint, c, c.copy(y = c.y - reach), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
                 drawLine(amber.copy(alpha = (0.35f + 0.65f * upFill) * show), c, c.copy(y = c.y - reach * upFill), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
                 // side track (to the left: the button is at the right edge)
-                drawLine(faint, c, c.copy(x = c.x - reach), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(amber.copy(alpha = (0.35f + 0.65f * sideFill) * show), c, c.copy(x = c.x - reach * sideFill), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+                if (app.openfriday.core.Edition.FULL) drawLine(faint, c, c.copy(x = c.x - reach), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+                if (app.openfriday.core.Edition.FULL) drawLine(amber.copy(alpha = (0.35f + 0.65f * sideFill) * show), c, c.copy(x = c.x - reach * sideFill), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
                 // lock pulse around the reached target
                 listOf(upOn to androidx.compose.ui.geometry.Offset(c.x, c.y - reach), sideOn to androidx.compose.ui.geometry.Offset(c.x - reach, c.y)).forEach { (on, at) ->
                     if (on > 0.01f) drawCircle(amber.copy(alpha = 0.5f * (1f - on.coerceAtMost(1f)) + 0.25f * on), radius = (22.dp.toPx() + 10.dp.toPx() * on), center = at, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
@@ -387,7 +387,7 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
                 }
             }
             Target(Icons.Default.Mic, "Voice", upOn, 0f, -reach, upFill)
-            Target(null, "Control", sideOn, -reach, 0f, sideFill)
+            if (app.openfriday.core.Edition.FULL) Target(null, "Control", sideOn, -reach, 0f, sideFill)
         }
         Surface(
             shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, shadowElevation = 8.dp,
@@ -449,10 +449,10 @@ fun AssistantButton(onOpen: (voice: Boolean) -> Unit, modifier: Modifier = Modif
                     }
                 }
                 .semantics {
-                    contentDescription = "Assistant. Tap to type, drag up to talk, drag sideways for phone control"
-                    customActions = listOf(
+                    contentDescription = "Assistant. Tap to type, drag up to talk" + if (app.openfriday.core.Edition.FULL) ", drag sideways for phone control" else ""
+                    customActions = listOfNotNull(
                         androidx.compose.ui.semantics.CustomAccessibilityAction("Voice mode") { onOpen(true); true },
-                        androidx.compose.ui.semantics.CustomAccessibilityAction("Phone control") { context.startActivity(PhoneControlSurfaces.startIntent(context)); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Phone control") { context.startActivity(PhoneControlSurfaces.startIntent(context)); true }.takeIf { app.openfriday.core.Edition.FULL },
                     )
                     onClick { onOpen(false); true }
                 },
@@ -724,13 +724,13 @@ fun AssistantSheet(startVoice: Boolean, onNavigate: (String) -> Unit, onDismiss:
             val hints = androidx.compose.runtime.remember { context.getSharedPreferences("hints", android.content.Context.MODE_PRIVATE) }
             var gestureHint by androidx.compose.runtime.remember { mutableStateOf(!hints.getBoolean("friday_gestures", false)) }
             if (gestureHint) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                Text("Tip: drag the Friday button up to talk, or sideways to let Friday use the phone.", Modifier.weight(1f),
+                Text(if (app.openfriday.core.Edition.FULL) "Tip: drag the Friday button up to talk, or sideways to let Friday use the phone." else "Tip: drag the Friday button up to talk.", Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 app.openfriday.ui.common.PillTextButton(onClick = { hints.edit().putBoolean("friday_gestures", true).apply(); gestureHint = false }) { Text("Got it") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                 app.openfriday.ui.common.GlassChip(onClick = { startListening() }, label = { Text("Voice") }, leadingIcon = { Icon(Icons.Filled.Mic, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
-                app.openfriday.ui.common.GlassChip(onClick = { onDismiss(); context.startActivity(PhoneControlSurfaces.startIntent(context)) },
+                if (app.openfriday.core.Edition.FULL) app.openfriday.ui.common.GlassChip(onClick = { onDismiss(); context.startActivity(PhoneControlSurfaces.startIntent(context)) },
                     label = { Text("Control phone") }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.TouchApp, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
             }
 

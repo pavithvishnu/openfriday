@@ -106,18 +106,19 @@ object Tools {
     fun of(route: String) = all.firstOrNull { it.route == route }
 
     /** Settings that people look for by name: label, what it covers, route. */
-    val settings = listOf(
+    val settings = listOfNotNull(
         Triple("App lock", "fingerprint pin security", "settings?section=privacy"),
         Triple("Hide amounts", "privacy public", "settings?section=privacy"),
         Triple("What was sent to cloud AI", "privacy log cloud", "sent_log"),
         Triple("Theme and your name", "dark light wallpaper look", "settings?section=look"),
         Triple("Morning and evening messages", "brief wrap-up time", "settings?section=briefs"),
         Triple("Notification sounds", "tone alert", "notification_sounds"),
-        Triple("Bank SMS and UPI notifications", "scan money sources", "settings?section=sources"),
+        if (app.openfriday.core.Edition.FULL) Triple("Bank SMS and UPI notifications", "scan money sources", "settings?section=sources")
+        else Triple("Money sources", "bank gmail calendar categories", "settings?section=sources"),
         Triple("Bank email alerts (Gmail)", "small payments", "gmail_alerts"),
         Triple("Friday's name, voice and wake word", "assistant hey speak", "settings?section=assistant"),
         Triple("AI models and keys", "gemini claude nano offline", "connections"),
-        Triple("Phone control log", "agent history", "agent_log"),
+        Triple("Phone control log", "agent history", "agent_log").takeIf { app.openfriday.core.Edition.FULL },
         Triple("Export to CSV", "data download excel", "settings?section=data"),
     )
 

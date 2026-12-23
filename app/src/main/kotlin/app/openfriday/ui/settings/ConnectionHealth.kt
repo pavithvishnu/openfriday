@@ -197,9 +197,9 @@ class ConnectionHealthViewModel @Inject constructor(
         val chatsRow = if (!chats.enabled) Row("Chat memory", Level.OFF, "Off", "settings?section=assistant")
             else Row("Chat memory", Level.OK, "${chats.count()} messages kept on this phone", "settings?section=assistant")
         sections.value = listOf(
-            Section("Money and data", listOf(smsRow, gm, smallRow, queue, unparsedRow, priceRow)),
+            Section("Money and data", listOfNotNull(smsRow.takeIf { app.openfriday.core.Edition.FULL }, gm, smallRow, queue, unparsedRow, priceRow)),
             Section("Home, health and watch", listOf(st, hcRow, watch)),
-            Section("Assistant", listOf(nanoRow) + cloud + listOf(offlineRow, agentRow, wake)),
+            Section("Assistant", listOf(nanoRow) + cloud + listOfNotNull(offlineRow, agentRow.takeIf { app.openfriday.core.Edition.FULL }, wake)),
             Section("Your data", listOf(backup, eventsRow, chatsRow)),
         )
     }

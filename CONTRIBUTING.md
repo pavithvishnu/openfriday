@@ -21,7 +21,7 @@ change.
 3. Run the unit tests:
 
    ```
-   ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test :app:testDebugUnitTest
+   ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test :app:testFullDebugUnitTest
    ```
 
 4. Build debug APKs with `./gradlew :app:assembleDebug :wear:assembleDebug` and install with `adb install -r`.
@@ -30,6 +30,8 @@ change.
 ## Making changes
 
 - Put logic that does not need Android in the `core/*` modules and cover it with unit tests there.
+- Anything that needs SMS, notification access or Accessibility belongs to the full edition: declare it in
+  `app/src/full/AndroidManifest.xml` and hide its screens with `Edition.FULL`.
 - Follow the existing Kotlin style (`kotlin.code.style=official`) and keep functions small and readable.
 - New bank or biller formats: add the (anonymised) message to a test in `core/parsing/src/test/` first, then change
   the parser.

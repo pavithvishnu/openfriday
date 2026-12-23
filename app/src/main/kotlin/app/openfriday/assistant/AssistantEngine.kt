@@ -626,7 +626,7 @@ class AssistantEngine @Inject constructor(
         is Intent.ListFacts -> memory.all().let { l ->
             Reply(if (l.isEmpty()) "Nothing yet. Say \"remember that\" and then what to keep." else "I remember: " + l.take(8).joinToString("; ") { it.text } + ".", route = "settings?section=assistant")
         }
-        is Intent.Notifications -> Reply(hub.summary(intent.importantOnly))
+        is Intent.Notifications -> Reply(if (app.openfriday.core.Edition.FULL) hub.summary(intent.importantOnly) else needsFull("Reading your notifications"))
         is Intent.ReplyTo -> replyTo(intent)
         is Intent.SendDraft -> hub.pending?.let { sendDraft(it) } ?: Reply("There's no reply waiting to send.")
         is Intent.CancelDraft -> { hub.pending = null; Reply("Okay, not sent.") }
@@ -637,7 +637,8 @@ class AssistantEngine @Inject constructor(
         }
         is Intent.Driving -> {
             hub.driving.value = intent.on
-            Reply(if (intent.on) "Driving mode on. I'll read new messages aloud and keep answers short. Say \"reply to\" and a name to answer, and I'll check with you before sending."
+            Reply(if (intent.on && !app.openfriday.core.Edition.FULL) "Driving mode on. I'll keep answers short. " + needsFull("Reading new messages aloud")
+                else if (intent.on) "Driving mode on. I'll read new messages aloud and keep answers short. Say \"reply to\" and a name to answer, and I'll check with you before sending."
                 else "Driving mode off.")
         }
         is Intent.LifeReview -> smarts.weekReview().let { l -> Reply(l.take(5).joinToString(". ") { "${it.label}: ${it.value}" } + ".", route = "life_review") }
@@ -746,6 +747,7 @@ class AssistantEngine @Inject constructor(
 
     /** Drafts a reply to the latest message from someone. Nothing is sent until the person says yes. */
     private suspend fun replyTo(i: Intent.ReplyTo): Reply {
+        if (!app.openfriday.core.Edition.FULL) return Reply(needsFull("Replying to messages"))
         val note = hub.replyTarget(i.who)
             ?: return Reply("I don't see a recent message from ${i.who.replaceFirstChar(Char::uppercase)} that I can reply to. Notification access must be on, and the message still in your notifications.")
         val text = i.message?.replaceFirstChar(Char::uppercase) ?: onDevice.generate(
@@ -1122,8 +1124,11 @@ class AssistantEngine @Inject constructor(
         return null
     }
 
+    private fun needsFull(what: String) = "$what needs the full edition of Openfriday, which is installed from a computer. Your data stays when you switch. The steps are on Openfriday's GitHub page."
+
     private fun agentSetupReply() = Reply(
-        if (agent.restricted()) "Android still blocks Accessibility for Openfriday. On the App info page I'm opening, tap ⋮ at the top right, then Allow restricted settings, and ask me again."
+        if (!app.openfriday.core.Edition.FULL) needsFull("Controlling other apps")
+        else if (agent.restricted()) "Android still blocks Accessibility for Openfriday. On the App info page I'm opening, tap ⋮ at the top right, then Allow restricted settings, and ask me again."
         else "Turn on the switch on the page I'm opening, then come back and ask again. I only read the screen while a task runs, and I stop for your OK before paying or sending anything.",
     )
 
