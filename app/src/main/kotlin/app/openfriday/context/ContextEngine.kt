@@ -48,7 +48,7 @@ class DueList @Inject constructor(private val bills: RecurringBillDao, private v
         val out = mutableListOf<DueItem>()
         bills.all().filter { it.active }.forEach { b ->
             val d = Instant.ofEpochMilli(b.nextDue).atZone(TimeRange.zone).toLocalDate()
-            if (d <= end) out += DueItem(b.name, b.amountPaise, d, if (b.kind == "CARD_DUE") "Card" else if (b.kind == "SUBSCRIPTION") "Subscription" else "Bill")
+            if (d <= end) out += DueItem(app.openfriday.parsing.MerchantNormalizer.tidy(b.name), b.amountPaise, d, if (b.kind == "CARD_DUE") "Card" else if (b.kind == "SUBSCRIPTION") "Subscription" else "Bill")
         }
         val holdings = portfolio.allHoldings().associateBy { it.id }
         val purchases = portfolio.allTxns().filter { it.type == "SIP" || it.type == "BUY" }.map { SipTracker.Purchase(it.holdingId, LocalDate.parse(it.date), it.amountPaise) }

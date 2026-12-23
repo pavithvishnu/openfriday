@@ -122,7 +122,7 @@ class LifeRecall @Inject constructor(
         suspend fun part(f: suspend () -> List<LifeNode>) { runCatching { f() }.getOrNull()?.let(out::addAll) }
         part {
             transactions.rows(a, b).filter { it.direction == "DEBIT" && !it.isTransfer }.map { t ->
-                val title = t.merchantName ?: t.note ?: t.categoryName ?: "Payment"
+                val title = t.merchantName?.let { app.openfriday.parsing.MerchantNormalizer.tidy(it) }?.ifBlank { null } ?: t.note ?: t.categoryName ?: "Payment"
                 val tags = t.tags.orEmpty().split(' ', ',').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }
                 LifeNode("tx${t.id}", NodeKind.EXPENSE, title, day(t.occurredAt), amountPaise = t.amountPaise,
                     text = listOfNotNull(t.merchantName, t.note, t.categoryName).joinToString(" "), tag = tags.firstOrNull { LifeGraph.tagPlace(it) != null } ?: tags.firstOrNull())
