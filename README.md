@@ -1,13 +1,33 @@
 # Openfriday
 
-Openfriday is a private, on-device personal assistant for Android phones and Wear OS watches, built for India
-(INR, UPI, Indian bank SMS). It tracks spending, investments and health, controls a smart home, and answers by voice
-with an offline model first. It is meant to be built and sideloaded by the person who uses it, not installed from the
-Play Store.
+A private personal assistant that runs on your Android phone. Built for India: it reads bank SMS and UPI alerts to track
+spending, follows your investments, health and smart home, and answers by voice with on-device models first.
 
-> **Status:** a personal project that grew up in public. It is developed and tested on one Samsung Galaxy phone and
-> Galaxy Watch. Expect rough edges on other devices, and read the [privacy notes](#privacy) before you point it at
-> your own SMS inbox.
+No Openfriday account, no ads, no Openfriday server. Your data stays in an encrypted database on the phone.
+
+<p>
+  <img src="docs/images/today.png" width="19%" alt="Today: spending this month, bills due and reminders">
+  <img src="docs/images/friday.png" width="19%" alt="Chat: Friday answers questions about spending, budget and sleep">
+  <img src="docs/images/money.png" width="19%" alt="Money: monthly spending, budgets and insights">
+  <img src="docs/images/health.png" width="19%" alt="Health: readiness, steps, sleep, water and heart rate">
+  <img src="docs/images/home.png" width="19%" alt="Home: lights, air conditioner and scenes by room">
+</p>
+
+<sub>App screens with made-up data.</sub>
+
+**[Download](https://github.com/pavithvishnu/openfriday/releases)** · [Install](#installing-on-the-phone) ·
+[Privacy](#privacy) · [Build it yourself](#building) · [Add your bank](#adding-a-bank-sms-format)
+
+## Will it work for me?
+
+- **Phone:** Android 12 or newer, 64-bit ARM. It is developed and tested on one Samsung Galaxy phone and Galaxy Watch, so
+  expect rough edges elsewhere. Gemini Nano works only on phones that support it; built-in commands work without it.
+- **Installing:** you need a computer and ADB, because Play Protect in India blocks apps that read SMS when they are
+  installed from a browser or file manager. It is not on the Play Store.
+- **Banks:** HDFC, ICICI, Canara and SBI Card messages are recognised by name, and a generic reader tries the rest. If yours
+  is missed, [send an anonymised sample](https://github.com/pavithvishnu/openfriday/issues/new?template=sms_format.yml).
+- **Permissions:** it asks for sensitive ones such as SMS, notifications and, for phone control, Accessibility. Every
+  setup step after the app lock can be skipped, and the code is here to check.
 
 ## Features
 
@@ -107,8 +127,9 @@ when they are installed from a browser, chat app or file manager; ADB installs a
 
 1. Phone: Settings > About phone > Software information, tap Build number 7 times, then turn on USB debugging in
    Developer options. On Samsung, Auto Blocker must be off (Settings > Security and privacy > Auto Blocker).
-2. Computer: install Android platform-tools, connect the phone, accept the prompt, then run
-   `adb install -r openfriday.apk` (`-r` keeps your data on updates).
+2. Computer: download the phone APK from [Releases](https://github.com/pavithvishnu/openfriday/releases) and install
+   Android platform-tools. Connect the phone, accept the prompt, then run
+   `adb install -r <downloaded file>.apk` (`-r` keeps your data on updates).
 3. Open Openfriday and follow the setup steps. Every step after the app lock can be skipped.
 
 ## Google Drive backup setup (optional, one time)
