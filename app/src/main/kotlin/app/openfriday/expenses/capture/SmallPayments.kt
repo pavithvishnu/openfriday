@@ -25,6 +25,8 @@ class SmallPayments @Inject constructor(
 
     /** One message, at most every 30 days. */
     suspend fun warnIfNeeded() {
+        // Without SMS and notification access, only Gmail can go quiet.
+        if (!app.openfriday.core.Edition.FULL && !gmail.state.value.enabled) return
         val r = check()
         val (title, text) = when (r.state) {
             CaptureCheck.State.QUIET -> "Small payments have gone quiet" to

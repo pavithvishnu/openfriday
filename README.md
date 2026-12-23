@@ -22,14 +22,22 @@ No Openfriday account, no ads, no Openfriday server. Your data stays in an encry
 
 - **Phone:** Android 12 or newer, 64-bit ARM. It is developed and tested on one Samsung Galaxy phone and Galaxy Watch, so
   expect rough edges elsewhere. Gemini Nano works only on phones that support it; built-in commands work without it.
-- **Installing:** you need a computer and ADB, because Play Protect in India blocks apps that read SMS when they are
-  installed from a browser or file manager. It is not on the Play Store.
+- **Installing:** two editions, because Play Protect in India and some other countries blocks downloaded apps that can
+  read SMS or notifications or control the screen. The **standard edition** leaves those out so you can install it
+  straight from the phone. The **full edition** has everything and needs a computer and ADB. See
+  [Installing](#installing-on-the-phone). It is not on the Play Store.
 - **Banks:** HDFC, ICICI, Canara and SBI Card messages are recognised by name, and a generic reader tries the rest. If yours
   is missed, [send an anonymised sample](https://github.com/pavithvishnu/openfriday/issues/new?template=sms_format.yml).
-- **Permissions:** it asks for sensitive ones such as SMS, notifications and, for phone control, Accessibility. Every
-  setup step after the app lock can be skipped, and the code is here to check.
+- **Permissions:** the full edition asks for sensitive ones such as SMS, notification access and, for phone control,
+  Accessibility. The standard edition does not contain them. Every setup step after the app lock can be skipped, and the
+  code is here to check.
 
 ## Features
+
+SMS reading, UPI app notifications, reading and answering your notifications, and phone control are in the full edition
+only. In the standard edition, spending comes from receipts and from what you type or say. Reading bank alert emails also
+works, but Gmail access has to be set up for the signing key first (see
+[Google setup](#google-drive-backup-setup-optional-one-time)), so for most people that means a copy they built themselves.
 
 - **Expenses**: reads debit and credit SMS (HDFC, ICICI, Canara, SBI Card, plus a generic fallback), UPI app
   notifications (Google Pay, Amazon Pay, PhonePe, Samsung Wallet) and bank alert emails. Merges duplicates, learns
@@ -88,13 +96,17 @@ Requirements: JDK 17 or newer and the Android SDK (platform 36). No API keys or 
 
 ```
 ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test \
-          :app:testDebugUnitTest                      # unit tests
-./gradlew :app:lintDebug                              # Android lint
+          :app:testFullDebugUnitTest                  # unit tests
+./gradlew :app:lintStandardDebug :app:lintFullDebug   # Android lint
 ./gradlew :app:assembleDebug :wear:assembleDebug      # debug APKs
 ./gradlew :app:assembleRelease :wear:assembleRelease  # release APKs (see Signing)
 ```
 
-Release builds include only the `arm64-v8a` native libraries.
+Each phone build makes both editions, `standard` and `full`. What only the full edition declares is in
+`app/src/full/AndroidManifest.xml`. Release builds include only the `arm64-v8a` native libraries.
+
+The version code follows from `versionName` (0.27.1 becomes 2701), so raise `versionName` for every release and push a
+tag with the same number (`v0.27.1`).
 
 ### Signing
 
@@ -115,22 +127,37 @@ it). Never commit a keystore or its passwords.
 
 ### Continuous integration
 
-`.github/workflows/android.yml` runs the tests and lint and builds both APKs on every push and pull request, including pull
+`.github/workflows/android.yml` runs the tests and lint and builds the phone and watch APKs on every push and pull request, including pull
 requests from forks, with no secrets. On the main repository, if the `OPENFRIDAY_KEYSTORE_BASE64`,
 `OPENFRIDAY_KEYSTORE_PASSWORD`, `OPENFRIDAY_KEY_ALIAS` and `OPENFRIDAY_KEY_PASSWORD` secrets are set, pushes to
 `main` and `v*` tags are signed with that key and tags publish a GitHub release.
 
 ## Installing on the phone
 
-Install with ADB from a computer. In India, Google Play Protect blocks apps that ask for SMS or notification access
-when they are installed from a browser, chat app or file manager; ADB installs are not covered by that block.
+Both editions are on the [Releases](https://github.com/pavithvishnu/openfriday/releases) page. They share the package name
+and signing key, so you can install one over the other and keep your data.
+
+### Standard edition
+
+1. On the phone, download `openfriday-<version>.apk` and open it.
+2. Allow your browser to install apps if Android asks. On Samsung, Auto Blocker must be off (Settings > Security and
+   privacy > Auto Blocker).
+3. Open Openfriday and follow the setup steps.
+
+If Play Protect still blocks it, please [open an issue](https://github.com/pavithvishnu/openfriday/issues) with your phone
+model, and use ADB as described below.
+
+### Full edition
+
+Adds bank SMS reading, UPI app notifications, notification summaries and replies, and phone control. In India and some other
+countries, Play Protect blocks it when it is installed from a browser, chat app or file manager. ADB installs are not
+covered by that block.
 
 1. Phone: Settings > About phone > Software information, tap Build number 7 times, then turn on USB debugging in
-   Developer options. On Samsung, Auto Blocker must be off (Settings > Security and privacy > Auto Blocker).
-2. Computer: download the phone APK from [Releases](https://github.com/pavithvishnu/openfriday/releases) and install
-   Android platform-tools. Connect the phone, accept the prompt, then run
-   `adb install -r <downloaded file>.apk` (`-r` keeps your data on updates).
-3. Open Openfriday and follow the setup steps. Every step after the app lock can be skipped.
+   Developer options. On Samsung, Auto Blocker must be off.
+2. Computer: download `openfriday-full-<version>.apk` and install Android platform-tools. Connect the phone, accept the
+   prompt, then run `adb install -r openfriday-full-<version>.apk` (`-r` keeps your data).
+3. Open Openfriday. If you came from the standard edition, turn on the new sources in Settings > Money sources.
 
 ## Google Drive backup setup (optional, one time)
 
@@ -195,7 +222,7 @@ quick settings "Run scene" tile. Unlocking a lock always asks for a confirmation
 
 ## Assistant
 
-Tap the Friday button to type, drag it up to talk, or drag it sideways for phone control. The "Ask Openfriday" quick
+Tap the Friday button to type, drag it up to talk, or, in the full edition, drag it sideways for phone control. The "Ask Openfriday" quick
 settings tile also starts listening.
 Common commands ("add 200 auto", "budget left", "spent on food this month", "net worth", "how did I sleep",
 "turn off all lights", "set the AC to 24", "run Home") are understood by built-in rules. Anything else goes to

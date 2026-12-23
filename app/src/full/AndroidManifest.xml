@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What only the full edition declares. Play Protect blocks downloaded apps with these in some countries, so keep them out of src/main. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- Only granted by hand over adb (pm grant): lets Friday switch phone control on itself and back on after updates. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+
+    <application>
+        <!-- Declared in src/main too. Lint only looks for the service types in this file when it checks the full edition. -->
+        <service android:name=".home.camera.CameraMotionService" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".assistant.WakeWordService" android:foregroundServiceType="microphone" />
+
+        <receiver
+            android:name=".expenses.capture.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".expenses.capture.PaymentNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".assistant.FridayAgentService"
+            android:exported="false"
+            android:label="Openfriday: Friday uses apps for you"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/friday_agent" />
+        </service>
+        <receiver android:name=".assistant.PackageReplacedReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <service
+            android:name=".assistant.PhoneControlTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_friday"
+            android:label="@string/tile_phone_control"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <activity
+            android:name=".assistant.PhoneControlStartActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="app.openfriday.phonecontrol"
+            android:theme="@style/Theme.Openfriday.Assist" />
+        <receiver
+            android:name=".assistant.PhoneControlWidget"
+            android:exported="true"
+            android:label="@string/widget_phone_control">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/phone_control_widget_info" />
+        </receiver>
+    </application>
+</manifest>

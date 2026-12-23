@@ -103,7 +103,7 @@ fun GmailAlertsScreen(onBack: () -> Unit, vm: GmailAlertsViewModel = hiltViewMod
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "From January 2027 banks stop sending SMS for payments of ₹500 or less, but they still email them. " +
+                (if (app.openfriday.core.Edition.FULL) "From January 2027 banks stop sending SMS for payments of ₹500 or less, but they still email them. " else "") +
                     "Openfriday can check Gmail every hour for alert emails from HDFC, ICICI and Canara Bank and add those payments.",
                 style = MaterialTheme.typography.bodyMedium,
             )

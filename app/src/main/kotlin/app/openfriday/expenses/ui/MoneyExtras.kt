@@ -221,7 +221,7 @@ fun DueScreen(nav: NavController, vm: DueViewModel = hiltViewModel()) {
                     if (overdue.isNotEmpty()) Text("${overdue.size} overdue", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (items.isEmpty()) item { EmptyState("Nothing due. Bills come from your payments, SIPs from imported fund statements, EMIs from Invest › Loans, renewals from SMS.") }
+            if (items.isEmpty()) item { EmptyState("Nothing due. Bills come from your payments, SIPs from imported fund statements, EMIs from Invest › Loans, renewals from messages or added by hand.") }
             fun section(title: String, list: List<DueItem>, late: Boolean = false, past: Boolean = false) {
                 if (list.isEmpty()) return
                 item(key = "h_$title") {

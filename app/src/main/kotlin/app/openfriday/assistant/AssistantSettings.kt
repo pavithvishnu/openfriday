@@ -221,7 +221,7 @@ app.openfriday.ui.common.Group("Assistant") {
 
     app.openfriday.ui.common.Group("Abilities") {
         PhoneActionsRow(prefs.name)
-        SmartsSettings(onOpenConnections, part = "control")
+        if (app.openfriday.core.Edition.FULL) SmartsSettings(onOpenConnections, part = "control")
         app.openfriday.ui.settings.SwitchRow(
             "Use my location",
             if (locationOk) "For local weather and news. Only the city is used." else "Off. ${prefs.name} uses your home city.",

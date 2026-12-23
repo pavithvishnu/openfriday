@@ -56,20 +56,36 @@ jobs:
           fi
 
       - name: Unit tests
-        run: ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test :app:testDebugUnitTest
+        run: ./gradlew :core:parsing:test :core:finance:test :core:health:test :core:home:test :core:assistant:test :app:testFullDebugUnitTest
 
       - name: Lint
-        run: ./gradlew :app:lintDebug
+        run: ./gradlew :app:lintStandardDebug :app:lintFullDebug
 
       - name: Build APKs
-        env:
-          OPENFRIDAY_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew :app:assembleRelease :wear:assembleRelease
 
       - name: Rename APKs
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "openfriday-${{ github.run_number }}.apk"
-          cp wear/build/outputs/apk/release/wear-release.apk "openfriday-watch-${{ github.run_number }}.apk"
+          name_of() { jq -r '.elements[0].versionName' "$1/output-metadata.json"; }
+          phone=$(name_of app/build/outputs/apk/standard/release)
+          watch=$(name_of wear/build/outputs/apk/release)
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$phone" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match versionName $phone in app/build.gradle.kts."
+            exit 1
+          fi
+          cp app/build/outputs/apk/standard/release/app-standard-release.apk "openfriday-$phone.apk"
+          cp app/build/outputs/apk/full/release/app-full-release.apk "openfriday-full-$phone.apk"
+          cp wear/build/outputs/apk/release/wear-release.apk "openfriday-watch-$watch.apk"
+
+      # Play Protect blocks downloaded apps that declare any of these, so the standard edition must never gain one.
+      - name: Check the standard edition's permissions
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump xmltree --file AndroidManifest.xml openfriday-[0-9]*.apk > manifest.txt
+          if grep -E 'READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE' manifest.txt; then
+            echo "::error::The standard edition declares something Play Protect blocks. Move it to app/src/full."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

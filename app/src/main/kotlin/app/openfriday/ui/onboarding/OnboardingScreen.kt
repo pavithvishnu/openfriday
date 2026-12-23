@@ -99,7 +99,7 @@ fun OnboardingScreen(onDone: (route: String?) -> Unit, onOpenBackup: () -> Unit,
         Step("App lock", "Ask for fingerprint, face or PIN when opening Openfriday.", done = s.appLockEnabled) {
             Switch(s.appLockEnabled, vm::setAppLock)
         }
-        Step(
+        if (app.openfriday.core.Edition.FULL) Step(
             "Bank SMS",
             "Openfriday reads debit and credit SMS from HDFC, ICICI, Canara and other banks to log spending for you. " +
                 "Messages are read on the phone only. OTPs and personal messages are ignored.",
@@ -109,14 +109,15 @@ fun OnboardingScreen(onDone: (route: String?) -> Unit, onOpenBackup: () -> Unit,
             else if (!s.smsScanDone) Button(onClick = { vm.scanSms() }, enabled = !scanning) { Text("Scan 6 months") }
         }
         status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-        Step(
+        if (app.openfriday.core.Edition.FULL) Step(
             "UPI app notifications",
             "Catches Google Pay, Amazon Pay, PhonePe and Samsung Wallet payments, including ones with no bank SMS. Find Openfriday in the list and turn it on.",
             done = listenerOn,
         ) {
             if (!listenerOn) Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open") }
         }
-        Step("Bank emails", "Banks have stopped sending SMS for many small payments. Reading their emails in Gmail, on this phone, catches those.", done = false) {
+        Step("Bank emails", if (app.openfriday.core.Edition.FULL) "Banks have stopped sending SMS for many small payments. Reading their emails in Gmail, on this phone, catches those."
+            else "Openfriday can read your bank's alert emails in Gmail, on this phone, and log spending for you. You can also add expenses by hand or by voice.", done = false) {
             OutlinedButton(onClick = onOpenGmail) { Text("Set up") }
         }
         Step("Alerts", "Budget alerts, bill reminders and the morning brief.", done = notifGranted) {
