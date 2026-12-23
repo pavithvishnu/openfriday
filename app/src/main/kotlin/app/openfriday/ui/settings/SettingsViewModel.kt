@@ -33,6 +33,7 @@ class SettingsViewModel @Inject constructor(
     private val lock: AppLockManager,
     private val scanner: SmsInboxScanner,
     private val db: AppDatabase,
+    private val ingestor: app.openfriday.expenses.capture.TransactionIngestor,
 ) : ViewModel() {
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val status = MutableStateFlow<String?>(null)
@@ -42,6 +43,12 @@ class SettingsViewModel @Inject constructor(
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
     fun setUserName(v: String) = viewModelScope.launch { repo.setUserName(v) }
+    /** Saves the names and files past payments to and from them as transfers. */
+    fun setBankNames(v: String) = viewModelScope.launch {
+        repo.setBankNames(v)
+        val n = runCatching { ingestor.findPastTransfers() }.getOrDefault(0)
+        if (n > 0) status.value = if (n == 1) "1 past payment is now a transfer." else "$n past payments are now transfers."
+    }
     fun setThemeMode(v: app.openfriday.core.settings.ThemeMode) = viewModelScope.launch { repo.setThemeMode(v) }
     fun setDynamicColour(v: Boolean) = viewModelScope.launch { repo.setDynamicColour(v) }
     fun setAppLock(v: Boolean) = viewModelScope.launch { repo.setAppLock(v); if (!v) lock.unlock() }

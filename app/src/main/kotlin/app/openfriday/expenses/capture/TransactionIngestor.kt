@@ -16,12 +16,14 @@ import app.openfriday.expenses.widget.TodayWidget
 import app.openfriday.parsing.CaptureSource
 import app.openfriday.parsing.CardStatement
 import app.openfriday.parsing.Categorizer
+import app.openfriday.parsing.DefaultCategory
 import app.openfriday.parsing.Direction
 import app.openfriday.parsing.DuplicateMatcher
 import app.openfriday.parsing.InstrumentType
 import app.openfriday.parsing.Money
 import app.openfriday.parsing.NotificationParser
 import app.openfriday.parsing.ParsedTransaction
+import app.openfriday.parsing.SelfTransfers
 import app.openfriday.parsing.SmsParseResult
 import app.openfriday.parsing.SmsParser
 import app.openfriday.parsing.SpendRules
@@ -172,6 +174,8 @@ class TransactionIngestor @Inject constructor(
             db.accounts().update(account.copy(balancePaise = p.balancePaise, balanceAt = p.occurredAt, updatedAt = System.currentTimeMillis()))
         }
 
+        val saysTransfer = p.selfTransferHint || namesOtherOwnAccount(p, account)
+
         if (existing != null) {
             // Same payment seen twice (SMS + app notification). Keep the bank's details and fill any gaps.
             val merchant = if (existing.merchantId == null) repo.merchantFor(p.counterparty, p.upiId) else null
@@ -187,11 +191,12 @@ class TransactionIngestor @Inject constructor(
                     updatedAt = System.currentTimeMillis(),
                 ),
             )
+            markTransfers(existing.id, p.amountPaise, p.occurredAt, saysTransfer)
             return Outcome.Merged(existing.id)
         }
 
         val merchant = repo.merchantFor(p.counterparty, p.upiId)
-        val decision = Categorizer(repo.learnedRules()).categorize(p.counterparty, p.upiId, p.direction, p.selfTransferHint)
+        val decision = Categorizer(repo.learnedRules()).categorize(p.counterparty, p.upiId, p.direction, saysTransfer)
         val category = db.categories().byName(decision.categoryName)
         val id = db.transactions().insert(
             TransactionEntity(
@@ -210,7 +215,74 @@ class TransactionIngestor @Inject constructor(
                 note = if (p.autopay) "Autopay" else null,
             ),
         )
+        markTransfers(id, p.amountPaise, p.occurredAt, saysTransfer)
         return Outcome.Added(id)
+    }
+
+    /** "Sent from A/c XX1234 to A/c XX5678", where both are the user's. */
+    private suspend fun namesOtherOwnAccount(p: ParsedTransaction, account: AccountEntity?): Boolean {
+        val other = p.otherLast4 ?: return false
+        return account != null && db.accounts().all().any { a ->
+            a.id != account.id && a.type == "BANK" && a.last4 != null && (a.last4.endsWith(other) || other.endsWith(a.last4))
+        }
+    }
+
+    /** Checks a payment just stored, and the other side of it that may have come in earlier. */
+    private suspend fun markTransfers(id: Long, amountPaise: Long, at: Long, saysTransfer: Boolean) {
+        val window = SelfTransfers.REF_WINDOW_MS
+        val near = Direction.entries.flatMap { db.transactions().findCandidates(amountPaise, it.name, at - window, at + window) }
+        markTransfers(near, if (saysTransfer) setOf(id) else emptySet())
+    }
+
+    /** Marks the transfers among [txs]. What the user decided, by a learned rule or by switching it off, always stands. */
+    private suspend fun markTransfers(txs: List<TransactionEntity>, known: Set<Long> = emptySet()): Int {
+        val rules = Categorizer(repo.learnedRules())
+        val accounts = db.accounts().all().associate { it.id to it.type }
+        val names = txs.mapNotNull { it.merchantId }.distinct().associateWith { db.merchants().get(it)?.displayName }
+        val open = txs.filter { t ->
+            val rule = rules.categorize(t.merchantId?.let { names[it] }, t.upiId, Direction.valueOf(t.direction), false).fromRule
+            t.source != "MANUAL" && !repo.saidNotTransfer(t.id) && (rule == null || rule.markTransfer)
+        }
+        val s = settings.current()
+        val own = s.bankNames + listOf(s.userName).filter { SelfTransfers.isFullName(it) }
+        val found = SelfTransfers.find(
+            open.map { t ->
+                SelfTransfers.Leg(
+                    t.id, t.amountPaise, Direction.valueOf(t.direction), t.occurredAt, t.accountId?.takeIf { accounts[it] == "BANK" },
+                    t.merchantId?.let { names[it] } ?: t.upiId?.substringBefore('@'), t.refNo, t.accountId?.takeIf { accounts[it] == "CARD" },
+                )
+            },
+            own,
+        )
+        val fresh = found.learnedNames.filterNot { SelfTransfers.isOwnName(it, own) }
+        if (fresh.isNotEmpty()) settings.addBankNames(fresh)
+        val change = open.filter { !it.isTransfer && (it.id in found.ids || it.id in known) }
+        if (change.isEmpty()) return 0
+        val category = db.categories().byName(DefaultCategory.TRANSFERS.label)?.id
+        change.forEach { db.transactions().markTransfer(it.id, category) }
+        refreshSoon()
+        return change.size
+    }
+
+    /** Looks for transfers in everything stored so far. Returns how many were newly marked. */
+    suspend fun findPastTransfers(): Int = mutex.withLock {
+        val first = markTransfers(db.transactions().all())
+        // A name learned in the first pass can explain payments whose other side was never seen.
+        first + markTransfers(db.transactions().all())
+    }
+
+    /** Corrects payments saved before transfers were matched across accounts. */
+    suspend fun findPastTransfersOnce() {
+        val prefs = context.getSharedPreferences("ingest", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("past_transfers_found", false)) return
+        findPastTransfers()
+        // Money received on a card with no sender is a bill payment, even when the bank side was never seen.
+        mutex.withLock {
+            val cards = db.accounts().all().filter { it.type == "CARD" }.map { it.id }.toSet()
+            val paid = db.transactions().all().filter { it.direction == "CREDIT" && it.merchantId == null && it.upiId == null && it.accountId in cards }
+            markTransfers(paid, paid.map { it.id }.toSet())
+        }
+        prefs.edit().putBoolean("past_transfers_found", true).apply()
     }
 
     private suspend fun accountFor(p: ParsedTransaction): AccountEntity? {
@@ -266,11 +338,11 @@ class TransactionIngestor @Inject constructor(
             val who = merchantName?.let { if (tx.direction == "DEBIT") " to $it" else " from $it" }.orEmpty()
             notifier.post(
                 Notifier.Channel.TRANSACTIONS, (2_000_000 + id % 1_000_000).toInt(),
-                "$verb $amount$who", "Filed under ${category?.name ?: "Other"}. Tap to change.",
+                if (tx.isTransfer) "Moved $amount between your accounts" else "$verb $amount$who", "Filed under ${category?.name ?: "Other"}. Tap to change.",
                 route = "transaction/$id", actionLabel = "Change category", actionRoute = "transaction/$id",
             )
         }
-        if (tx.direction == "CREDIT") runCatching { splits.onCredit(merchantName ?: tx.upiId, tx.amountPaise) }
+        if (tx.direction == "CREDIT" && !tx.isTransfer) runCatching { splits.onCredit(merchantName ?: tx.upiId, tx.amountPaise) }
         if (tx.direction != "DEBIT" || tx.isTransfer || category?.isSpending == false) return
 
         checkBudgets(tx, category?.id, s.hideAmounts)

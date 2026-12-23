@@ -26,7 +26,7 @@ object DuplicateMatcher {
     }
 
     /** Banks sometimes print the last 6-9 digits of a 12 digit UPI reference. */
-    private fun refsMatch(a: String, b: String): Boolean =
+    internal fun refsMatch(a: String, b: String): Boolean =
         a == b || (minOf(a.length, b.length) >= 6 && (a.endsWith(b) || b.endsWith(a)))
 
     private fun last4Compatible(a: String?, b: String?): Boolean =

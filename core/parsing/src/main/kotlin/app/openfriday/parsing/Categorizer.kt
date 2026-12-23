@@ -72,6 +72,7 @@ class Categorizer(private val learnedRules: List<CategoryRule>) {
 
     companion object {
         val builtIn: List<Pair<List<String>, DefaultCategory>> = listOf(
+            listOf("credit card", "cc bill", "card bill") to DefaultCategory.TRANSFERS,
             listOf("zerodha", "groww", "indmoney", "upstox", "kuvera", "mutual fund", "bse ltd", "nse clearing",
                 "iccl", "indian clearing", "sip ", "cams", "kfin", "coindcx", "wazirx", "coinswitch", "augmont",
                 "safegold", "mmtc") to DefaultCategory.INVESTMENTS,

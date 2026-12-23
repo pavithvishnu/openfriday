@@ -34,6 +34,8 @@ data class ParsedTransaction(
     val selfTransferHint: Boolean = false,
     /** True for UPI AutoPay, NACH/ACH, e-mandate and standing instruction debits. */
     val autopay: Boolean = false,
+    /** Last digits of the account on the other side ("sent from A/c XX1234 to A/c XX5678"), when named. */
+    val otherLast4: String? = null,
 )
 
 /** A credit card statement or bill reminder SMS. */

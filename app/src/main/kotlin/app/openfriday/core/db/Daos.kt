@@ -161,6 +161,9 @@ interface TransactionDao {
     @Query("UPDATE `transaction` SET categoryId = :categoryId, isTransfer = :isTransfer, updatedAt = :now WHERE merchantId = :merchantId")
     suspend fun recategorizeMerchant(merchantId: Long, categoryId: Long, isTransfer: Boolean, now: Long = System.currentTimeMillis())
 
+    @Query("UPDATE `transaction` SET isTransfer = 1, categoryId = COALESCE(:categoryId, categoryId), updatedAt = :now WHERE id = :id")
+    suspend fun markTransfer(id: Long, categoryId: Long?, now: Long = System.currentTimeMillis())
+
     @Query("SELECT * FROM `transaction`") suspend fun all(): List<TransactionEntity>
     @Insert suspend fun insertAll(items: List<TransactionEntity>)
 }

@@ -83,6 +83,10 @@ class ExpenseRepository @Inject constructor(private val db: AppDatabase, @Applic
             updatedAt = System.currentTimeMillis(),
         )
         db.transactions().update(updated)
+        // Remembered, so the transfer check never puts back what the user switched off.
+        if (isTransfer != original.isTransfer) notTransfers.edit().apply {
+            if (isTransfer) remove("${original.id}") else putBoolean("${original.id}", true)
+        }.apply()
         val categoryChanged = categoryId != original.categoryId || isTransfer != original.isTransfer
         if (categoryChanged && merchant != null && categoryId != null) {
             val existing = db.rules().find("MERCHANT", merchant.key)
@@ -94,6 +98,11 @@ class ExpenseRepository @Inject constructor(private val db: AppDatabase, @Applic
             if (applyToMerchant) db.transactions().recategorizeMerchant(merchant.id, categoryId, isTransfer)
         }
     }
+
+    private val notTransfers get() = context.getSharedPreferences("not_transfers", Context.MODE_PRIVATE)
+
+    /** True when the user switched "Transfer between my accounts" off for this transaction. */
+    fun saidNotTransfer(id: Long) = notTransfers.getBoolean("$id", false)
 
     suspend fun delete(id: Long) = db.transactions().delete(id)
     suspend fun restore(tx: app.openfriday.core.db.TransactionEntity) = db.transactions().insert(tx)

@@ -52,6 +52,8 @@ enum class ThemeMode(val label: String) { SYSTEM("Follow phone"), LIGHT("Light")
 
 data class AppSettings(
     val userName: String = "",
+    /** The user's names as their banks print them, so payments to themselves are not counted as spending. */
+    val bankNames: List<String> = emptyList(),
     val todayWidgets: List<TodayWidget> = TodayWidget.entries.toList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColour: Boolean = true,
@@ -96,6 +98,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val backupEnabled = booleanPreferencesKey("backup_enabled")
         val lastBackupAt = longPreferencesKey("last_backup_at")
         val userName = stringPreferencesKey("user_name")
+        val bankNames = stringPreferencesKey("bank_names")
         val todayWidgets = stringPreferencesKey("today_widgets")
         val themeMode = stringPreferencesKey("theme_mode")
         val dynamicColour = booleanPreferencesKey("dynamic_colour")
@@ -107,6 +110,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     private fun Preferences.toSettings() = AppSettings(
         userName = this[K.userName].orEmpty(),
+        bankNames = this[K.bankNames].toNames(),
         todayWidgets = this[K.todayWidgets]?.split(',')?.mapNotNull { n -> TodayWidget.entries.firstOrNull { it.name == n } }
             ?: TodayWidget.entries.toList(),
         themeMode = ThemeMode.entries.firstOrNull { it.name == this[K.themeMode] } ?: ThemeMode.SYSTEM,
@@ -150,6 +154,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setBackupEnabled(v: Boolean) = context.dataStore.edit { it[K.backupEnabled] = v }
     suspend fun setLastBackupAt(v: Long) = context.dataStore.edit { it[K.lastBackupAt] = v }
     suspend fun setUserName(v: String) = context.dataStore.edit { it[K.userName] = v.trim() }
+    suspend fun setBankNames(v: String) = context.dataStore.edit { it[K.bankNames] = v.toNames().joinToString(",") }
+    suspend fun addBankNames(names: Collection<String>) = context.dataStore.edit { it[K.bankNames] = (it[K.bankNames].toNames() + names).distinct().joinToString(",") }
+    private fun String?.toNames() = orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     suspend fun setTodayWidgets(v: List<TodayWidget>) = context.dataStore.edit { it[K.todayWidgets] = v.joinToString(",") { w -> w.name } }
     suspend fun setThemeMode(v: ThemeMode) = context.dataStore.edit { it[K.themeMode] = v.name }
     suspend fun setDynamicColour(v: Boolean) = context.dataStore.edit { it[K.dynamicColour] = v }

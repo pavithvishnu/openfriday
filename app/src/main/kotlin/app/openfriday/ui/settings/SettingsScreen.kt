@@ -75,6 +75,7 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
     var pickTime by remember { mutableStateOf(false) }
     var pickTimeout by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf(false) }
+    var editBankNames by remember { mutableStateOf(false) }
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) vm.scanSms()
     }
@@ -96,6 +97,13 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
                     modifier = Modifier.clickable { editName = true },
                     headlineContent = { Text("Your name") },
                     supportingContent = { Text(s.userName.ifBlank { "Not set. Friday will greet you by this name." }) },
+                )
+                ListItem(
+                    modifier = Modifier.clickable { editBankNames = true },
+                    headlineContent = { Text("Name on your bank accounts") },
+                    supportingContent = {
+                        Text(s.bankNames.joinToString(", ").ifBlank { "Not set. Add it so money you send to yourself isn't counted as spending." })
+                    },
                 )
                 ListItem(
                     headlineContent = { Text("Theme") },
@@ -203,6 +211,21 @@ fun SettingsScreen(nav: NavController, section: String? = null, vm: SettingsView
             confirmButton = { TextButton(onClick = { vm.setBriefTime(state.hour, state.minute); pickTime = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
             text = { TimePicker(state) },
+        )
+    }
+    if (editBankNames) {
+        var names by remember { mutableStateOf(s.bankNames.joinToString(", ")) }
+        AlertDialog(
+            onDismissRequest = { editBankNames = false },
+            title = { Text("Name on your bank accounts") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your full name as your banks print it. Use commas if they differ. It stays on this phone.")
+                    app.openfriday.ui.common.GlassField(names, { names = it.take(200) }, placeholder = { Text("Full name") })
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.setBankNames(names); editBankNames = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editBankNames = false }) { Text("Cancel") } },
         )
     }
     if (editName) {

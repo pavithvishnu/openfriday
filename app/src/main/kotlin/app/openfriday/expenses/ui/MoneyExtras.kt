@@ -275,7 +275,7 @@ class MoneyOwed @Inject constructor(private val store: SecureStore, private val 
         val open = all().filter { it.settledAt == null }
         if (open.isEmpty()) return 0
         val from = open.minOf { it.since }
-        val credits = transactions.rows(from, System.currentTimeMillis()).filter { it.direction == "CREDIT" }
+        val credits = transactions.rows(from, System.currentTimeMillis()).filter { it.direction == "CREDIT" && !it.isTransfer }
             .map { MoneyBack.Credit(it.id, it.amountPaise, it.occurredAt, it.merchantName ?: it.upiId ?: it.note) }
         val used = all().mapNotNull { it.settledBy }.toMutableSet()
         var n = 0
