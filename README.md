@@ -35,7 +35,9 @@ No Openfriday account, no ads, no Openfriday server. Your data stays in an encry
 ## Features
 
 SMS reading, UPI app notifications, reading and answering your notifications, and phone control are in the full edition
-only. In the standard edition, spending comes from bank alert emails, receipts, and what you type or say.
+only. In the standard edition, spending comes from receipts and from what you type or say. Reading bank alert emails also
+works, but Gmail access has to be set up for the signing key first (see
+[Google setup](#google-drive-backup-setup-optional-one-time)), so for most people that means a copy they built themselves.
 
 - **Expenses**: reads debit and credit SMS (HDFC, ICICI, Canara, SBI Card, plus a generic fallback), UPI app
   notifications (Google Pay, Amazon Pay, PhonePe, Samsung Wallet) and bank alert emails. Merges duplicates, learns
