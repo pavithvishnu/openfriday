@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="0 0 108 108"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1A2D4A"/><stop offset="1" stop-color="#0B1424"/></linearGradient>
+<linearGradient id="bl" x1="16" y1="76" x2="96" y2="30" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2F5BEA"/><stop offset="0.55" stop-color="#2E9BF0"/><stop offset="1" stop-color="#2FD4F5"/></linearGradient>
+<linearGradient id="or" x1="58" y1="78" x2="84" y2="48" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F0442E"/><stop offset="1" stop-color="#FF8A3D"/></linearGradient>
+</defs><rect width="108" height="108" rx="24" fill="url(#bg)"/><g transform="translate(54 54) scale(1.0) translate(-56 -53.5)">
+<path d="M37.61,52.52 A13.2,13.2 0 1,0 34.49,72.19 C42.99,66.89 53,33 66,32.8" fill="none" stroke="url(#bl)" stroke-width="8"/>
+<path d="M64,28.8 L97,28.8 L90.8,36.8 L64,36.8 Z" fill="url(#bl)"/><path d="M58,49 L86,49 L80,57 L56.5,57 Z" fill="url(#or)"/><path d="M53.5,63 L62,63 L70.5,78 L61.5,78 Z" fill="url(#or)"/></g></svg>

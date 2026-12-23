@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Openfriday: a private assistant for Android</title>
+<meta name="description" content="Openfriday is a free, open-source Android app that tracks spending, investments, health and smart home, and keeps the data on your phone.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="logo.svg" width="40" height="40" alt="">Openfriday</a>
+  <nav><a href="#gmail">Gmail and Drive</a><a href="privacy/">Privacy policy</a><a href="https://github.com/pavithvishnu/openfriday">Source code</a></nav>
+</header>
+<main>
+  <h1>A private assistant that runs on your Android phone</h1>
+  <p class="lead">Openfriday tracks your spending, investments, health and smart home, and answers questions about them by voice or text. It is free and open source, made for people in India.</p>
+  <p><a class="button" href="https://github.com/pavithvishnu/openfriday/releases">Download</a> <a href="privacy/">Read the privacy policy</a></p>
+
+  <div class="shots">
+    <img src="images/today.png" width="720" height="1559" alt="Today screen with spending this month, bills due and reminders">
+    <img src="images/money.png" width="720" height="1559" alt="Money screen with monthly spending and budgets">
+    <img src="images/health.png" width="720" height="1559" alt="Health screen with steps, sleep and heart rate">
+    <img src="images/friday.png" width="720" height="1559" alt="Chat screen where the assistant answers a question about spending">
+  </div>
+  <p class="note">App screens with made-up data.</p>
+
+  <h2>What the app does</h2>
+  <ul>
+    <li><strong>Money:</strong> records payments, shows spending by category, and keeps budgets, bills and investments in one place.</li>
+    <li><strong>Health:</strong> shows steps, sleep and workouts from Health Connect, with medicine and water reminders.</li>
+    <li><strong>Home:</strong> controls SmartThings devices and shows cameras on your home network.</li>
+    <li><strong>Assistant:</strong> answers questions such as “how much did I spend on food this month?”.</li>
+  </ul>
+
+  <h2 id="gmail">Why it asks for Gmail and Google Drive</h2>
+  <p>Both are optional, and the rest of the app works without them. Each one is asked for only when you turn it on.</p>
+  <h3>Gmail, read only</h3>
+  <p>Openfriday looks for two kinds of email and turns them into something useful in the app:</p>
+  <ul>
+    <li><strong>Bank email alerts:</strong> payment alerts from supported banks become entries in your spending.</li>
+    <li><strong>Smart inbox:</strong> order, booking and bill emails become parcel tracking, upcoming trips, bills due and to-dos.</li>
+  </ul>
+  <p>Your phone gets these emails directly from Gmail and reads them there. The app cannot send, change or delete email. The email text is not saved.</p>
+  <h3>Google Drive, the app’s own hidden folder</h3>
+  <p>If you turn on backup, the app encrypts it on the phone with your passphrase and saves it in a hidden Drive folder that belongs to Openfriday. It cannot see your other Drive files.</p>
+
+  <h2>Where your data is kept</h2>
+  <p>Your data is stored in an encrypted database on your phone. Openfriday has no accounts, no ads and no server of its own. The <a href="privacy/">privacy policy</a> lists everything that can leave the phone and when.</p>
+</main>
+<footer>Openfriday is made by Pavith Vishnu. <a href="privacy/">Privacy policy</a> · <a href="https://github.com/pavithvishnu/openfriday/issues">Contact and support</a><br>Openfriday is not affiliated with Google, Samsung or any bank.</footer>
+</body>
+</html>
