@@ -47,6 +47,10 @@ jobs:
               echo "OPENFRIDAY_KEY_ALIAS=$OPENFRIDAY_KEY_ALIAS"
               echo "OPENFRIDAY_KEY_PASSWORD=$OPENFRIDAY_KEY_PASSWORD"
             } >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            # A release signed with a throwaway debug key could never be updated.
+            echo "::error::Set the OPENFRIDAY_* signing secrets before publishing a release."
+            exit 1
           else
             echo "::notice::No signing key secrets set; release APKs are signed with the debug key."
           fi
