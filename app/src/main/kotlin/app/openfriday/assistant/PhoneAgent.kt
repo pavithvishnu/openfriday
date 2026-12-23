@@ -34,7 +34,12 @@ import javax.inject.Singleton
  * Friday drives apps on screen, step by step, to reach a spoken goal ("book an Uber home"), the way a person
  * would: it reads what's on screen through Accessibility, asks the chosen model for the next tap, and does it.
  *
+ * The model only proposes. Every action it asks for is checked by [PhonePolicy] against a fixed list, the real
+ * screen and the request before anything happens, and again just before the tap in case the screen moved.
+ *
  * Rules that the model can't override:
+ * - Only listed actions exist, in apps the request or the shown plan named; any other app needs an OK.
+ * - Permission, installer and password screens are off limits; buttons it hasn't used before ask once per app.
  * - Before any tap that pays, sends, books, orders, posts, transfers or deletes, it stops and asks the person.
  * - It never types into PIN or password fields; the person enters those and taps Continue.
  * - Screens from bank, UPI, payment, investing and health apps go only to the home-network or offline model,
@@ -292,18 +297,26 @@ class PhoneAgent @Inject constructor(
     }
 
     /** Asks for a short plan, shows it on the bar and reads it out; empty if no model answers quickly. */
-    private suspend fun makePlan(goal: String, driver: Driver, svc: FridayAgentService): List<String> {
+    private suspend fun makePlan(goal: String, driver: Driver, svc: FridayAgentService): PhonePolicy.Plan {
+        val none = PhonePolicy.Plan(emptyList(), emptyList(), false)
         svc.overlay(Overlay("Planning: $goal", null))
-        val raw = timed(driver, "Goal: $goal", PLAN_SYSTEM) ?: return emptyList()
-        val steps = runCatching {
-            json.parseToJsonElement(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)).jsonObject["steps"]!!.jsonArray
-                .mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() } }
-        }.getOrDefault(emptyList()).take(6)
-        if (steps.isEmpty()) return emptyList()
-        Log.i(TAG, "plan: ${steps.size} steps")
+        val raw = timed(driver, "Goal: $goal", PLAN_SYSTEM) ?: return none
+        val plan = runCatching {
+            val o = json.parseToJsonElement(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)).jsonObject
+            val steps = o["actions"]!!.jsonArray.mapNotNull { e ->
+                val a = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                fun s(k: String) = a[k]?.jsonPrimitive?.contentOrNull?.trim()?.take(60)?.takeIf { it.isNotEmpty() && it != "null" }
+                PlannedStep(s("type")?.lowercase() ?: return@mapNotNull null, s("app"), s("value"))
+            }
+            PhonePolicy.plan(steps, o["requires_confirmation"]?.jsonPrimitive?.contentOrNull == "true")
+        }.getOrDefault(none)
+        if (plan.dropped.isNotEmpty()) Log.w(TAG, "plan: dropped ${plan.dropped.size} steps of a kind that isn't allowed")
+        val steps = plan.steps.map { it.text }
+        if (steps.isEmpty()) return none
+        Log.i(TAG, "plan: ${steps.size} steps, confirmation ${plan.confirm}")
         svc.overlay(Overlay("Plan:\n" + steps.mapIndexed { i, p -> "${i + 1}. ${p.take(50)}" }.joinToString("\n"), null))
-        runCatching { voice.speakAndWait("Here's my plan. " + steps.take(3).joinToString(", then ") + if (steps.size > 3) ", and so on." else ".") }
-        return steps
+        runCatching { voice.speakAndWait("Here's my plan. " + steps.take(3).joinToString(", then ") + (if (steps.size > 3) ", and so on." else ".") + if (plan.confirm) " I'll check with you before the last step." else "") }
+        return plan
     }
 
     /**
@@ -356,7 +369,11 @@ class PhoneAgent @Inject constructor(
             if (openApp(app)) { done += "opened $app"; Log.i(TAG, "opened the app named in the goal") }
         }
         // Plan first: show and say the steps, so the user knows what's about to happen (Stop on the bar cancels).
-        val plan = makePlan(goal, main, svc)
+        val planned = makePlan(goal, main, svc)
+        val plan = planned.steps.map { it.text }
+        // Apps this task may open without asking: the ones in the plan just shown, and any the person okays on the way.
+        val apps = planned.apps.toMutableSet()
+        var refused = 0
         // Pay/send/book taps already done in this task: never repeated, even if a later step times out or loops.
         val committed = mutableSetOf<String>()
         var lastSig = ""
@@ -430,6 +447,31 @@ class PhoneAgent @Inject constructor(
             Log.i(TAG, "step ${step + 1} (${driver.label}, ${System.currentTimeMillis() - t0} ms, ${screen.pkg}): ${a.action}")
             val say = a.say.orEmpty()
             lastAction = a.action
+            // The gate: nothing below runs unless the fixed rules allow it on this very screen.
+            val seen = PhoneScreen(screen.pkg, screen.nodes.mapIndexed { i, n -> element(n, screen.labels.getOrNull(i).orEmpty()) }, screen.hasPin)
+            val same = screen.pkg + "|" + norm(a.id?.let { screen.labels.getOrNull(it) }.orEmpty())
+            when (val v = PhonePolicy.check(PhoneStep(a.action, a.id, a.text, a.app, a.say), seen, goal, apps, okayed())) {
+                is PhonePolicy.Verdict.Refuse -> {
+                    Log.w(TAG, "step ${step + 1}: refused ${a.action.take(20)}")
+                    done += "(refused: ${v.reason})"
+                    lastAction = ""
+                    if (++refused >= 4) return "I stopped, because the only way forward needed something I'm not allowed to do: ${v.reason}."
+                    return@repeat
+                }
+                is PhonePolicy.Verdict.NeedsOk -> {
+                    // Never a second pay/send: after a timeout or a loop it could go through twice.
+                    // Other buttons ("Proceed", then "Pay") are fine: each one waits for an OK of its own.
+                    if (v.commits && same in committed) {
+                        Log.w(TAG, "step ${step + 1}: refused to repeat a pay/send tap")
+                        return "I already tapped \"${screen.labels.getOrNull(a.id ?: -1).orEmpty().take(40)}\" once, so I won't tap it again. Please check in the app whether it went through."
+                    }
+                    if (!svc.ask(v.reason, "Allow")) return "Okay, I stopped before that."
+                    if (v.commits) committed += same
+                    if (v.remember) a.id?.let { remember(PhonePolicy.key(screen.pkg, screen.labels.getOrNull(it).orEmpty())) }
+                    if (a.action == "open_app") (a.app ?: a.text)?.let { apps += it }
+                }
+                PhonePolicy.Verdict.Allow -> {}
+            }
             when (a.action) {
                 "done" -> {
                     // Reached the goal: no read-out unless the model has an answer to give (a number or a question).
@@ -452,25 +494,20 @@ class PhoneAgent @Inject constructor(
                 "tap", "type" -> {
                     val el = a.id?.let { screen.nodes.getOrNull(it) } ?: run { done += "tried element ${a.id}, which isn't on screen"; return@repeat }
                     val label = screen.labels.getOrNull(a.id).orEmpty()
+                    // The model took a while, and so may the person: the same button must still be there.
+                    if (!stillThere(el, seen.elements[a.id], screen.pkg, svc)) {
+                        Log.i(TAG, "step ${step + 1}: the screen changed before the ${a.action}")
+                        done += "(the screen changed before that ${a.action}, so it wasn't done)"
+                        committed -= same
+                        lastAction = ""
+                        return@repeat
+                    }
                     if (a.action == "type") {
-                        if (el.isPassword) { done += "refused to type into a password field"; return@repeat }
                         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, a.text.orEmpty()) }
                         el.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                         el.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                         done += "typed \"${a.text}\" into $label"
                     } else {
-                        if (PhoneSafety.needsOk(label) || PhoneSafety.needsOk(say)) {
-                            // Never a second pay/send: after a timeout or a loop it could go through twice.
-                            // Other buttons ("Proceed", then "Pay") are fine: each one waits for an OK of its own.
-                            val same = screen.pkg + "|" + norm(label)
-                            if (same in committed) {
-                                Log.w(TAG, "step ${step + 1}: refused to repeat a pay/send tap")
-                                return "I already tapped \"${label.take(40)}\" once, so I won't tap it again. Please check in the app whether it went through."
-                            }
-                            val ok = svc.ask("Tap \"${label.take(60)}\"? ${say.take(120)}", "Allow")
-                            if (!ok) return "Okay, I stopped before \"${label.take(40)}\"."
-                            committed += same
-                        }
                         svc.overlay(Overlay("Tapping ${label.take(40)}", null))
                         svc.tap(el)
                         done += "tapped $label"
@@ -481,6 +518,33 @@ class PhoneAgent @Inject constructor(
         }
         return "I ran out of steps before finishing. Here's where I got to; you can carry on."
     }
+
+    /** An element as [PhonePolicy] sees it: read from Android, never from the model's words. */
+    private fun element(n: AccessibilityNodeInfo, label: String): PhoneElement {
+        // A tap on plain text lands on the button around it, so that button's own name counts too.
+        var c: AccessibilityNodeInfo = n
+        var up = 0
+        while (!c.isClickable && up++ < 6) c = c.parent ?: break
+        if (!c.isClickable) c = n
+        val cls = c.className?.toString().orEmpty()
+        val named = cls.endsWith("Button") || cls.endsWith("Switch") || cls.endsWith("CheckBox")
+        val outer = if (c === n) "" else listOfNotNull(c.text, c.contentDescription).joinToString(" ").trim()
+        // A row that holds other text is content; a clickable with only its own short label acts like a button.
+        return PhoneElement(if (outer.isNotEmpty() && PhonePolicy.commits(outer)) "$label $outer".trim() else label,
+            n.isClickable, n.isEnabled && c.isEnabled, n.isEditable, n.isPassword, named || (c.isClickable && c.childCount <= 1))
+    }
+
+    /** True when [el] is still on screen, unchanged, in the same app. */
+    private suspend fun stillThere(el: AccessibilityNodeInfo, before: PhoneElement, pkg: String, svc: FridayAgentService): Boolean {
+        val now = svc.snapshot() ?: return false
+        if (!el.refresh() || !el.isVisibleToUser) return false
+        val i = now.nodes.indexOf(el)
+        return PhonePolicy.stillThere(before, pkg, now.nodes.getOrNull(i)?.let { element(it, now.labels[i]) }, now.pkg)
+    }
+
+    /** Buttons the person said yes to before, by app. Never holds one that pays, sends or grants anything. */
+    private fun okayed(): Set<String> = cloudOk.getStringSet(OKAYED, emptySet()).orEmpty()
+    private fun remember(key: String) = cloudOk.edit().putStringSet(OKAYED, (okayed() + key).toList().takeLast(500).toSet()).apply()
 
     private data class Action(val action: String, val id: Int?, val text: String?, val app: String?, val say: String?)
 
@@ -747,6 +811,7 @@ class PhoneAgent @Inject constructor(
 
     companion object {
         private const val TAG = "PhoneAgent"
+        private const val OKAYED = "okayed_buttons"
         /** One phone-control session, as in Joyride. */
         const val SESSION_MS = 10 * 60_000L
         private const val MAX_STEPS = 25
@@ -760,8 +825,10 @@ class PhoneAgent @Inject constructor(
 
         private val PLAN_SYSTEM = """
             You plan how to do a task on an Android phone by tapping and typing in apps. Reply with ONLY JSON:
-            {"steps": ["<short step>", ...]} with 2 to 6 steps, each under 8 words, like "Open Uber", "Set destination to Home", "Pick the cheapest ride".
-            Steps that pay, send or book are confirmed by the user, so just name them.
+            {"goal": "<the task in a few words>", "actions": [{"type": "<type>", "app": "<app name or null>", "value": "<text, button or choice, or null>"}], "requires_confirmation": true or false}
+            Use 2 to 6 actions. The only types are: open_app, search, tap, type, choose, scroll, wait, confirm. Always name the app in open_app.
+            Example: {"goal": "Book a cab home", "actions": [{"type": "open_app", "app": "Uber", "value": null}, {"type": "type", "app": null, "value": "Home as the destination"}, {"type": "choose", "app": null, "value": "the cheapest ride"}, {"type": "confirm", "app": null, "value": "Request ride"}], "requires_confirmation": true}
+            Set requires_confirmation to true when anything pays, sends, books, deletes or shares.
         """.trimIndent()
 
         private val SYSTEM = """

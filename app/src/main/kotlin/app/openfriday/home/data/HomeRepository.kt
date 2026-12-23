@@ -137,13 +137,14 @@ class HomeRepository @Inject constructor(
                 gate.withPermit {
                     runCatching {
                         val status = SmartThingsApi.parseStatus(call(SmartThingsApi.statusUrl(id)))
-                        val online = runCatching { SmartThingsApi.parseHealth(call(SmartThingsApi.healthUrl(id))) }.getOrNull()
                         val old = dao.device(id)
+                        // When the health check itself fails, the last known answer stands.
+                        val online = runCatching { SmartThingsApi.parseHealth(call(SmartThingsApi.healthUrl(id))) }.getOrNull() ?: old?.online
                         val newJson = json.encodeToString(statusSer, status)
                         dao.setStatus(id, newJson, online, System.currentTimeMillis())
-                        // A change (switched on, went offline) is an event; the first read of a device isn't.
-                        if (old?.statusJson != null && (old.statusJson != newJson || old.online != online)) {
-                            val sw = status["switch"] ?: status.entries.firstOrNull()?.value.orEmpty()
+                        // Going on, off, online or offline is an event; a new temperature reading or a first read isn't.
+                        val sw = status[SWITCH].orEmpty()
+                        if (old?.statusJson != null && (status(old)[SWITCH].orEmpty() != sw || old.online != online)) {
                             bus.publish(app.openfriday.events.FridayEvent.device(id, old.name, online, sw))
                         }
                     }.onFailure { if (it is SmartThingsAuthException) throw it }
@@ -186,5 +187,5 @@ class HomeRepository @Inject constructor(
     suspend fun allScenes() = dao.scenes()
     suspend fun lastSync(): Long? = context.homeStore.data.first()[lastSyncKey]
 
-    companion object { const val TOKEN = "smartthings_token" }
+    companion object { const val TOKEN = "smartthings_token"; private const val SWITCH = "switch.switch" }
 }

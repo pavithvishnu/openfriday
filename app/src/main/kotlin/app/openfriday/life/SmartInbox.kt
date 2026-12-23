@@ -117,6 +117,15 @@ class SmartInbox @Inject constructor(
     fun parcels() = _items.value.filter { it.kind == "PARCEL" }
     fun upcomingTrips(today: LocalDate = LocalDate.now()) = _items.value.filter { it.kind == "TRIP" && (it.day ?: today) >= today.minusDays(1) }.sortedBy { it.day }
 
+    /** Past trips too, for "what happened on my last trip". */
+    fun allTrips(): List<Entry> = (store.list(HISTORY, Entry.serializer()) + _items.value.filter { it.kind == "TRIP" }).distinctBy { Triple(it.tripType, it.ref ?: it.title, it.date) }
+
+    /** Bookings leave the inbox two days after the trip, so they are kept here first. */
+    private fun archiveTrips(gone: List<Entry>) {
+        val trips = gone.filter { it.kind == "TRIP" && it.day != null }
+        if (trips.isNotEmpty()) store.update(HISTORY, Entry.serializer()) { l -> (l + trips).distinctBy { Triple(it.tripType, it.ref ?: it.title, it.date) }.takeLast(300) }
+    }
+
     suspend fun sync(token: String) = mutex.withLock {
         withContext(Dispatchers.IO) {
             val seen = prefs.getStringSet("seen", emptySet())!!.toMutableSet()
@@ -155,6 +164,7 @@ class SmartInbox @Inject constructor(
                         else -> e.receivedAt < System.currentTimeMillis() - 30 * DAY
                     }
                 }
+            archiveTrips(entries - kept.toSet())
             store.save(KEY, Entry.serializer(), kept)
             _items.value = kept
             val keepSeen = if (seen.size > 3000) seen.toList().takeLast(2000).toSet() else seen
@@ -205,6 +215,7 @@ class SmartInbox @Inject constructor(
 
     companion object {
         private const val KEY = "smart_inbox"
+        private const val HISTORY = "trip_history"
         private const val DAY = 86_400_000L
         val dayFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM")
         val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")

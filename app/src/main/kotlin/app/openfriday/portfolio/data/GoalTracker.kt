@@ -54,6 +54,14 @@ class GoalTracker @Inject constructor(
         }
     }
 
+    /** Goals that have slipped enough to mention; the threshold is in [GoalMath.fallingBehind]. */
+    suspend fun fallingBehind(): List<Progress> {
+        val today = LocalDate.now()
+        return progress().filter { p ->
+            GoalMath.fallingBehind(p.pace, p.goal.targetPaise, Instant.ofEpochMilli(p.goal.createdAt).atZone(ZoneId.systemDefault()).toLocalDate(), today)
+        }
+    }
+
     companion object {
         fun pace(g: GoalEntity, have: Long, today: LocalDate): GoalMath.Pace {
             val start = Instant.ofEpochMilli(g.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()

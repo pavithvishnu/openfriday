@@ -17,18 +17,27 @@ Play Store.
   guessing. Warns when small payments stop arriving. Budgets with suggested limits, one page for everything due, one for money
   owed and splits, receipt scan, spending trend per category, FASTag and fuel log, monthly reports and CSV export.
 - **Portfolio**: stocks, mutual funds (AMFI NAV), FD, gold, crypto, EPF and SIPs from free public price feeds, with
-  manual overrides, source and updated-at labels, XIRR, capital gains and tax helpers, net worth history and goals.
+  manual overrides, source and updated-at labels, XIRR, capital gains and tax helpers, net worth history and goals, with a
+  monthly heads-up when a goal falls behind.
 - **Health**: reads Health Connect (Samsung Health, Google Health / Fitbit), sleep coach, weekly summary, medicine and
   water reminders, workouts, mood, habits and lab report trends.
 - **Camera**: point at a bill, warranty or medicine strip to add it with the details filled in, or let it count reps
   into the workout log. Recognition runs on the phone.
 - **Smart home**: SmartThings devices and scenes through a token you paste in, and Tapo/ONVIF camera live view and
-  motion alerts on the local network.
+  motion alerts on the local network. Alerts when a device has been offline for 20 minutes. Routines can be described in
+  one sentence ("when I leave home, turn off the AC, check the lights are off and remind me to carry my laptop"); each
+  step is matched to a real device and shown to you before it is saved, and unlocking is never automated.
 - **Assistant ("Friday")**: built-in rules for common commands, then Gemini Nano on the phone (ML Kit GenAI) or other
   on-device models, an optional model on your home network (Ollama or any OpenAI-compatible server), and optional
   cloud models with your own key. Offline wake word (Vosk), on-device speech recognition, natural voice (Kokoro via
   sherpa-onnx), MCP server connections, personal memory, morning brief and evening wrap-up, and an Accessibility-based
-  phone control mode that shows its plan before acting.
+  phone control mode that shows its plan before acting. The model only proposes steps; fixed rules check each one
+  against an allowlist, the screen and your request.
+- **Friday's agents**: questions about you go to four on-device specialists (finance, health, home, life admin). Each
+  reads only its own area, and a fixed policy lists the few plain words they may pass each other. The "Friday's agents"
+  page shows what each one reads and can turn the sharing off.
+- **Look back**: "what happened during my last trip to Goa?" joins expenses, calendar, bookings, places, journal,
+  workouts and documents by date, place and name. It is worked out on the phone without a model.
 - **Galaxy Watch app**: today's spending, budget, net worth, steps and sleep, quick expense entry, tiles,
   complications and "ask Friday" from the wrist.
 
@@ -45,6 +54,8 @@ Play Store.
   What you type yourself is sent, so a question that contains an amount carries it.
 - Phone control with a cloud model sends the text on the screen being controlled. Screens from bank, UPI and health
   apps never go to a cloud model, and chat and mail apps ask first. Screenshots are not sent.
+- The city log (for "Look back") is off by default. When on, it keeps the name of the city the phone is in, encrypted on
+  the phone. Android's own geocoder looks the name up.
 - **Settings > Privacy > What was sent** lists what went to cloud models.
 - Services you connect get what they need to work: SmartThings gets your device commands, and an MCP server gets the
   requests Friday makes to it. Requests that may change something there wait for your OK.

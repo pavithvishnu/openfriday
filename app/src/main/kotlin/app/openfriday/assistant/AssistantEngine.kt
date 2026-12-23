@@ -88,6 +88,9 @@ class AssistantEngine @Inject constructor(
     private val agent: PhoneAgent,
     private val personal: app.openfriday.context.ContextEngine,
     private val chats: ChatHistory,
+    private val routineMaker: app.openfriday.life.RoutineMaker,
+    private val lifeRecall: app.openfriday.life.LifeRecall,
+    private val friday: app.openfriday.agents.FridayCoordinator,
 ) {
     /** [confirm] is set when an action needs a yes first (unlocking a door). [route] opens a screen. */
     /** [launch] is an intent URI to open (Google Maps); [links] are headlines the person can tap. */
@@ -108,7 +111,9 @@ class AssistantEngine @Inject constructor(
         val cloud: Boolean = false,
     )
     /** Waiting for the person's yes: a device command, or tools of connected servers that change something. */
-    data class PendingAction(val deviceId: String, val command: StCommand?, val question: String, val tools: List<PendingTool> = emptyList())
+    data class PendingAction(val deviceId: String, val command: StCommand?, val question: String, val tools: List<PendingTool> = emptyList(),
+        /** A routine described in a sentence, shown to the person before it is saved. */
+        val routine: app.openfriday.core.db.RoutineEntity? = null)
     data class PendingTool(val ref: McpRepository.ToolRef, val args: kotlinx.serialization.json.JsonObject)
 
     private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
@@ -207,6 +212,7 @@ class AssistantEngine @Inject constructor(
         lastAt = System.currentTimeMillis()
         val name = voice.prefs.first().name
         phoneControl(input)?.let { return it }
+        wholeLife(input, name, fromWatch)?.let { return it }
         multiStep(input, name, fromWatch)?.let { return it }
         recall(input)?.let { return it }
         if (Regex("""^(?:please )?forget my voice\b""", RegexOption.IGNORE_CASE).containsMatchIn(input.trim())) {
@@ -233,7 +239,8 @@ class AssistantEngine @Inject constructor(
             keep(input, rep.text)
             return rep
         }
-        var intent = RuleParser.parse(input, name)
+        // Looking back found nothing saved ([wholeLife]), so it's an ordinary question after all.
+        var intent = RuleParser.parse(input, name).let { if (it is Intent.Recall) Intent.Open(input) else it }
         // Follow-ups: "what about tomorrow?", "and last month?", "in Mumbai?"
         if (intent is Intent.Open) {
             val t = input.lowercase().trim().removeSuffix("?")
@@ -275,6 +282,23 @@ class AssistantEngine @Inject constructor(
         lastIntent = intent
         keep(input, reply.text, reply.cloud)
         return if (usedModel) reply.copy(usedModel = true) else reply
+    }
+
+    /**
+     * Requests that are one whole even when they hold several commands or a date: routines in a sentence, looking
+     * back, and questions about the whole home, body or day. Checked before the request is split into steps.
+     */
+    private suspend fun wholeLife(input: String, name: String, fromWatch: Boolean): Reply? {
+        val i = RuleParser.parse(input, name)
+        if (i !is Intent.MakeRoutine && i !is Intent.Recall && i !is Intent.HomeCheck && i !is Intent.WorkoutReady && i !is Intent.Overview) return null
+        // "What do you know about black holes?" isn't about the person: carry on when nothing is saved about it.
+        val r = runCatching {
+            if (i is Intent.Recall) lifeRecall.answer(i.query).text?.let { Reply(it, route = "recall?q=" + android.net.Uri.encode(input.trim())) } ?: return null
+            else { hidden = settings.current().hideAmounts; run(i, fromWatch) }
+        }.getOrElse { Reply("Sorry, that didn't work: ${it.message ?: "unknown error"}") }
+        lastIntent = i
+        keep(input, r.text)
+        return r
     }
 
     /**
@@ -330,6 +354,10 @@ class AssistantEngine @Inject constructor(
                 "${t.ref.tool.name}: " + (if (failed) "didn't work. " else "done. ") + text.trim().take(300)
             }
             return Reply(out.joinToString("\n"))
+        }
+        a.routine?.let { r ->
+            routines.save(r)
+            return Reply("Saved \"${r.name}\"." + (routineMaker.stillNeeds(r)?.let { " $it" } ?: ""), route = "routines")
         }
         a.command?.let { home.command(a.deviceId, it) }
         Reply("Done.")
@@ -630,7 +658,48 @@ class AssistantEngine @Inject constructor(
         }
         is Intent.Across -> smarts.across(intent.kind).let { (t, r) -> Reply(t, route = r) }
         is Intent.Afford -> afford(intent)
+        is Intent.MakeRoutine -> if (fromWatch) Reply("Tell me that on the phone, so you can check the routine before it's saved.")
+            else routineMaker.make(intent.draft).let { m -> Reply(m.text, confirm = m.entity?.let { PendingAction("", null, m.text, routine = it) }, route = "routines".takeIf { m.entity == null }) }
+        is Intent.ListRoutines -> {
+            val list = lifeDao.routines()
+            Reply(if (list.isEmpty()) "You have no routines yet. Describe one, like \"when I leave home, turn off the AC and remind me to carry my laptop\"."
+                else "You have " + list.joinToString("; ") { r -> r.name + (if (r.enabled) "" else " (off)") + ": " + routines.actions(r).joinToString(", ") { it.label } } + ".", route = "routines")
+        }
+        is Intent.Recall -> lifeRecall.answer(intent.query).text?.let { Reply(it, route = "recall") } ?: Reply("I couldn't find anything about that.", route = "recall")
+        is Intent.HomeCheck -> homeCheck()
+        is Intent.WorkoutReady -> workoutReady()
+        is Intent.Overview -> Reply(friday.overview(), route = "agents")
         is Intent.Open -> open(intent.text)
+    }
+
+    /** "Is everything off at home?", read from the devices now. */
+    private suspend fun homeCheck(): Reply {
+        val asked = System.currentTimeMillis()
+        val h = personal.home(fresh = true)
+        if (!h.connected) return Reply("SmartThings isn't connected. Add your token on the Home tab.", route = "home")
+        if (h.devices.isEmpty()) return Reply("I don't see any devices yet. Refresh the Home tab.", route = "home")
+        val old = (h.asOf ?: 0L) < asked
+        return Reply(listOfNotNull(
+            if (old) "I couldn't reach SmartThings, so this may be out of date." else null,
+            if (h.on.isEmpty()) "Nothing is switched on." else "Still on: ${h.on.joinToString()}.",
+            if (h.openOrUnlocked.isEmpty()) null else "Open or unlocked: ${h.openOrUnlocked.joinToString()}.",
+            if (h.offline.isEmpty()) null else "Offline, so I can't tell: ${h.offline.joinToString()}.",
+        ).joinToString(" "), route = "home")
+    }
+
+    /** "Should I work out today?" from sleep, heart rate and recent training, plus how full the day is. */
+    private suspend fun workoutReady(): Reply {
+        val h = personal.health()
+        val a = app.openfriday.health.WorkoutAdvice.decide(h.sleepMin, h.sleepGoalMin, h.restingHr, h.baselineHr, h.workoutsInARow, h.daysSinceWorkout)
+        val why = a.reasons.joinToString(", ").replace(Regex(", ([^,]+)$"), " and $1")
+        val text = when (a.level) {
+            app.openfriday.health.WorkoutAdvice.Level.GO -> "Yes, go for it: $why."
+            app.openfriday.health.WorkoutAdvice.Level.EASY -> "Keep it light today: $why. A walk or an easy session is a good choice."
+            app.openfriday.health.WorkoutAdvice.Level.REST -> "I'd rest today: $why."
+            app.openfriday.health.WorkoutAdvice.Level.UNKNOWN -> "I can't tell yet, because there's no sleep, heart or workout data. Connect Health Connect on the Health tab."
+        }
+        val also = if (a.level == app.openfriday.health.WorkoutAdvice.Level.UNKNOWN) emptyList() else friday.sharedWith(AgentDomain.HEALTH)
+        return Reply(text + (if (also.isEmpty()) "" else " Also, ${also.joinToString(" and ")}."), route = "health")
     }
 
     /** "Can I afford a laptop this month?": balances, what's still due, usual spending, goals and a cushion, together. */
@@ -983,6 +1052,11 @@ class AssistantEngine @Inject constructor(
     }
 
     private suspend fun open(text: String): Reply {
+        // Questions about the person go to Friday's agents, which stay on the phone. If they can't help, only the
+        // question itself goes on to a cloud model, as for anything else.
+        if (asksAboutMe(text)) friday.answer(text, history.all().takeLast(3).joinToString("\n") { "Person: ${it.question}\nFriday: ${it.answer.take(200)}" })?.let {
+            return Reply(it.text, usedModel = it.usedModel, route = "agents".takeIf { _ -> it.by.size > 1 })
+        }
         cloud(text)?.let { return it }
         // A general question and a Gemini key: answer it from a Google search (only the question is sent).
         val q = text.lowercase()
@@ -996,7 +1070,8 @@ class AssistantEngine @Inject constructor(
         }
         val failed = cloudError
         cloudError = null
-        val context = contextSummary()
+        // Personal questions were the agents' job, so a general one gets no money, health or home data at all.
+        val context = memory.all().take(12).joinToString("; ") { it.text }
         val owner = settings.current().userName.ifBlank { "the owner" }
         val me = voice.prefs.first().name
         val convo = history.all().joinToString("\n") { t -> "Person: ${t.question}\n$me: ${t.answer.take(300)}" }
@@ -1005,9 +1080,8 @@ class AssistantEngine @Inject constructor(
             You are $me, a private assistant on $owner's phone.
             ${if (convo.isNotBlank()) "Conversation so far:\n$convo\n" else ""} Answer in one to three short sentences.
             Reply in the same language and style the person used: if they write Tamil, Hindi or Malayalam in English letters (like "vanakkam, epdi irukka?"), answer the same way, in English letters.
-            For the person's money, health and home use only the data below; for general questions answer from your own knowledge, and say so if unsure. Amounts are in Indian rupees.
-            Data:
-            $context
+            Answer from your own knowledge, and say so if unsure. You can't see the person's money, health or home here: never guess about them.
+            ${if (context.isBlank()) "" else "Things the person asked you to remember: $context"}
             Question: $text
             Answer:
             """.trimIndent(),
@@ -1017,6 +1091,14 @@ class AssistantEngine @Inject constructor(
         if (answer == null && auto) cloud(text, force = true)?.let { return it }
         return if (answer != null) Reply(if (settings.current().hideAmounts) Redactor.hideAmounts(answer) else answer, usedModel = true)
         else (cloudError ?: failed)?.let { Reply(it) } ?: Reply("I can't answer that offline yet: the on-device model isn't ready. " + (run(Intent.Help, false).text))
+    }
+
+    /** A question, not a command, about the person's own life, and not meant for a connected server ("in my Todoist"). */
+    private suspend fun asksAboutMe(text: String): Boolean {
+        val q = text.lowercase().trim()
+        if (!q.endsWith("?") && !Regex("""^(?:who|what|what's|when|where|which|how|how's|why|is|are|am|was|were|did|does|do|will|would|can|could|should|have|has|any|tell me|plan)\b""").containsMatchIn(q)) return false
+        val servers = mcp.servers.first().filter { it.enabled }.map { it.name.lowercase() }
+        return AgentRouter.aboutMe(q) && servers.none { s -> s.length > 2 && s in q }
     }
 
     /** "Turn on phone control" and, while phone control mode is on, every request: straight to the agent. */
@@ -1044,39 +1126,6 @@ class AssistantEngine @Inject constructor(
         if (agent.restricted()) "Android still blocks Accessibility for Openfriday. On the App info page I'm opening, tap ⋮ at the top right, then Allow restricted settings, and ask me again."
         else "Turn on the switch on the page I'm opening, then come back and ask again. I only read the screen while a task runs, and I stop for your OK before paying or sending anything.",
     )
-
-    private suspend fun contextSummary(): String = buildString {
-        memory.all().take(12).takeIf { it.isNotEmpty() }?.let { appendLine("Things the person asked you to remember: " + it.joinToString("; ") { f -> f.text }) }
-        append(personal.promptLines())
-        runCatching { append(smarts.contextLines()) }
-        val (mFrom, mTo) = range(Period.MONTH)
-        val spentNow = transactions.spent(mFrom, mTo)
-        appendLine("Spent this month so far: ${Money.formatInr(spentNow, false)}; by category: " +
-            transactions.byCategory(mFrom, mTo).filter { it.totalPaise > 0 }.take(6).joinToString { "${it.name ?: "Other"} ${Money.formatInr(it.totalPaise, false)}" })
-        val (lFrom, lTo) = range(Period.LAST_MONTH)
-        val spentLast = transactions.spent(lFrom, lTo)
-        appendLine("Spent last month: ${Money.formatInr(spentLast, false)}")
-        // Small models mix up which figure is bigger, so the comparison is worked out here.
-        if (spentLast > 0) {
-            val diff = spentNow - spentLast
-            appendLine("So far this month is " + when {
-                diff < 0 -> "${Money.formatInr(-diff, false)} LESS than all of last month"
-                diff > 0 -> "${Money.formatInr(diff, false)} MORE than all of last month"
-                else -> "the same as last month"
-            } + " (use this comparison as given).")
-        }
-        budgets.overall()?.let { appendLine("Monthly budget: ${Money.formatInr(it.limitPaise, false)}") }
-        runCatching { portfolio.state() }.getOrNull()?.takeIf { it.holdings.isNotEmpty() }?.let { s ->
-            appendLine("Net worth: ${Money.formatInr(s.netWorthPaise, false)}; invested ${Money.formatInr(s.investedPaise, false)}; today ${Money.formatInr(s.dayChangePaise, false)}")
-        }
-        val days = healthDao.dailySince(LocalDate.now(TimeRange.zone).minusDays(6).toString())
-        if (days.isNotEmpty()) appendLine("Last 7 days health: " + days.joinToString("; ") { d ->
-            "${d.date}: " + listOfNotNull(d.steps?.let { "$it steps" }, d.sleepMin?.let { "slept ${formatMinutes(it)}" }, d.restingHr?.let { "RHR $it" }).joinToString(", ")
-        })
-        runCatching { home.allDevices() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { ds ->
-            appendLine("Devices: " + ds.take(15).joinToString("; ") { "${it.name}: ${Capabilities.summary(home.kind(it), home.status(it))}" })
-        }
-    }
 
     companion object {
         const val SPOTIFY = "com.spotify.music"

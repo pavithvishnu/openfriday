@@ -136,12 +136,12 @@ class BackupExtras @Inject constructor(
             "voice_journal", "habits", "shopping_list", "warranties", "smart_inbox", "document_vault_index", "meal_log",
             "lab_results", "symptom_log", "cycle_starts", "money_owed", "review_queue", "vehicles", "vehicle_log",
             "tax_plan_items", "friday_memory", "chat_history", "agent_log", "saved_places", "place_reminders",
-            "routine_home_location", "cameras",
+            "routine_home_location", "cameras", "trip_history", "place_log",
         )
         private val PREF_FILES = listOf(
             "bill_days", "cards", "chat_history", "epf", "evening", "fire", "gmail_alerts", "goals", "journal", "month_report",
             "notification_sounds", "nudges", "portfolio_nudges", "renewals", "sleep_coach", "smart_inbox", "splits",
-            "symptoms", "tax_plan", "today_cards", "water_reminders", "cameras",
+            "symptoms", "tax_plan", "today_cards", "water_reminders", "cameras", "recall", "agents",
         )
         /** Tied to this phone: the wake word needs its model downloaded, and sync marks start again. */
         private val SKIP_KEYS = setOf("last_backup_at", "backup_enabled", "wake_word", "last_sync", "synced_days")

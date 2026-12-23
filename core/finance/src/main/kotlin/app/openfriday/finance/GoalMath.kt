@@ -37,4 +37,14 @@ object GoalMath {
 
     /** The highest of 25, 50, 75, 100 percent that [fraction] has reached, or 0. */
     fun milestone(fraction: Double): Int = listOf(100, 75, 50, 25).firstOrNull { fraction * 100 >= it } ?: 0
+
+    /**
+     * Whether a goal has slipped enough to say so: behind the straight line by at least 5% of the target or a
+     * month's saving, whichever is smaller. New goals get two weeks, and one that is done or past saving for is left alone.
+     */
+    fun fallingBehind(p: Pace, targetPaise: Long, start: LocalDate, today: LocalDate): Boolean {
+        val behind = -(p.aheadPaise ?: return false)
+        if (p.fraction >= 1.0 || behind <= 0 || ChronoUnit.DAYS.between(start, today) < 14) return false
+        return behind >= minOf(targetPaise / 20, (p.monthlyNoReturnPaise ?: Long.MAX_VALUE).coerceAtLeast(1))
+    }
 }

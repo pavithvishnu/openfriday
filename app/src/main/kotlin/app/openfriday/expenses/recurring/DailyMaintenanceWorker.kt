@@ -49,6 +49,9 @@ class DailyMaintenanceWorker @AssistedInject constructor(
         runCatching { renewals.scanOnce(); renewals.remind() }
         runCatching { reports.notifyIfDue() }
         runCatching { goals.checkMilestones() }
+        runCatching {
+            goals.fallingBehind().forEach { bus.publish(app.openfriday.events.FridayEvent.goalBehind(it.goal.id, it.goal.name, -(it.pace.aheadPaise ?: 0L), it.pace.monthlyNoReturnPaise)) }
+        }
         runCatching { epf.scanOnce() }
         runCatching { nudges.run() }
         runCatching { smallPayments.warnIfNeeded() }

@@ -170,6 +170,8 @@ fun SmartsSettings(onOpenConnections: () -> Unit, part: String, vm: SmartsSettin
             SwitchRow("Spending spikes", "A category well above your usual week", nudges.spending) { vm.setNudge("spending", it) }
             SwitchRow("Short sleep", "Three short nights in a row", nudges.sleep) { vm.setNudge("sleep", it) }
         }
+        SwitchRow("Devices offline", "When a home device can't be reached for 20 minutes", nudges.home) { vm.setNudge("home", it) }
+        SwitchRow("Goals falling behind", "Once a month, with what it takes to catch up", nudges.goals) { vm.setNudge("goals", it) }
         SwitchRow("Weekly life review", "Sunday evening summary", nudges.review) { vm.setNudge("review", it) }
     }
 

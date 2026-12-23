@@ -238,6 +238,10 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable("unparsed") { UnparsedScreen(nav) }
             composable("search") { SearchScreen(nav) }
+            composable("agents") { app.openfriday.agents.AgentsScreen(nav) }
+            composable("recall?q={q}", arguments = listOf(androidx.navigation.navArgument("q") { nullable = true; defaultValue = null })) { e ->
+                app.openfriday.life.RecallScreen(nav, e.arguments?.getString("q"))
+            }
             composable("tools") { app.openfriday.ui.tools.ToolsScreen(nav) }
         }
        }

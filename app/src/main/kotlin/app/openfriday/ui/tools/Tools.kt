@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.LocalFireDepartment
@@ -79,6 +81,7 @@ object Tools {
             Tool("journal", "Journal", "A few words a day", Icons.Outlined.AutoStories, TileColors.Pink, "diary notes"),
             Tool("habits", "Habits", "Streaks, also on the watch", Icons.Outlined.LocalFireDepartment, TileColors.Red, "streak"),
             Tool("vehicles", "Vehicles", "Fuel and service", Icons.Outlined.DirectionsCar, TileColors.Teal, "car bike fastag mileage petrol"),
+            Tool("recall", "Look back", "A trip, a day or a person", Icons.Outlined.History, TileColors.Sky, "memory graph trip past what happened"),
             Tool("life_review", "Week in review", "This week and last", Icons.Outlined.Insights, TileColors.Purple, "summary"),
         ),
         "Health" to listOf(
@@ -92,6 +95,7 @@ object Tools {
         ),
         "Home and app" to listOf(
             Tool("routines", "Routines", "Arrive home, bedtime", Icons.Outlined.WbSunny, TileColors.Gold, "automation scene smart home"),
+            Tool("agents", "Friday's agents", "What each one reads", Icons.Outlined.Hub, TileColors.Indigo, "finance health home life specialist context privacy share"),
             Tool("connection_health", "Connections", "What's working", Icons.Outlined.MonitorHeart, TileColors.Red, "smartthings gmail health"),
             Tool("backup", "Backup", "Google Drive", Icons.Outlined.CloudUpload, TileColors.Green, "restore drive"),
             Tool("settings", "Settings", "Everything else", Icons.Outlined.Settings, TileColors.Blue, "options"),

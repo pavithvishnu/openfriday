@@ -110,6 +110,10 @@ class RoutinesViewModel @Inject constructor(
         if ("switchLevel" in caps) listOf(10, 30, 60, 100).forEach { l -> out += cmd("$l%", "switchLevel", "setLevel", "[$l]") }
         if ("windowShade" in caps) { out += cmd("open", "windowShade", "open"); out += cmd("close", "windowShade", "close") }
         if ("lock" in caps) out += cmd("lock", "lock", "lock")
+        fun check(want: String) = RoutineAction("Check ${d.name} is $want", check = listOf(d.id), want = want)
+        if ("switch" in caps) out += check("off")
+        if ("lock" in caps) out += check("locked")
+        if ("contactSensor" in caps || "windowShade" in caps || "doorControl" in caps) out += check("closed")
         return out
     }
 
@@ -135,8 +139,8 @@ fun RoutinesScreen(nav: NavController, vm: RoutinesViewModel = hiltViewModel()) 
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 112.dp)) {
             item {
-                Text("Routines control your SmartThings devices by themselves: at bedtime, when you wake, when you get home or leave, or at a set time. " +
-                    "They need a working SmartThings token. You can also say \"run <routine name>\" to Friday.",
+                Text("Routines run by themselves: at bedtime, when you wake, when you get home or leave, or at a set time. They can control devices, check what was left on, and remind you. " +
+                    "Tell Friday in one sentence, like \"when I leave home, turn off the AC, check the lights are off and remind me to carry my laptop\". Device steps need a working SmartThings token.",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             message?.let { m -> item { Text(m, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary) } }
@@ -155,7 +159,7 @@ fun RoutinesScreen(nav: NavController, vm: RoutinesViewModel = hiltViewModel()) 
                     headlineContent = { Text(r.name) },
                     supportingContent = {
                         Column {
-                            Text(if (trig == RoutineTrigger.TIME) "%02d:%02d, %s".format(r.hour, r.minute, ReminderSchedule.describe(r.daysMask)) else trig.label)
+                            Text(if (trig == RoutineTrigger.TIME) "%02d:%02d, %s".format(r.hour, r.minute, ReminderSchedule.describe(r.daysMask)) else trig.label + if (r.daysMask == 127) "" else ", " + ReminderSchedule.describe(r.daysMask))
                             Text("${vm.routines.actions(r).size} actions" + (r.lastResult?.let { " · last: $it" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, maxLines = 2)
                         }
@@ -182,6 +186,7 @@ private fun RoutineEditor(start: RoutineEntity, vm: RoutinesViewModel, close: ()
     val time = rememberTimePickerState(start.hour, start.minute)
     val actions = remember { mutableStateListOf<RoutineAction>().apply { addAll(vm.routines.actions(start)) } }
     var picking by remember { mutableStateOf(false) }
+    var reminding by remember { mutableStateOf(false) }
     val hasHome by vm.hasHome.collectAsState()
     val fine = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (it.values.any { g -> g }) vm.setHome() }
     val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.rearm() }
@@ -199,11 +204,11 @@ private fun RoutineEditor(start: RoutineEntity, vm: RoutinesViewModel, close: ()
                 Text(trigger.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (trigger == RoutineTrigger.TIME) {
                     TimePicker(time)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DayOfWeek.entries.forEach { d ->
-                            val bit = 1 shl (d.value - 1)
-                            FilterChip(mask and bit != 0, { mask = mask xor bit }, label = { Text(d.name.take(2).lowercase().replaceFirstChar(Char::uppercase)) })
-                        }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DayOfWeek.entries.forEach { d ->
+                        val bit = 1 shl (d.value - 1)
+                        FilterChip(mask and bit != 0, { mask = mask xor bit }, label = { Text(d.name.take(2).lowercase().replaceFirstChar(Char::uppercase)) })
                     }
                 }
                 if (trigger == RoutineTrigger.ARRIVE || trigger == RoutineTrigger.LEAVE) {
@@ -222,18 +227,31 @@ private fun RoutineEditor(start: RoutineEntity, vm: RoutinesViewModel, close: ()
                         IconButton(onClick = { actions.removeAt(i) }) { Icon(Icons.Outlined.Close, "Remove") }
                     }
                 }
-                OutlinedButton(onClick = { picking = true }) { Text("Add an action") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { picking = true }) { Text("Add an action") }
+                    OutlinedButton(onClick = { reminding = true }) { Text("Add a reminder") }
+                }
                 if (start.id != 0L) TextButton(onClick = { vm.delete(start.id); close() }) { Text("Delete routine", color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            Button(enabled = name.isNotBlank() && actions.isNotEmpty() && (trigger != RoutineTrigger.TIME || mask != 0), onClick = {
+            Button(enabled = name.isNotBlank() && actions.isNotEmpty() && mask != 0, onClick = {
                 vm.save(start.copy(name = name.trim(), trigger = trigger.name, hour = time.hour, minute = time.minute, daysMask = mask), actions.toList())
                 close()
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
     )
+    if (reminding) {
+        var text by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { reminding = false },
+            title = { Text("Remind me to") },
+            text = { OutlinedTextField(text, { text = it.take(80) }, singleLine = true, placeholder = { Text("Carry my laptop") }) },
+            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { text.trim().let { actions += RoutineAction("Reminder: $it", remind = it) }; reminding = false }) { Text("Add") } },
+            dismissButton = { TextButton(onClick = { reminding = false }) { Text("Cancel") } },
+        )
+    }
     if (picking) ActionPicker(vm, onPick = { actions += it; picking = false }, onClose = { picking = false })
 }
 

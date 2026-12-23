@@ -16,12 +16,14 @@ class HealthSyncWorker @AssistedInject constructor(
     private val repo: HealthRepository,
     private val source: HealthConnectSource,
     private val watch: WatchSync,
+    private val placeLog: app.openfriday.life.PlaceLog,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (source.availability() == HealthConnectSource.Availability.AVAILABLE && runCatching { source.canReadInBackground() }.getOrDefault(false)) {
             repo.sync()
         }
         runCatching { watch.push() }
+        runCatching { placeLog.note() }
         return Result.success()
     }
 }
