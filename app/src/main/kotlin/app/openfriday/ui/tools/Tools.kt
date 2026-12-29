@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -76,6 +77,7 @@ object Tools {
         "Life" to listOf(
             Tool("my_reminders", "To do", "Reminders, places, email", Icons.Outlined.EventNote, TileColors.Green, "task medicine location inbox"),
             Tool("shopping", "Shopping", "The list", Icons.Outlined.ShoppingCart, TileColors.Orange, "groceries buy"),
+            Tool("prices", "Price tracker", "Best time to buy", Icons.Outlined.LocalOffer, TileColors.Pink, "price history deal offer laptop phone amazon flipkart croma sale buy drop"),
             Tool("inbox?tab=parcels", "Parcels and trips", "From your email", Icons.Outlined.Inbox, TileColors.Blue, "delivery amazon flipkart flight train hotel travel"),
             Tool("documents", "Documents", "IDs, policies, bills", Icons.Outlined.Description, TileColors.Indigo, "aadhaar pan licence passport vault"),
             Tool("journal", "Journal", "A few words a day", Icons.Outlined.AutoStories, TileColors.Pink, "diary notes"),

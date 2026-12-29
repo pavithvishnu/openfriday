@@ -220,6 +220,19 @@
         <!-- Browser sign-in for MCP servers returns here (OAuth redirect). -->
         <!-- Quick assistant over other apps. Digital assistant gesture (swipe from a bottom corner or hold Home). -->
         <activity
+            android:name=".shopping.TrackPriceActivity"
+            android:exported="true"
+            android:label="Track price"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".assistant.ShareToFridayActivity"
             android:exported="true"
             android:label="Ask Friday"

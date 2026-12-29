@@ -28,7 +28,7 @@ android {
         minSdk = 31
         targetSdk = 36
         // The code follows from the name (0.27.1 -> 2701), so every build of a version has the same number.
-        versionName = "0.27.1"
+        versionName = "0.28.0"
         versionCode = versionName!!.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
     }
 
