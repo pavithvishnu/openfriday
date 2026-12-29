@@ -77,6 +77,7 @@ class ToolsViewModel @Inject constructor(
     private val journal: JournalStore,
     private val habits: HabitStore,
     private val shopping: ShoppingStore,
+    private val prices: app.openfriday.shopping.PriceTracker,
 ) : ViewModel() {
     /** [amountPaise] is kept apart from the text so "Hide amounts" can cover it. */
     data class Hit(val kind: String, val title: String, val detail: String, val route: String, val amountPaise: Long? = null)
@@ -99,6 +100,7 @@ class ToolsViewModel @Inject constructor(
             db.home().devices().filter { hit(it.name, it.room) }.take(4).forEach { add(Hit("Device", it.name, it.room ?: "Home", "home")) }
             habits.habits.value.filter { hit(it.name) }.take(3).forEach { add(Hit("Habit", it.name, "streak ${it.streak()}", "habits")) }
             shopping.items.value.filter { !it.done && hit(it.text) }.take(3).forEach { add(Hit("Shopping", it.text, "on the list", "shopping")) }
+            prices.items.value.filter { hit(it.name) }.take(4).forEach { add(Hit("Price", it.name, "tracked", "price_item/${it.id}")) }
             life.splits().filter { !it.settled && hit(it.person, it.note) }.take(3).forEach { add(Hit("Split", it.person, it.note ?: "Split", "splits", kotlin.math.abs(it.amountPaise))) }
             journal.entries.value.filter { hit(it.text) }.take(4).forEach { add(Hit("Journal", it.text.take(80), day(it.at), "journal")) }
             db.transactions().search(q, null, null, 0, Long.MAX_VALUE, 0, Long.MAX_VALUE).first().take(8)

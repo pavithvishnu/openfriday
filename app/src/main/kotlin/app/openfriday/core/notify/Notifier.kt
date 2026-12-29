@@ -30,6 +30,7 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
         REMINDERS("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH),
         ROUTINES("routines", "Home routines", NotificationManager.IMPORTANCE_LOW),
         HOME("home_devices", "Home devices", NotificationManager.IMPORTANCE_DEFAULT),
+        PRICES("item_prices", "Tracked prices", NotificationManager.IMPORTANCE_DEFAULT),
         CAMERA("camera", "Camera motion", NotificationManager.IMPORTANCE_HIGH),
     }
 

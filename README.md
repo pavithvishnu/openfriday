@@ -64,6 +64,10 @@ works, but Gmail access has to be set up for the signing key first (see
 - **Friday's agents**: questions about you go to four on-device specialists (finance, health, home, life admin). Each
   reads only its own area, and a fixed policy lists the few plain words they may pass each other. The "Friday's agents"
   page shows what each one reads and can turn the sharing off.
+- **Price tracker**: follow any product by its exact model. It keeps each shop's price by day, shows when it went up
+  or down, notes offers, and says whether to buy or wait using its own history and the usual sale periods. Once a day it
+  reads shops that allow it (it obeys robots.txt). Amazon, Flipkart and Samsung forbid automatic price reading, so you
+  add those prices by hand or from a screenshot read on the phone.
 - **Look back**: "what happened during my last trip to Goa?" joins expenses, calendar, bookings, places, journal,
   workouts and documents by date, place and name. It is worked out on the phone without a model.
 - **Galaxy Watch app**: today's spending, budget, net worth, steps and sleep, quick expense entry, tiles,
@@ -105,8 +109,8 @@ Requirements: JDK 17 or newer and the Android SDK (platform 36). No API keys or 
 Each phone build makes both editions, `standard` and `full`. What only the full edition declares is in
 `app/src/full/AndroidManifest.xml`. Release builds include only the `arm64-v8a` native libraries.
 
-The version code follows from `versionName` (0.27.1 becomes 2701), so raise `versionName` for every release and push a
-tag with the same number (`v0.27.1`).
+The version code follows from `versionName` (0.28.0 becomes 2800), so raise `versionName` for every release and push a
+tag with the same number (`v0.28.0`).
 
 ### Signing
 

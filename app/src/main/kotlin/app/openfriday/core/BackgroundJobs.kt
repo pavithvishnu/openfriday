@@ -49,6 +49,13 @@ class BackgroundJobs @Inject constructor(@ApplicationContext private val context
             .build()
         wm.enqueueUniquePeriodicWork("price_refresh", ExistingPeriodicWorkPolicy.KEEP, prices)
 
+        // Prices of tracked items, late morning. Reads only shops that allow it.
+        val items = PeriodicWorkRequestBuilder<app.openfriday.shopping.PriceCheckWorker>(24, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInitialDelay(delayUntil(LocalTime.of(10, 30)).toMinutes(), TimeUnit.MINUTES)
+            .build()
+        wm.enqueueUniquePeriodicWork("item_prices", ExistingPeriodicWorkPolicy.KEEP, items)
+
         // Health Connect sync and watch update, every 3 hours (needs background health access to read).
         val health = PeriodicWorkRequestBuilder<app.openfriday.health.data.HealthSyncWorker>(3, TimeUnit.HOURS).build()
         wm.enqueueUniquePeriodicWork("health_sync", ExistingPeriodicWorkPolicy.KEEP, health)

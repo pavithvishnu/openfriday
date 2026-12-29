@@ -174,6 +174,10 @@ fun AppRoot(settings: AppSettings, pendingRoute: String?, onRouteHandled: () -> 
             composable("habits") { app.openfriday.life.HabitsScreen(nav) }
             composable("life_review") { app.openfriday.life.LifeReviewScreen(nav) }
             composable("shopping") { app.openfriday.life.ShoppingScreen(nav) }
+            composable("prices") { app.openfriday.shopping.PriceTrackerScreen(nav) }
+            composable("price_item/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                app.openfriday.shopping.PriceItemScreen(nav, it.arguments?.getLong("id") ?: 0)
+            }
             composable("sent_log") { app.openfriday.assistant.SentLogScreen(nav) }
             composable("agent_log") { app.openfriday.assistant.AgentLogScreen(nav) }
             composable("connection_health") { app.openfriday.ui.settings.ConnectionHealthScreen(nav) }

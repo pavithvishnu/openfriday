@@ -174,7 +174,7 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Included: money, investments, health, habits, journal, shopping, warranties, vehicles, documents and their photos, places, " +
+                "Included: money, investments, health, habits, journal, shopping, tracked prices, warranties, vehicles, documents and their photos, places, " +
                     "Friday's memory and chats, camera addresses, SmartThings favourites and your settings. Not included: keys and sign-ins " +
                     "(SmartThings, AI, connected servers), your voiceprint and downloaded models. Add those again on a new phone.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,

@@ -37,6 +37,10 @@ sealed interface Intent {
     data class SavePlace(val name: String) : Intent
     data object Goals : Intent
     data object ListPriceAlerts : Intent
+    /** "Track the price of a Dell XPS 13", with an optional price to wait for. */
+    data class TrackPrice(val item: String, val targetPaise: Long? = null) : Intent
+    /** "Should I buy the Dell XPS now?", "price history of the Dell XPS"; null = every tracked item. */
+    data class ItemPrice(val item: String?) : Intent
     /** [kind] is DROP_PCT_DAY, RISE_PCT_DAY, ABOVE or BELOW. */
     data class PriceAlert(val asset: String, val kind: String, val value: Double) : Intent
     data class Split(val amountPaise: Long, val people: List<String>, val what: String?) : Intent
@@ -238,6 +242,28 @@ object RuleParser {
         return null
     }
 
+    /** Prices of products being tracked. Stock, fund and gold prices are answered elsewhere. */
+    private fun itemPrice(t: String): Intent? {
+        Regex("""^(?:track|watch|follow|monitor|keep an eye on)\s+(?:the\s+)?(?:online\s+)?prices? (?:of|for|on)\s+(?:a |an |the )?(.+?)(?:\s+(?:until|till|and (?:tell|alert|notify) me (?:when|if)) (?:it(?:'s| is| goes| drops| falls)?\s*)?(?:to |at |under |below |less than )*((?:₹|rs\.? ?)?[0-9].*))?$""").find(t)?.let { m ->
+            return Intent.TrackPrice(m.groupValues[1].trim(), m.groupValues[2].ifBlank { null }?.let(::amountPaise))
+        }
+        if (Regex("""^(?:(?:what|which) (?:prices|items|products) (?:am i|are you|are we) (?:tracking|watching)|(?:my |show |list |show my )?(?:tracked (?:prices|items)|price tracker))$""").matches(t)) return Intent.ItemPrice(null)
+        listOf(
+            """^(?:is (?:it|this|now) (?:a )?(?:good|right|best) time|when(?:'s| is| should be)? (?:the )?(?:best|right|good) time|(?:what(?:'s| is) )?(?:the )?best time) to (?:buy|get) (.+?)(?: now)?$""",
+            """^(?:should i (?:buy|get)) (.+?) (?:now or (?:wait|later)|or wait|now)$""",
+            """^(?:when should i (?:buy|get)) (.+)$""",
+            """^(?:show |what(?:'s| is) )?(?:me )?(?:the )?price (?:history|changes) (?:of|for) (.+)$""",
+            """^(?:when did|did|has|have) (?:the )?price of (.+?) (?:go up|go down|gone up|gone down|increased?|dropped|drop|change|changed|come down)(?: today| recently| this week| this month)?$""",
+            """^(?:any |what are the |show (?:me )?|best )?(?:best )?(?:offers|deals) (?:on|for) (.+)$""",
+        ).forEach { re ->
+            Regex(re).find(t)?.let { m ->
+                val item = m.groupValues[1].removePrefix("the ").removePrefix("a ").removePrefix("an ").removePrefix("my ").trim()
+                if (item.isNotEmpty() && !Regex("""\b(?:stocks?|shares?|funds?|gold|silver|bitcoin|btc|nifty|sensex|etf)\b""").containsMatchIn(item)) return Intent.ItemPrice(item)
+            }
+        }
+        return null
+    }
+
     /** "Can I afford a new laptop this month?", "can I buy a 45k phone", "how much can I spend this month". */
     private fun afford(t: String): Intent? {
         if (Regex("""^(?:how much (?:more )?(?:can|could) i (?:safely |still )?(?:spend|splurge|afford)|what(?:'s| is) (?:my )?safe to spend|safe to spend)(?: this month| now| today| till (?:the )?month end)?$""").matches(t))
@@ -302,6 +328,11 @@ object RuleParser {
             return i
         }
 
+        itemPrice(t)?.let { i ->
+            // Keep the person's own capitals in the model's name.
+            if (i is Intent.TrackPrice) input.lowercase().indexOf(i.item).takeIf { it >= 0 }?.let { at -> return i.copy(item = input.substring(at, at + i.item.length)) }
+            return i
+        }
         afford(t)?.let { return it }
 
         // Reminders: "remind me to call mom at 7", "set a reminder for 6 pm to take medicine", "remind me in 20 minutes"

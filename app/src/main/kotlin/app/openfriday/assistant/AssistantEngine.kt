@@ -72,6 +72,7 @@ class AssistantEngine @Inject constructor(
     private val journal: app.openfriday.life.JournalStore,
     private val phone: PhoneActions,
     private val shopping: app.openfriday.life.ShoppingStore,
+    private val prices: app.openfriday.shopping.PriceTracker,
     private val habits: app.openfriday.life.HabitStore,
     private val watchSync: dagger.Lazy<app.openfriday.wear.WatchSync>,
     private val memory: FridayMemory,
@@ -448,10 +449,33 @@ class AssistantEngine @Inject constructor(
             val target = preset ?: portfolioDao.allHoldings().filter { !it.closed }
                 .firstOrNull { it.name.lowercase().contains(a) || it.symbol?.lowercase()?.startsWith(a) == true }
                 ?.let { h -> h.priceKey()?.let { it to h.name } }
-            if (target == null) Reply("I couldn't find ${intent.asset}. I can watch Nifty, Sensex, Bank Nifty, gold, bitcoin or any of your holdings.", route = "alerts")
+            val product = if (target == null && intent.kind == "BELOW") prices.find(intent.asset).firstOrNull() else null
+            if (product != null) {
+                prices.rename(product.id, product.name, Math.round(intent.value * 100))
+                Reply("Okay, your target for ${product.name} is ${rs(Math.round(intent.value * 100))}. I'll tell you when a saved price gets there.", route = "price_item/${product.id}")
+            } else if (target == null) Reply("I couldn't find ${intent.asset}. I can watch products in your Price tracker, Nifty, Sensex, Bank Nifty, gold, bitcoin or any of your holdings.", route = "alerts")
             else {
                 portfolioDao.insertAlert(app.openfriday.core.db.PriceAlertEntity(symbol = target.first, label = target.second, kind = intent.kind, value = intent.value))
                 Reply("Okay, I'll tell you when " + alertText(target.second, intent.kind, intent.value) + ". I check at each price refresh.", route = "alerts")
+            }
+        }
+        is Intent.TrackPrice -> {
+            val i = prices.add(intent.item, intent.targetPaise)
+            Reply("I'm tracking ${i.name}" + (i.targetPaise?.let { " with a target of ${rs(it)}" } ?: "") +
+                (if (i.shops.isEmpty()) ". Now add a shop: open the exact model in a shopping app and share it to \"Track price\", or paste its link on the page." else "."), route = "price_item/${i.id}")
+        }
+        is Intent.ItemPrice -> {
+            val all = prices.items.value
+            val found = intent.item?.let(prices::find) ?: all
+            when {
+                all.isEmpty() -> Reply("You aren't tracking any prices yet. Say \"track the price of\" and the exact model.", route = "prices")
+                found.isEmpty() -> Reply("You aren't tracking ${intent.item}. Say \"track the price of ${intent.item}\" to start.", route = "prices")
+                hidden -> Reply(found.take(3).joinToString(" ") { "${it.name}: ${prices.verdict(it).title}." }, route = if (found.size == 1) "price_item/${found[0].id}" else "prices")
+                found.size == 1 -> Reply(prices.describe(found[0]), route = "price_item/${found[0].id}")
+                else -> Reply(found.take(5).joinToString("\n") { i ->
+                    val now = app.openfriday.finance.ItemPrices.stats(i.points(), java.time.LocalDate.now())?.now
+                    "${i.name}: " + (now?.let { "${rs(it.paise)} at ${it.shop}. " } ?: "") + prices.verdict(i).title + "."
+                }, route = "prices")
             }
         }
         is Intent.Split -> {
